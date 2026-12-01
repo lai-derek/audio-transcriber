@@ -9,25 +9,14 @@ This is an early Windows x64 version; AI cleanup and dictation are experimental.
 
 ## Setup
 
-Windows x64 is the supported desktop target. No public installer is published
-yet. To run the public source, follow the [Windows setup](docs/USER_GUIDE.md#install-on-windows)
-with 64-bit Python 3.14. Building an [installer](packaging/README.md) is optional.
-
-If you have a tester installer, run it and open the desktop shortcut. It includes
-Python and FFmpeg; no developer tools or separate Python installation are needed.
-On first launch the app downloads the English speech models (Parakeet v2, the
-default, then Whisper Small and Whisper Base; about 890 MB together), then the AI
-cleanup model (about 4.5 GB), and turns on cleanup when it arrives.
-Transcription can start once a speech model is ready,
-and everything works offline after the downloads.
-
-Published installers will appear on [GitHub Releases](https://github.com/lai-derek/audio-transcriber/releases).
+On GitHub, choose **Code → Download ZIP** to get the source. Then follow the
+[Windows setup guide](docs/USER_GUIDE.md#install-on-windows) to set up Python 3.14
+(64-bit), FFmpeg, and launch the app.
 
 ## Transcribe a file
 
-1. Download the speech model (the app does this on first launch). Installers
-   include FFmpeg for MP3, M4A, MP4, and stereo or high-rate WAV files; source
-   installs add it in [setup](docs/USER_GUIDE.md#install-on-windows).
+1. Open Audio Transcriber. On first launch, it downloads the models. You can
+   start transcribing once the first speech model is ready.
 2. Press **Import audio**. Cleanup and formatting for new imports are under
    **Settings**.
 3. Review the text. Each lecture opens on its most finished version; tabs switch
