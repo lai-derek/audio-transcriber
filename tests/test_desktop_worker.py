@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import os
 import sys
 import time
 
 import pytest
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import QCoreApplication  # noqa: E402
 
 from audio_transcriber.desktop_worker import Pending, ResidentWorker  # noqa: E402
 from audio_transcriber.resident import DONE, STARTED  # noqa: E402
@@ -58,7 +56,15 @@ class Job:
 
 @pytest.fixture(scope="module")
 def app():
-    return QApplication.instance() or QApplication([])
+    existing = QCoreApplication.instance()
+    if existing is not None:
+        yield existing
+        return
+    application = QCoreApplication([])
+    try:
+        yield application
+    finally:
+        application.shutdown()  # Let later desktop tests create a QApplication.
 
 
 @pytest.fixture
