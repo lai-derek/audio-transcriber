@@ -262,6 +262,7 @@ class LocalCleanupModel:
         # Recent answers by request. Greedy decoding gives the same answer to the same
         # request, so a repeat (such as a summary's parts for each notes style) is reused.
         self.answers: OrderedDict[tuple[str, str, str], str | None] = OrderedDict()
+        self._prefetched: dict[tuple[str, str, str], tuple[str | None, int]] = {}
         self.requests = 0  # Request ids given to the batching pipeline.
 
     def load(self) -> None:
@@ -269,7 +270,15 @@ class LocalCleanupModel:
         self._with_fallback(self._load)
 
     def generate(self, text: str, mode: str, style: str) -> str:
-        answer = self.generate_many([text], mode, style)[0]
+        key = (mode, style, text)
+        if key in self._prefetched:
+            answer, reads = self._prefetched[key]
+            if reads == 1:
+                del self._prefetched[key]
+            else:
+                self._prefetched[key] = (answer, reads - 1)
+        else:
+            answer = self._answers_for([text], mode, style)[0]
         if answer is None:
             raise RunawayOutput("the model exceeded its output limit for this block")
         return answer
@@ -282,15 +291,45 @@ class LocalCleanupModel:
         progress: Callable[[int, int], None] | None = None,
     ) -> list[str | None]:
         """Answers in order (None where the output ran away), sent together on CPU or GPU."""
+        self.clear_prefetch()
+        answers = self._answers_for(texts, mode, style, progress)
+        counts = Counter(texts)
+        if len(counts) > ANSWER_CACHE:
+            # Callers read each block back with generate(), including repeated blocks.
+            self._prefetched = {
+                (mode, style, text): (answer, counts[text])
+                for text, answer in zip(texts, answers, strict=True)
+            }
+        return answers
+
+    def clear_prefetch(self) -> None:
+        """Release unread batch answers when a job ends early."""
+        self._prefetched.clear()
+
+    def _answers_for(
+        self,
+        texts: list[str],
+        mode: str,
+        style: str,
+        progress: Callable[[int, int], None] | None = None,
+    ) -> list[str | None]:
         system_prompt(mode, style)
-        missing = list(dict.fromkeys(t for t in texts if (mode, style, t) not in self.answers))
+        batch = {
+            text: self.answers[(mode, style, text)]
+            for text in texts
+            if (mode, style, text) in self.answers
+        }
+        missing = list(dict.fromkeys(text for text in texts if text not in batch))
         if missing:
             found = self._with_fallback(lambda: self._generate(missing, mode, style, progress))
-            for text, answer in zip(missing, found, strict=True):
-                self.answers[(mode, style, text)] = answer
-                while len(self.answers) > ANSWER_CACHE:
-                    self.answers.popitem(last=False)
-        return [self.answers[(mode, style, text)] for text in texts]
+            batch.update(zip(missing, found, strict=True))
+        for text, answer in batch.items():
+            key = (mode, style, text)
+            self.answers[key] = answer
+            self.answers.move_to_end(key)
+            if len(self.answers) > ANSWER_CACHE:
+                self.answers.popitem(last=False)
+        return [batch[text] for text in texts]
 
     def _with_fallback[T](self, action: Callable[[], T]) -> T:
         if self.device == "AUTO":

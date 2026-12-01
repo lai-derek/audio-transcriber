@@ -9,6 +9,7 @@ from typing import Any
 
 from .models import SCHEMA_VERSION, Transcript
 from .storage import atomic_write
+from .summary import summary_review_message
 
 FORMATS = {"json", "markdown", "text", "srt"}
 LAYERS = {"raw", "balanced", "edited", "ai", "summary", "formatted"}
@@ -82,6 +83,7 @@ def render(transcript: Transcript, layer: str, fmt: str, title: str) -> str:
         )
     if fmt == "json":
         return structured_json(transcript, layer)
+    review = summary_review_message(transcript) if layer == "summary" else ""
     if fmt == "markdown":
         header = (
             f"# {title}\n\n"
@@ -91,6 +93,8 @@ def render(transcript: Transcript, layer: str, fmt: str, title: str) -> str:
         )
         if transcript.transformation:
             header += "- timing: source blocks; AI words are not individually aligned\n"
+        if review:
+            header += f"\n> **{review}**\n"
         if transcript.transformation:
             body = "\n\n".join(s.text for s in transcript.segments)
         else:
@@ -100,7 +104,7 @@ def render(transcript: Transcript, layer: str, fmt: str, title: str) -> str:
             )
         return header + "\n" + body + "\n"
     if fmt == "text":
-        return plain_text(transcript)
+        return (f"{review}\n\n" if review else "") + plain_text(transcript)
     if fmt == "srt":
         content = srt(transcript)
         validate_srt(content)

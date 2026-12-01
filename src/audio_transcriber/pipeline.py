@@ -7,6 +7,7 @@ import shutil
 import time
 import uuid
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -43,7 +44,8 @@ from .media import (
 from .models import InferenceProvenance, Segment, Session, Transcript
 from .storage import SessionStore, remove_checkpoint
 
-RESUMABLE_STATUSES = {"interrupted", "processing", "failed"}
+# "recording" is left only by earlier versions that stopped before decoding began.
+RESUMABLE_STATUSES = {"interrupted", "processing", "failed", "recording"}
 
 
 @dataclass(frozen=True)
@@ -88,7 +90,11 @@ def select_decoder(source: Path, ffmpeg_path: str | None) -> MediaDecoder:
         return PcmWavDecoder()
     executable = resolve_ffmpeg(ffmpeg_path)
     if not executable:
-        what = "this WAV (it is not mono 16 kHz)" if suffix == ".wav" else f"'{suffix}' media"
+        what = (
+            "this WAV (it is not mono 16 kHz, or is cut off or incomplete)"
+            if suffix == ".wav"
+            else f"'{suffix}' media"
+        )
         raise MediaError(
             f"decoding {what} requires FFmpeg; install it on PATH, choose it under "
             "Settings → FFmpeg program, or pass --ffmpeg"
@@ -101,25 +107,28 @@ def start_transcription(
     source: Path,
     options: BatchOptions,
 ) -> tuple[Session, str]:
-    """Create a session, preserve the source, and return it ready to run."""
+    """Create a session, preserve the source, and return it ready to run.
+
+    The settings a resume must match are saved from the start; the decoder is added
+    once the file has been read.
+    """
     session_id = new_session_id()
-    session = Session(session_id, source.name, "recording", source.name)
-    copy_path, fingerprint = store.create_imported_session(session, source)
-    decoder = select_decoder(copy_path, options.ffmpeg_path)
-    session.status = "processing"
-    session.diagnostics.update(
-        {
-            "model_id": options.model_id,
-            "requested_device": options.requested_device,
-            "decoder_identity": decoder.identity,
-            "chunk_spec_identity": _spec_identity(options),
-            "chunk_seconds": options.chunk_seconds,
-            "overlap_seconds": options.overlap_seconds,
-            "chunk_strategy": options.chunk_strategy,
-        }
+    session = Session(
+        session_id, source.name, "processing", source.name, diagnostics=_run_settings(options)
     )
-    store.save_session(session)
+    _, fingerprint = store.create_imported_session(session, source)
     return session, fingerprint
+
+
+def _run_settings(options: BatchOptions) -> dict[str, Any]:
+    return {
+        "model_id": options.model_id,
+        "requested_device": options.requested_device,
+        "chunk_spec_identity": _spec_identity(options),
+        "chunk_seconds": options.chunk_seconds,
+        "overlap_seconds": options.overlap_seconds,
+        "chunk_strategy": options.chunk_strategy,
+    }
 
 
 def _spec_identity(options: BatchOptions) -> str:
@@ -200,6 +209,7 @@ class BatchRunner:
         session, fingerprint = start_transcription(self.store, source, self.options)
         try:
             audio = _normalized_audio(self.store, session, self.options)
+            session.diagnostics["decoder_identity"] = audio.decoder_identity
             info = {
                 "duration": audio.duration,
                 "sample_rate": audio.sample_rate,
@@ -217,11 +227,11 @@ class BatchRunner:
             )
             checkpoint.chunk_plan = [asdict(window) for window in windows]
             save_checkpoint(self.store.checkpoint_path(session.id), checkpoint)
+            session.diagnostics["source_duration_seconds"] = info["duration"]
+            self.store.save_session(session)
         except Exception as error:
             self._fail(session, "prepare-source", error)
             raise
-        session.diagnostics["source_duration_seconds"] = info["duration"]
-        self.store.save_session(session)
         return self._run(session, checkpoint, windows)
 
     def resume(self, session_id: str) -> Session:
@@ -231,6 +241,21 @@ class BatchRunner:
                 f"session {session_id} is '{session.status}' and cannot be resumed; "
                 "start a new session instead"
             )
+        try:
+            checkpoint, windows = self._prepare_resume(session)
+            session.status = "processing"
+            self.store.save_session(session)
+        except CheckpointError:
+            raise  # A refused resume leaves the lecture as it was.
+        except Exception as error:
+            self._fail(session, "prepare-source", error)
+            raise
+        return self._run(session, checkpoint, windows)
+
+    # -- internals --------------------------------------------------------------------
+
+    def _prepare_resume(self, session: Session) -> tuple[Checkpoint, list[Any]]:
+        session_id = session.id
         recorded = self.store.recorded_fingerprint(session_id)
         current = self.store.source_copy(session_id)
         from .storage import sha256_file
@@ -239,7 +264,12 @@ class BatchRunner:
             raise CheckpointError(
                 "resume refused; preserved source no longer matches its fingerprint"
             )
+        path = self.store.checkpoint_path(session_id)
         diag = session.diagnostics
+        if "model_id" not in diag and not path.is_file():
+            # Earlier versions could stop before recording any settings. Nothing was
+            # transcribed yet, so this run's settings become the lecture's.
+            diag.update(_run_settings(self.options))
         expected_model = diag.get("model_id")
         if expected_model != self.options.model_id:
             raise CheckpointError(
@@ -249,7 +279,6 @@ class BatchRunner:
         expected_decoder = diag.get("decoder_identity")
         expected_chunking = diag.get("chunk_spec_identity")
 
-        path = self.store.checkpoint_path(session_id)
         if path.is_file():
             checkpoint = load_checkpoint(path)
         else:
@@ -262,7 +291,7 @@ class BatchRunner:
                 model_revision=spec.revision if spec else "recovered",
                 model_integrity=spec.integrity if spec else "recovered",
                 requested_device=str(diag.get("requested_device", "auto")),
-                decoder_identity=str(expected_decoder),
+                decoder_identity=str(expected_decoder or ""),
                 chunk_spec_identity=str(expected_chunking),
                 chunk_seconds=float(diag.get("chunk_seconds", DEFAULT_CHUNK_SECONDS)),
                 overlap_seconds=float(diag.get("overlap_seconds", DEFAULT_OVERLAP_SECONDS)),
@@ -278,7 +307,17 @@ class BatchRunner:
             decoder_identity=str(expected_decoder or checkpoint.decoder_identity),
             chunk_spec_identity=str(expected_chunking or checkpoint.chunk_spec_identity),
         )
+        self._unsaved_layers(session_id, self._final_layers(checkpoint))
+        decoder = select_decoder(current, self.options.ffmpeg_path).identity
+        if checkpoint.decoder_identity not in ("", decoder):
+            raise CheckpointError(
+                "resume refused; decoder mismatch: this recording is now read with "
+                f"{decoder}, but its progress used {checkpoint.decoder_identity}; "
+                "import the recording again"
+            )
+        checkpoint.decoder_identity = diag["decoder_identity"] = decoder
         audio_info = _normalized_audio(self.store, session, self.options)
+        diag["source_duration_seconds"] = audio_info.duration
         if not checkpoint.normalized_properties:
             checkpoint.normalized_properties = {
                 "duration": audio_info.duration,
@@ -305,11 +344,7 @@ class BatchRunner:
         save_checkpoint(self.store.checkpoint_path(session.id), checkpoint)
         if any(i < 0 or i >= len(windows) for i in checkpoint.completed_chunks):
             raise CheckpointError("resume refused; completed chunks exceed the planned chunk count")
-        session.status = "processing"
-        self.store.save_session(session)
-        return self._run(session, checkpoint, windows)
-
-    # -- internals --------------------------------------------------------------------
+        return checkpoint, windows
 
     def _ordered_devices(self) -> list[str]:
         if self.options.requested_device not in ("auto", "", None):
@@ -318,6 +353,15 @@ class BatchRunner:
         return order or ["CPU"]
 
     def _run(self, session: Session, checkpoint: Checkpoint, windows: list[Any]) -> Session:
+        try:
+            return self._run_cuts(session, checkpoint, windows)
+        except Exception as error:
+            if session.status != "failed":  # A cut that failed on every device is recorded.
+                done = len(checkpoint.completed_chunks) >= len(windows)
+                self._fail(session, "finalize" if done else "transcribe", error)
+            raise
+
+    def _run_cuts(self, session: Session, checkpoint: Checkpoint, windows: list[Any]) -> Session:
         checkpoint.total_chunks = len(windows)
         devices = self._ordered_devices()
         device_index = 0
@@ -382,6 +426,7 @@ class BatchRunner:
                     "device_used": devices[device_index],
                     "seconds": round(elapsed, 4),
                     "dropped_duplicates": dropped,
+                    "segments": len(incoming) - dropped,
                 }
             )
             session.updated_at = checkpoint.updated_at
@@ -389,7 +434,8 @@ class BatchRunner:
         self._finalize(session, checkpoint)
         return session
 
-    def _finalize(self, session: Session, checkpoint: Checkpoint) -> None:
+    def _final_layers(self, checkpoint: Checkpoint) -> dict[str, Transcript]:
+        """The Original and Balanced transcripts this progress produces."""
         devices_used = [r["device_used"] for r in checkpoint.chunk_records]
         actual = devices_used[0] if devices_used else checkpoint.requested_device
         fallback_summary = None
@@ -408,34 +454,71 @@ class BatchRunner:
             inference_seconds,
         )
         raw_segments = tuple(Segment(**s) for s in checkpoint.segments)
-        raw = Transcript(raw_segments, provenance)
-        self.store.save_transcript(session.id, "raw", raw)
-
         balanced_segments = []
         for s in raw_segments:
             text = deterministic_cleanup(s.text)
             if self.dictionary is not None:
                 text, _applied = self.dictionary.apply(text)
             balanced_segments.append(Segment(s.start, s.end, text, s.confidence, s.uncertain))
-        self.store.save_transcript(
-            session.id,
-            "balanced",
-            Transcript(tuple(balanced_segments), provenance),
-        )
+        return {
+            "raw": Transcript(raw_segments, provenance),
+            "balanced": Transcript(tuple(balanced_segments), provenance),
+        }
 
+    def _unsaved_layers(
+        self, session_id: str, layers: dict[str, Transcript]
+    ) -> dict[str, Transcript]:
+        """Layers an interrupted finish has not written yet; refuse any that differ.
+
+        A saved Balanced only has to follow the saved Original's times: an update may
+        have changed the wording its rules produce since it was written.
+        """
+        unsaved: dict[str, Transcript] = {}
+        for layer, transcript in layers.items():
+            try:
+                saved = self.store.load_transcript(session_id, layer)
+            except FileNotFoundError:
+                unsaved[layer] = transcript
+                continue
+            except (ValueError, TypeError, KeyError) as error:
+                raise CheckpointError(
+                    f"resume refused; the saved {layer} transcript cannot be read: {error}"
+                ) from error
+            if layer == "raw":
+                matches = saved.segments == transcript.segments
+            else:
+                matches = "raw" not in unsaved and (
+                    [(s.start, s.end) for s in saved.segments]
+                    == [(s.start, s.end) for s in transcript.segments]
+                )
+            if not matches:
+                raise CheckpointError(
+                    f"resume refused; the saved {layer} transcript does not match this "
+                    "lecture's progress"
+                )
+        return unsaved
+
+    def _finalize(self, session: Session, checkpoint: Checkpoint) -> None:
+        layers = self._final_layers(checkpoint)
+        for layer, transcript in self._unsaved_layers(session.id, layers).items():
+            self.store.save_transcript(session.id, layer, transcript)
+
+        provenance = layers["raw"].provenance
         session.raw_transcript = "raw-transcript.json"
         session.cleaned_transcript = "balanced-transcript.json"
-        session.diagnostics["actual_device"] = actual
+        session.diagnostics["actual_device"] = provenance.actual_device
         session.diagnostics["requested_device"] = checkpoint.requested_device
         session.diagnostics["fallback_events"] = checkpoint.fallback_events
         session.diagnostics["chunk_records"] = checkpoint.chunk_records
-        session.diagnostics["inference_seconds"] = inference_seconds
+        session.diagnostics["inference_seconds"] = provenance.inference_seconds
         session.status = "ready"
         self.store.save_session(session)
 
         # Terminal state: the checkpoint is no longer needed; work files are cleaned.
-        remove_checkpoint(self.store.checkpoint_path(session.id))
-        shutil.rmtree(self.store.work_dir(session.id), ignore_errors=True)
+        # A file still in use must not turn the complete lecture into a failure.
+        with suppress(OSError):
+            shutil.rmtree(self.store.work_dir(session.id), ignore_errors=True)
+            remove_checkpoint(self.store.checkpoint_path(session.id))
 
     def _fail(self, session: Session, stage: str, error: BaseException) -> None:
         session.status = "failed"

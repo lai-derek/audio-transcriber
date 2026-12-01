@@ -3,13 +3,26 @@
 import io
 import json
 
+import pytest
+
 from audio_transcriber import resident
 from audio_transcriber.ai_cleanup import DEFAULT_MODEL
 from audio_transcriber.storage import SessionStore
 
 
 def requests(*items):
-    return io.StringIO("".join(json.dumps(item) + "\n" for item in items))
+    """Requests with ids "0", "1", …; a string is sent as it is."""
+    return io.StringIO(
+        "".join(
+            (item if isinstance(item, str) else json.dumps({"id": str(number), **item})) + "\n"
+            for number, item in enumerate(items)
+        )
+    )
+
+
+def replies(output):
+    markers = (resident.STARTED, resident.DONE, resident.UNREADABLE)
+    return [line for line in output.splitlines() if line.startswith(markers)]
 
 
 def test_jobs_reuse_one_loaded_model_and_report_exit_codes(
@@ -46,9 +59,11 @@ def test_jobs_reuse_one_loaded_model_and_report_exit_codes(
         )
         == 0
     )
-    lines = capsys.readouterr().out.splitlines()
-    codes = [line.removeprefix(resident.DONE) for line in lines if line.startswith(resident.DONE)]
-    assert codes == ["0", "0", "0", "1", "2"]
+    assert replies(capsys.readouterr().out) == [
+        reply
+        for number, code in enumerate([0, 0, 0, 1, 2])
+        for reply in (f"{resident.STARTED}{number}", f"{resident.DONE}{number} {code}")
+    ]
     # One load served both jobs; a one-off CLI run would have loaded it twice.
     assert len(made) == 1 and made[0][0] == DEFAULT_MODEL
     assert len(list(SessionStore(data).lectures.iterdir())) == 2
@@ -75,3 +90,62 @@ def test_load_skips_missing_models_and_unload_releases_them(tmp_path, capsys):
         assert resident.LOADED not in capsys.readouterr().out
     finally:
         resident.CACHE = None
+
+
+@pytest.mark.parametrize(
+    "stray",
+    [
+        "Input #0, wav, from 'C:/library/source/original.wav':",
+        '  Duration: 00:00:03.00, bitrate: 256 kb/s{"id": "1", "sync": true}',
+        "{}",
+        "[]",
+        "null",
+        "7",
+        '"text"',
+        '{"run": ["status"]}',
+        '{"id": 1, "sync": true}',
+        '{"id": "1"}',
+        '{"id": "1", "quit": "true"}',
+        '{"id": "1", "run": "status"}',
+        '{"id": "1", "run": [null]}',
+        '{"id": "1", "load": [null]}',
+        '{"id": "1", "load": [{"kind": "cleanup", "model": "mock"}]}',
+        '{"id": "1", "sync": true, "run": ["status"]}',
+        r'{"id": "line\nfeed", "sync": true}',
+        '{"quit": true}',
+        pytest.param("[" * 100_000, id="too-deep"),
+        pytest.param("9" * 5_000, id="too-long-number"),
+    ],
+)
+def test_a_line_that_is_not_a_request_is_reported_and_runs_nothing(monkeypatch, capsys, stray):
+    ran = []
+    monkeypatch.setattr(resident, "run", lambda arguments: ran.append(arguments) or 0)
+    assert resident.serve(requests({"run": ["a"]}, stray, {"run": ["b"]}, {"quit": True})) == 0
+    assert ran == [["a"], ["b"]]
+    assert replies(capsys.readouterr().out) == [
+        f"{resident.STARTED}0",
+        f"{resident.DONE}0 0",
+        f"{resident.UNREADABLE}{len(stray) + 1} characters",
+        f"{resident.STARTED}2",
+        f"{resident.DONE}2 0",
+    ]
+
+
+def test_resident_releases_unread_batch_results_at_job_end(monkeypatch, tmp_path):
+    from audio_transcriber import cli
+    from audio_transcriber.ai_cleanup import ANSWER_CACHE, LocalCleanupModel
+
+    model = LocalCleanupModel(tmp_path, "CPU")
+    monkeypatch.setattr(model, "_generate", lambda texts, *args: texts)
+    monkeypatch.setattr(resident, "CACHE", {("cleanup",): model})
+
+    def cancelled_after_prefetch(arguments):
+        model.generate_many([str(index) for index in range(300)], "lecture", "light")
+        assert model.generate("0", "lecture", "light") == "0"
+        assert model._prefetched
+        return 130
+
+    monkeypatch.setattr(cli, "main", cancelled_after_prefetch)
+    assert resident.run(["cleanup"]) == 130
+    assert not model._prefetched
+    assert len(model.answers) == ANSWER_CACHE

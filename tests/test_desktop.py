@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog  # noqa: E402
 from audio_transcriber.desktop_editing import RevisionHistoryDialog, SegmentEditDialog  # noqa: E402
 from audio_transcriber.desktop_player import LecturePlayer, clock  # noqa: E402
 from audio_transcriber.desktop_setup import choice, select  # noqa: E402
-from audio_transcriber.desktop_ui import LectureWindow  # noqa: E402
+from audio_transcriber.desktop_ui import LectureWindow, PausedAIJob  # noqa: E402
 from audio_transcriber.editing import revision_history  # noqa: E402
 from audio_transcriber.models import Segment  # noqa: E402
 from audio_transcriber.storage import sha256_file  # noqa: E402
@@ -491,18 +491,20 @@ def test_desktop_summary_keeps_ai_and_disallows_subtitles(
         """
 class Fixture:
     def generate(self, text, mode, style):
-        return '## Synthetic transcript\\n\\n- point'
+        return '- Synthetic transcript.\\n- Another point has 42 samples.'
 """,
     )
     install_cleanup_placeholder(window)
-    window.start_summary()
+    assert window.summary_action in window.format_button.menu().actions()
+    window.summary_action.trigger()
     wait_finished(app, window)
     assert window.layer.currentText() == "Summary"
-    # Summary is shown as rendered Markdown, so heading marks are not visible.
+    # Summary is shown as rendered Markdown, so the list marker lives in the document format.
     shown = window.transcript.toPlainText()
-    assert "Synthetic transcript" in shown
-    assert "point" in shown
-    assert "##" not in shown
+    assert shown == "Synthetic transcript.\nAnother point has 42 samples. ⚠ check this number"
+    assert window.transcript.document().lastBlock().textList() is not None
+    assert "Summary review needed." in window.details.text()
+    assert window.status.text().startswith("Summary review needed.")
     assert window.summary_action.isEnabled()
     assert not window.edit_button.isEnabled()
     assert not window.player.seek_button.isEnabled()
@@ -554,12 +556,11 @@ def test_cleanup_progress_names_each_stage_and_keeps_cleanup_when_summary_fails(
     window.cleanup_written, window.ai_stage = False, ""
     stages = []
     for line in (
-        "cleanup_blocks: 1/4",
-        "AI cleanup ready: x\nformat_blocks: 2/5",
-        "cleanup_blocks: 1/3",
+        "work_stage: cleanup\ncleanup_blocks: 1/4",
+        "AI cleanup ready: x\nwork_stage: format\nformat_blocks: 2/5",
+        "work_stage: summarize\nsummary_blocks: 1/3",
     ):
-        window.output += line + "\n"
-        window._read_output()
+        window._read_output(line + "\n")
         stages.append(window.progress.format())
     assert stages == ["Cleaning up: 1 / 4", "Formatting: 2 / 5", "Writing summary: 1 / 3"]
     assert window.status.text().startswith("Writing summary…")
@@ -967,7 +968,7 @@ def test_stopped_transcription_and_paused_ai_step_offer_resume(window):
     assert window.status_label(stale) == "Stopped"
     done = Session(id="done", title="Done", status="ready", source_audio="")
     assert not window.resumable(done)
-    window.paused_jobs["done"] = ["summarize", "done", "--model", "m"]
+    window.paused_jobs["done"] = PausedAIJob(["summarize", "done", "--model", "m"], [], "", "AUTO")
     assert window.resumable(done)
     assert window.status_label(done) == "Ready · AI step paused"
 
@@ -1405,7 +1406,6 @@ def test_tabs_order_and_format_applies_to_notes_and_summary(
     wait_finished(app, window)
     tabs = [window.version_tabs.tabText(i) for i in range(window.version_tabs.count())]
     assert tabs == ["Original", "Transcript", "Notes", "Summary"]
-    assert "Summary" not in [a.text() for a in window.format_button.menu().actions()]
     session_id = window.selected_id()
     window.layer.setCurrentText("Summary")
     window.pick_format("structured")  # Not saved yet: notes, then the summary, are made.
@@ -1441,3 +1441,407 @@ def test_recording_type_switch_is_remembered_and_recleans_the_selected_lecture(
     window.mode_buttons["lecture"].click()  # Saved in Lecture mode already: no new job.
     assert not window.busy
     assert current_info(window.store, session_id, "ai")["mode"] == "lecture"
+
+
+@pytest.fixture
+def slow_speech(monkeypatch, window, tmp_path):
+    """Transcribe two parts, then wait until the returned file exists."""
+    import sys
+
+    go = tmp_path / "go"
+    worker = tmp_path / "slow-worker.py"
+    worker.write_text(
+        "import pathlib, sys, time\nimport audio_transcriber.cli as cli\n"
+        "from audio_transcriber.engines import MockSpeechEngine\n"
+        "class Slow(MockSpeechEngine):\n"
+        "    cuts = 0\n"
+        "    def transcribe_samples(self, *args):\n"
+        "        self.cuts += 1\n"
+        f"        while self.cuts > 2 and not pathlib.Path({str(go)!r}).exists():\n"
+        "            time.sleep(0.02)\n"
+        "        return super().transcribe_samples(*args)\n"
+        "cli.MockSpeechEngine = Slow\n"
+        "raise SystemExit(cli.main(sys.argv[1:]))\n"
+    )
+    monkeypatch.setattr(
+        "audio_transcriber.desktop_worker.worker_command",
+        lambda args: (sys.executable, [str(worker), *args]),
+    )
+    window.worker.stop()
+    yield go
+    go.touch()
+
+
+@pytest.mark.parametrize("external_resume", [False, True])
+def test_trash_after_model_process_dies(app, window, tmp_path, slow_speech, external_resume):
+    from conftest import write_wav
+
+    from audio_transcriber.desktop_trash import TrashDialog
+    from audio_transcriber.trash import list_trash
+
+    window.start_import(write_wav(tmp_path / "long.wav", 150))
+    deadline = time.monotonic() + 30
+    checkpoint = {}
+    while len(checkpoint.get("completed_chunks", ())) < 2 and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.02)
+        if window.active_id and window.store.checkpoint_path(window.active_id).exists():
+            path = window.store.checkpoint_path(window.active_id)
+            try:
+                checkpoint = json.loads(path.read_text(encoding="utf-8"))
+            except PermissionError:
+                continue  # Being replaced by the model process.
+    session_id = window.active_id
+    # No file is open or changes while a part takes long; only the window protects its job.
+    folder = window.store.session_dir(session_id)
+    for path in (*folder.iterdir(), folder):
+        os.utime(path, (time.time() - 3600,) * 2)
+    window._trash_now(session_id)
+    window.active_id = None  # Before the new lecture is recognized as the one running.
+    window._trash_now(session_id)
+    window.active_id = session_id
+    assert list_trash(window.store) == [] and folder.is_dir(), window.status.text()
+
+    window.worker.process.kill()
+    wait_finished(app, window)
+    assert window.store.load_session(session_id).status == "processing"
+    if external_resume:
+        # Resume rewrites session.json even if its status already said processing.
+        window.store.save_session(window.store.load_session(session_id))
+        window.refresh()
+        window._trash_now(session_id)
+        assert folder.is_dir() and list_trash(window.store) == []
+        assert "another program" in window.status.text()
+        return
+    os.utime(folder)  # It changed only now, but this window knows the job ended.
+    window._trash_now(session_id)
+    assert session_id not in window.sessions, window.status.text()
+    dialog = TrashDialog(window.store, window._trash_changed, window)
+    dialog.restore()
+    dialog.close()
+    saved = window.store.checkpoint_path(session_id)
+    assert json.loads(saved.read_text(encoding="utf-8")) == checkpoint
+
+    window.library.setCurrentRow(0)
+    assert window.resumable(window.sessions[session_id])
+    slow_speech.touch()
+    window.resume_selected()
+    wait_finished(app, window)
+    assert window.store.load_session(session_id).status == "ready", window.status.text()
+
+
+def test_lecture_resumed_by_another_program_is_not_deleted(app, window, three_second_wav):
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    session = window.sessions[window.active_id]  # This window ran its last job.
+    other = window.store.load_session(session.id)
+    other.status = "processing"
+    window.store.save_session(other)
+    window.refresh()
+    window._trash_now(session.id)
+    assert window.store.session_dir(session.id).is_dir()
+
+
+def test_resume_legacy_recording_with_selected_speech_model(app, window, three_second_wav):
+    from audio_transcriber.chunking import DEFAULT_CHUNK_SECONDS, DEFAULT_OVERLAP_SECONDS
+    from audio_transcriber.models import Session
+
+    window.store.create_imported_session(
+        Session("legacy", "Legacy recording", "recording", three_second_wav.name), three_second_wav
+    )
+    window.refresh()
+    window.library.setCurrentRow(0)
+    assert window.resume_button.isEnabled()
+    window.resume_selected()
+    wait_finished(app, window)
+    session = window.store.load_session("legacy")
+    assert session.status == "ready", window.status.text()
+    assert session.diagnostics["model_id"] == "mock"
+    assert session.diagnostics["chunk_seconds"] == DEFAULT_CHUNK_SECONDS
+    assert session.diagnostics["overlap_seconds"] == DEFAULT_OVERLAP_SECONDS
+    assert session.diagnostics["chunk_strategy"] == "fixed"
+
+
+def gate_text_model(monkeypatch, window, tmp_path, mode, call=1):
+    """Hold one model request open at a known step, with a bounded wait."""
+    entered, release = tmp_path / "entered", tmp_path / "release"
+    use_fixture_model(
+        monkeypatch,
+        window,
+        tmp_path,
+        f"""
+import time
+from pathlib import Path
+
+class Fixture:
+    calls = 0
+
+    def generate(self, text, mode, style):
+        if mode == {mode!r}:
+            self.calls += 1
+            if self.calls == {call}:
+                Path({str(entered)!r}).touch()
+                end = time.monotonic() + 15
+                while not Path({str(release)!r}).exists() and time.monotonic() < end:
+                    time.sleep(0.01)
+        return '- Second summary.' if mode == 'summary' else text
+""",
+    )
+    return entered, release
+
+
+def wait_for_file(app, path):
+    end = time.monotonic() + 15
+    while not path.is_file() and time.monotonic() < end:
+        app.processEvents()
+        time.sleep(0.01)
+    assert path.is_file()
+
+
+@pytest.mark.parametrize(
+    "format_style,mode,long,call",
+    [
+        ("off", "summary", False, 1),
+        ("mixed", "summary", False, 1),
+        ("mixed", "format", False, 1),
+        ("mixed", "summary", True, 1),
+        ("mixed", "summary", True, 2),
+    ],
+)
+def test_pause_cleanup_chain_at_actual_step(
+    app, window, three_second_wav, tmp_path, monkeypatch, format_style, mode, long, call
+):
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    session_id = window.selected_id()
+    directory = window.store.session_dir(session_id)
+    if long:
+        raw = directory / "raw-transcript.json"
+        payload = json.loads(raw.read_text(encoding="utf-8"))
+        payload["segments"] = [
+            {"start": i / 100, "end": (i + 1) / 100, "text": "Pumps move water today. " * 40}
+            for i in range(20)
+        ]
+        raw.write_text(json.dumps(payload), encoding="utf-8")
+    entered, release = gate_text_model(monkeypatch, window, tmp_path, mode, call)
+    install_cleanup_placeholder(window)
+    select(window.cleanup_device, "CPU")
+    select(window.format_style, format_style)
+    window.start_cleanup("light")
+    wait_for_file(app, entered)
+    window.pause()
+    release.touch()
+    wait_finished(app, window)
+    step = "summarize" if mode == "summary" else "format"
+    assert window.paused_jobs[session_id].arguments[0] == step
+    if mode == "summary":
+        assert ("summary_blocks: " in window.output) == (call > 1)
+    assert not (directory / "summary-transcript.json").exists()
+    cleaned = window.store.load_transcript(session_id, "ai").transformation["revision_id"]
+    select(window.cleanup_device, "AUTO")
+    select(window.format_style, "prose")
+    window.resume_selected()
+    wait_finished(app, window)
+    assert session_id not in window.paused_jobs
+    assert window.store.load_transcript(session_id, "ai").transformation["revision_id"] == cleaned
+    summary = window.store.load_transcript(session_id, "summary")
+    assert summary.transformation["style"] == ("structured" if format_style == "off" else "mixed")
+    assert summary.provenance.requested_device == "CPU"
+    assert (directory / "formatted-transcript.json").exists() == (format_style != "off")
+    if format_style != "off":
+        assert (
+            window.store.load_transcript(session_id, "formatted").transformation["style"] == "mixed"
+        )
+
+
+def test_pause_format_action_keeps_summary_followup(
+    app, window, three_second_wav, tmp_path, monkeypatch
+):
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    session_id = window.selected_id()
+    install_cleanup_placeholder(window)
+    window.start_formatting("prose")
+    wait_finished(app, window)
+    assert window._layer() == "Formatted"
+    entered, release = gate_text_model(monkeypatch, window, tmp_path, "format")
+    window.format_choices["structured"].trigger()
+    wait_for_file(app, entered)
+    window.pause()
+    release.touch()
+    wait_finished(app, window)
+    assert window.paused_jobs[session_id].arguments[0] == "format"
+    window.resume_selected()
+    wait_finished(app, window)
+    for layer in ("formatted", "summary"):
+        assert (
+            window.store.load_transcript(session_id, layer).transformation["style"] == "structured"
+        )
+    assert window._layer() == "Formatted"
+
+
+@pytest.mark.parametrize("action", ["tab", "lecture", "close", "summary", "cleanup", "format"])
+def test_unsavable_original_draft_stays_visible(app, window, three_second_wav, action):
+    from PySide6.QtGui import QTextCursor
+
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    if action == "lecture":
+        window.start_import(three_second_wav)
+        wait_finished(app, window)
+    session_id = window.selected_id()
+    install_cleanup_placeholder(window)
+    if action == "tab":
+        window.start_formatting("prose")
+        wait_finished(app, window)
+        window._show_layer("Raw")
+    cursor = window.transcript.textCursor()
+    cursor.movePosition(QTextCursor.MoveOperation.End)
+    cursor.insertBlock()
+    cursor.insertText("Extra paragraph in draft.")
+    draft = window.transcript.toPlainText()
+    assert not window._save_edits()
+    if action == "tab":
+        window.version_tabs.setCurrentIndex(1)
+        assert window.version_tabs.currentIndex() == 0
+    elif action == "lecture":
+        window.library.setCurrentRow(1 - window.library.currentRow())
+    elif action == "close":
+        assert not window.close()
+    elif action == "summary":
+        window.summary_action.trigger()
+    elif action == "cleanup":
+        window.cleanup_choices["light"].trigger()
+    else:
+        window.format_choices["mixed"].trigger()
+    assert window.selected_id() == session_id
+    assert window._layer() == "Raw"
+    assert window.transcript.toPlainText() == draft
+    assert window.dirty and window.saved_label.text() == "Not saved"
+    assert not window.busy
+    window.dirty = False  # The fixture can close without trying to save invalid layout.
+
+
+@pytest.mark.parametrize("save_fails", [False, True])
+def test_summary_published_during_edit_keeps_the_rendered_revision(
+    app, window, three_second_wav, tmp_path, monkeypatch, save_fails
+):
+    from PySide6.QtGui import QTextCursor
+
+    from audio_transcriber.versions import load_user_text
+
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    session_id = window.selected_id()
+    use_fixture_model(
+        monkeypatch,
+        window,
+        tmp_path,
+        """
+class Fixture:
+    def generate(self, text, mode, style):
+        return '- First summary.'
+""",
+    )
+    install_cleanup_placeholder(window)
+    window.start_summary()
+    wait_finished(app, window)
+    first = window.store.load_transcript(session_id, "summary").transformation["revision_id"]
+    entered, release = gate_text_model(monkeypatch, window, tmp_path, "summary")
+    window.start_summary()
+    window.timer.stop()  # Exercise the first refresh in the completion handler.
+    wait_for_file(app, entered)
+    cursor = window.transcript.textCursor()
+    cursor.movePosition(QTextCursor.MoveOperation.End)
+    cursor.insertText(" My correction.")
+    window.save_timer.stop()
+
+    def out_of_space(*args, **kwargs):
+        raise OSError(28, "No space left")
+
+    with monkeypatch.context() as patch:
+        if save_fails:
+            patch.setattr("audio_transcriber.desktop_ui.save_user_text", out_of_space)
+        release.touch()
+        wait_finished(app, window)
+        if save_fails:
+            assert window.dirty
+            assert "My correction." in window.transcript.toPlainText()
+            assert load_user_text(window.store, session_id, "summary") is None
+            window.summary_action.trigger()
+            assert not window.busy
+            assert "My correction." in window.transcript.toPlainText()
+    if save_fails:
+        window.show_selected()  # Retry after storage becomes writable.
+    current = window.store.load_transcript(session_id, "summary")
+    assert current.transformation["revision_id"] != first
+    copy = load_user_text(window.store, session_id, "summary")
+    assert copy is not None and copy.based_on_revision == first
+    assert "My correction." in copy.text
+    assert window.transcript.toPlainText() == "Second summary."
+    assert not window.dirty
+
+
+def test_bad_trash_entries_do_not_stop_the_app(app, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from audio_transcriber.desktop_trash import TrashDialog
+    from audio_transcriber.models import Session
+    from audio_transcriber.storage import SessionStore
+    from audio_transcriber.trash import trash_dir, trash_lecture
+
+    store = SessionStore(tmp_path / "library")
+    dates = {"good": None, "naive": "2026-11-30T10:00:00", "future": "9999-12-31T00:00:00Z"}
+    dates |= {"word": "yesterday", "number": 5, "expired": "2026-02-01T00:00:00+00:00"}
+    for name, date in dates.items():
+        store.create(Session(name, name, "ready", "a.wav"))
+        trash_lecture(store, name)
+        record = trash_dir(store) / f"{name}.json"
+        if date is not None:
+            value = json.loads(record.read_text(encoding="utf-8")) | {"deleted_at": date}
+            record.write_text(json.dumps(value), encoding="utf-8")
+    foreign = trash_dir(store) / "lec1 - Copy"
+    foreign.mkdir()
+    record = trash_dir(store) / "good.json"
+    value = json.loads(record.read_text(encoding="utf-8")) | {"size_bytes": 10**400}
+    record.write_text(json.dumps(value), encoding="utf-8")
+    os.utime(foreign, (time.time() - 40 * 86400,) * 2)
+    result = LectureWindow(tmp_path / "library", tmp_path / "models")
+    assert result.status.text().startswith("Removed 1 lecture(s)")
+    dialog = TrashDialog(result.store, result._trash_changed, result)
+    texts = [dialog.list.item(row).text() for row in range(dialog.list.count())]
+    assert sorted(t.splitlines()[0] for t in texts) == ["future", "good", "naive", "number", "word"]
+    assert sum("Deletion date unknown" in t for t in texts) == 1  # The others start again.
+    dialog.restore()
+    assert result.status.text().startswith("Restored")
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    dialog.empty()
+    assert result.status.text() == "Permanently deleted 4 lecture(s)."
+    assert list(trash_dir(store).iterdir()) == [foreign]
+    dialog.close()
+    result.close()
+
+
+def test_damaged_history_record_does_not_break_the_cleanup_and_format_menus(
+    app, window, three_second_wav, tmp_path, monkeypatch
+):
+    use_fixture_model(
+        monkeypatch,
+        window,
+        tmp_path,
+        "class Fixture:\n    def generate(self, text, mode, style):\n        return text\n",
+    )
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    install_cleanup_placeholder(window)
+    session_id = window.selected_id()
+    for folder in ("ai-cleanup-history", "formatting-history", "summary-history"):
+        history = window.store.session_dir(session_id) / folder
+        history.mkdir()
+        (history / "damaged.json").write_text('{"transformation": null}')
+    window.pick_cleanup("light")
+    wait_finished(app, window)
+    window.pick_format("structured")
+    wait_finished(app, window)
+    layers = window._existing_layers(window.sessions[session_id])
+    assert layers["AI"] and layers["Formatted"], window.status.text()

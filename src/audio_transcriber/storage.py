@@ -216,11 +216,15 @@ class SessionStore:
         if not self.lectures.exists():
             return recovered
         for metadata in sorted(self.lectures.glob("*/session.json")):
-            value = json.loads(metadata.read_text(encoding="utf-8"))
-            if value.get("status") in {"recording", "processing"}:
-                value["status"] = "interrupted"
-                atomic_json(metadata, value)
-                recovered.append(str(value["id"]))
+            try:
+                value = json.loads(metadata.read_text(encoding="utf-8"))
+                if value["status"] in ("recording", "processing"):
+                    session_id = str(value["id"])
+                    value["status"] = "interrupted"
+                    atomic_json(metadata, value)
+                    recovered.append(session_id)
+            except OSError, ValueError, TypeError, KeyError:
+                continue  # One unreadable lecture must not block the others.
         return recovered
 
 

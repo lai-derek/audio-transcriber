@@ -10,7 +10,7 @@ two threads) for file imports and live dictation, with Whisper Small and Base as
 alternatives; cleanup uses AUTO (GPU, then CPU). New file imports
 use Medium cleanup with Mixed notes; live dictation uses Medium with Mostly prose.
 The desktop keeps selected models loaded until it closes. Current prompts are
-`cleanup-v4`, `format-v6`, and `summary-v6`; the historical quality and timing
+`cleanup-v4`, `format-v6`, and `summary-v9`; the historical quality and timing
 results below do not validate the newer notes, summary styles, or overview wording.
 
 The project began as an attempt to use an NPU for local speech transcription

@@ -87,6 +87,20 @@ def load_checkpoint(path: Path) -> Checkpoint:
     return checkpoint
 
 
+def _lost_segments(checkpoint: Checkpoint) -> bool:
+    """Whether the cut records prove that saved segments are missing.
+
+    A cut without speech adds no segments, so finished cuts alone prove nothing.
+    Records from earlier versions have no count, but a dropped duplicate repeats
+    a segment that must still be there.
+    """
+    records = checkpoint.chunk_records
+    expected = sum(int(r.get("segments", 0)) for r in records)
+    if any(r.get("dropped_duplicates") for r in records):
+        expected = max(expected, 1)
+    return len(checkpoint.segments) < expected
+
+
 def validate_resume(
     checkpoint: Checkpoint,
     *,
@@ -116,7 +130,7 @@ def validate_resume(
         mismatches.append(
             f"chunking settings ({checkpoint.chunk_spec_identity} != {chunk_spec_identity})"
         )
-    if checkpoint.completed_chunks and len(checkpoint.segments) == 0 and checkpoint.total_chunks:
+    if _lost_segments(checkpoint):
         mismatches.append("completed chunks recorded without accumulated segments")
     if mismatches:
         raise CheckpointError("resume refused; mismatched: " + "; ".join(mismatches))

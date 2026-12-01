@@ -33,7 +33,7 @@ Published installers will appear on [GitHub Releases](https://github.com/lai-der
 3. Review the text. Each lecture opens on its most finished version; tabs switch
    between **Original** (speech recognition output), **Transcript** (AI cleanup), **Notes**,
    and **Summary**. Every version is saved separately.
-4. Export text, Markdown, JSON, or SRT subtitles.
+4. Export text, Markdown, or JSON. For SRT subtitles, choose a timed transcript.
 
 Choose **Lecture** or **Dictation** to control how self-corrections are cleaned.
 **Clean up** changes the cleanup level; **Format** changes the layout of both
@@ -66,15 +66,16 @@ fails, recover the text from the dictation window.
 
 Without the cleanup model, imported files start with cleanup and formatting
 **Off**. Dictation starts with cleanup **Off** and Mostly prose formatting.
-Download the model in **Manage models**, then select the settings you want.
+When the cleanup model finishes downloading, the app enables the defaults above.
 
 Choose **Off**, **Light**, **Medium**, or **Heavy** cleanup. Light removes filler
 and fixes grammar, Medium also removes false starts and smooths broken sentences,
 and Heavy rewrites for easy reading while keeping every point. **Mixed** and
 **Mostly structured** formatting condense the text into study notes under topic
 headings, as short paragraphs or bullets; **Mostly prose** keeps plain paragraphs.
-After cleanup, each lecture also gets a written **Summary** of its main ideas. Review important text: recognition,
-cleanup, notes, and summaries can all make mistakes.
+After cleanup, each lecture also gets a short **Summary** of its main takeaways.
+Use **Format → Write a summary** to regenerate it for an existing recording.
+Review important text against the recording.
 
 ## Devices and performance
 

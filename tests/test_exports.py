@@ -47,6 +47,18 @@ def test_render_identifies_layer_and_provenance() -> None:
     assert "(uncertain)" in header
 
 
+def test_legacy_summary_warning_is_visible_without_an_inline_marker() -> None:
+    transcript = Transcript(
+        (Segment(0, 3, "An older summary.", uncertain=True),),
+        sample().provenance,
+        transformation={"prompt_version": "summary-v6", "warnings": ["runaway-output"]},
+    )
+    for fmt in ("text", "markdown"):
+        output = render(transcript, "summary", fmt, "Lecture")
+        assert "Review this generated summary against the transcript." in output
+        assert "An older summary." in output
+
+
 def test_srt_format_and_validation() -> None:
     content = srt(sample())
     assert "1\n00:00:00,000 --> 00:00:01,250\nhello world" in content

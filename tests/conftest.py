@@ -1,3 +1,4 @@
+import importlib.util
 import math
 import os
 import struct
@@ -54,6 +55,39 @@ def deny_network_by_default():
     yield
     socket_module.socket = original_socket
     socket_module.create_connection = original_create_connection
+
+
+@pytest.fixture(scope="session", autouse=True)
+def ffmpeg_log_outside_capture(pytestconfig):
+    """Keep Windows Qt media logs out of pipes that reuse pytest's closed stderr handle."""
+    if sys.platform != "win32" or pytestconfig.getoption("capture") != "fd":
+        return
+    spec = importlib.util.find_spec("PySide6")
+    if spec is None or not spec.submodule_search_locations:
+        return
+    library = next(Path(spec.submodule_search_locations[0]).glob("avutil-*.dll"), None)
+    if library is None:
+        return
+
+    import ctypes
+    import msvcrt
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetStdHandle.argtypes = [ctypes.c_uint32]
+    kernel.GetStdHandle.restype = ctypes.c_void_p
+    kernel.SetStdHandle.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+    stderr = 0xFFFFFFF4  # STD_ERROR_HANDLE
+    captured = kernel.GetStdHandle(stderr)
+    # avutil's CRT snapshots the handle on load. Keep this one open until process exit.
+    fd = os.open(os.devnull, os.O_WRONLY)
+    if not kernel.SetStdHandle(stderr, msvcrt.get_osfhandle(fd)):
+        os.close(fd)
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        ctypes.CDLL(str(library))
+    finally:
+        if not kernel.SetStdHandle(stderr, captured):
+            raise ctypes.WinError(ctypes.get_last_error())
 
 
 def write_wav(path: Path, seconds: float, rate: int = 16_000, frequency: float = 0.0) -> Path:

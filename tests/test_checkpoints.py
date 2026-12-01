@@ -106,3 +106,42 @@ def test_legacy_fixed_checkpoint_loads_and_upgrades(tmp_path: Path) -> None:
     assert checkpoint.chunk_plan == []
     save_checkpoint(path, checkpoint)
     assert json.loads(path.read_text())["schema_version"] == 2
+
+
+@pytest.mark.parametrize(
+    ("records", "segments", "lost"),
+    [
+        ([{"segments": 0}, {"segments": 0}], 0, False),  # Silence.
+        ([{"segments": 1}, {"segments": 0}], 1, False),
+        ([{"segments": 1}, {"segments": 0}], 0, True),
+        ([{"segments": 2}, {"segments": 1}], 2, True),  # Only some were lost.
+        # Checkpoints from earlier versions have no counts.
+        ([{"dropped_duplicates": 0}, {}], 0, False),
+        ([{"dropped_duplicates": 0}, {"dropped_duplicates": 1}], 0, True),
+        ([{}, {"segments": 1}], 3, False),  # Continued by this version.
+    ],
+)
+def test_resume_refuses_only_proven_segment_loss(
+    records: list[dict], segments: int, lost: bool
+) -> None:
+    identity = dict(
+        session_id="abc123",
+        source_fingerprint="f" * 64,
+        model_id="m1",
+        model_revision="r1",
+        model_integrity="i1",
+        decoder_identity="d1",
+        chunk_spec_identity="chunks=30s+overlap=1s",
+    )
+    checkpoint = Checkpoint(
+        **identity,
+        completed_chunks=[0, 1],
+        total_chunks=4,
+        chunk_records=records,
+        segments=[{"start": 0.0, "end": 1.0, "text": "hello"}] * segments,
+    )
+    if lost:
+        with pytest.raises(CheckpointError, match="without accumulated segments"):
+            validate_resume(checkpoint, **identity)
+    else:
+        validate_resume(checkpoint, **identity)

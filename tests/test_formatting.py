@@ -211,7 +211,7 @@ def test_cli_cleanup_reuses_one_model_for_notes_and_summary(ready, monkeypatch):
     monkeypatch.setattr("audio_transcriber.cli.make_model", factory)
     assert main(common + ["cleanup", session.id, "--formatting", "structured"]) == 0
     # One model load serves cleanup, notes, and the automatic lecture summary.
-    assert made == [1] and calls == ["lecture", "format", "summary", "summary"]
+    assert made == [1] and calls == ["lecture", "format", "summary"]
     assert store.load_transcript(session.id, "formatted").transformation["source_layer"] == "ai"
     assert store.load_transcript(session.id, "summary").transformation["source_layer"] == "ai"
     calls.clear()

@@ -4,7 +4,8 @@ Ordinary transcription accepts WAV, MP3, M4A, and MP4 here and always receives
 normalized mono 16 kHz PCM. A WAV that is already mono 16 kHz PCM is read directly
 without an external decoder; every other file, including stereo, 44.1/48 kHz,
 24-bit, or floating-point WAV, goes through FFmpeg (bundled with the installer,
-selected explicitly, or discovered on PATH).
+selected explicitly, or discovered on PATH). So does a WAV whose header does not
+match its audio (cut off, or written as a stream): FFmpeg decodes what is there.
 
 Security rules enforced in this module:
 - FFmpeg is never invoked through a shell; arguments are a fixed array.
@@ -80,16 +81,34 @@ def inspect_pcm_wav(path: Path) -> tuple[int, int, int]:
         with wave.open(str(path), "rb") as handle:
             if handle.getcomptype() != "NONE":
                 raise MediaError("compressed WAV is unsupported")
+            if not _holds_declared_audio(handle):
+                raise MediaError("truncated WAV file: its header declares more audio than it holds")
             return handle.getframerate(), handle.getnchannels(), handle.getnframes()
-    except wave.Error as error:
+    except (wave.Error, EOFError, RuntimeError) as error:
         raise MediaError(f"malformed WAV file: {error}") from error
+
+
+def _holds_declared_audio(handle: wave.Wave_read) -> bool:
+    """Whether the last declared frame can be read, so every earlier one can too."""
+    frames = handle.getnframes()
+    if frames == 0:
+        return True
+    try:
+        handle.setpos(frames - 1)
+        last = handle.readframes(1)
+    except RuntimeError:  # The frame lies beyond the RIFF chunk.
+        return False
+    return len(last) == handle.getnchannels() * handle.getsampwidth()
 
 
 DIRECT_SAMPLE_WIDTHS = (1, 2, 4)  # Bytes per sample the chunk reader converts itself.
 
 
 def wav_needs_conversion(path: Path) -> bool:
-    """False only for an uncompressed mono 16 kHz WAV the app can read directly."""
+    """False only for a complete, uncompressed mono 16 kHz WAV the app can read directly.
+
+    A declared size of zero is a placeholder that FFmpeg reads to the end of the file.
+    """
     try:
         with wave.open(str(path), "rb") as handle:
             return not (
@@ -97,8 +116,10 @@ def wav_needs_conversion(path: Path) -> bool:
                 and handle.getnchannels() == 1
                 and handle.getframerate() == TARGET_RATE
                 and handle.getsampwidth() in DIRECT_SAMPLE_WIDTHS
+                and handle.getnframes() > 0
+                and _holds_declared_audio(handle)
             )
-    except wave.Error, EOFError:
+    except wave.Error, EOFError, RuntimeError:
         # Floating-point, extensible, or compressed WAVs the wave module cannot read;
         # FFmpeg decodes them or reports a clear error.
         return True
@@ -187,6 +208,9 @@ class FFmpegDecoder:
             rate, channels, frames = inspect_pcm_wav(destination)
             if rate != TARGET_RATE or channels != 1:
                 raise MediaError("decoder produced non-normalized output")
+            if frames <= 0:
+                destination.unlink()
+                raise MediaError("the file holds no audio")
             return NormalizedAudio(destination, rate, channels, frames, self.identity)
         except subprocess.TimeoutExpired as error:
             raise MediaError("media decoding timed out") from error

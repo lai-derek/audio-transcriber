@@ -8,17 +8,26 @@ pause and cancel still work through each job's stop file.
 from __future__ import annotations
 
 import json
+import uuid
 from collections import deque
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NamedTuple
 
 from PySide6.QtCore import QObject, QProcess, Signal
 
 from .desktop import worker_command
-from .resident import DONE, LOAD_FAILED, LOADED
+from .resident import DONE, LOAD_FAILED, LOADED, STARTED, UNREADABLE
 
 type Output = Callable[[str], None]
 type Finished = Callable[[int, bool], None]  # exit code, crashed
+
+
+class Pending(NamedTuple):
+    """A request the model process has not finished; a job carries its callbacks."""
+
+    ident: str
+    request: dict[str, Any]
+    job: tuple[Output, Finished] | None
 
 
 class ResidentWorker(QObject):
@@ -31,11 +40,11 @@ class ResidentWorker(QObject):
         self.process.readyReadStandardOutput.connect(self._read)
         self.process.finished.connect(self._exited)
         self.process.errorOccurred.connect(self._error)
-        self.buffer = ""
+        self.buffer = b""
         self.selection: list[dict[str, Any]] = []
         self.sent: list[dict[str, Any]] | None = None
-        # Requests awaiting their DONE line, oldest first; a job carries its callbacks.
-        self.pending: deque[tuple[Output, Finished] | None] = deque()
+        self.pending: deque[Pending] = deque()  # Awaiting their DONE line, oldest first.
+        self.active: str | None = None
 
     @property
     def running(self) -> bool:
@@ -60,7 +69,7 @@ class ResidentWorker(QObject):
         if not self.running:
             return
         self.pending.clear()  # Nothing waits on replies once the app is closing.
-        self.process.write(b'{"quit": true}\n')
+        self.active = None
         self.process.closeWriteChannel()
         if not self.process.waitForFinished(5000):
             self.process.kill()
@@ -70,7 +79,7 @@ class ResidentWorker(QObject):
     def _send(self, request: dict[str, Any], job: tuple[Output, Finished] | None = None) -> None:
         if not self.running:
             program, arguments = worker_command(["serve"])
-            self.buffer = ""
+            self.buffer = b""
             self.sent = None
             self.process.start(program, arguments)
             if not self.process.waitForStarted(15_000):
@@ -86,43 +95,80 @@ class ResidentWorker(QObject):
     def _write(self, request: dict[str, Any], job: tuple[Output, Finished] | None) -> None:
         if "load" in request:
             self.sent = request["load"]
-        self.pending.append(job)
-        self.process.write((json.dumps(request) + "\n").encode("utf-8"))
+        ident = uuid.uuid4().hex
+        self.pending.append(Pending(ident, request, job))
+        payload = (json.dumps({"id": ident, **request}) + "\n").encode("utf-8")
+        if self.process.write(payload) != len(payload) and self.running:
+            self.process.kill()  # The stream is incomplete; _exited fails the waiting jobs.
 
     def _read(self) -> None:
-        self.buffer += bytes(self.process.readAllStandardOutput().data()).decode(
-            "utf-8", errors="replace"
-        )
-        *lines, self.buffer = self.buffer.split("\n")
-        for line in lines:
-            text = line.rstrip("\r")
-            if text.startswith(DONE):
-                job = self.pending.popleft() if self.pending else None
-                if job is not None:
-                    try:
-                        code = int(text.removeprefix(DONE))
-                    except ValueError:
-                        code = 1
-                    job[1](code, False)
-            elif text.startswith(LOADED):
-                self.status.emit(f"Loaded {text.removeprefix(LOADED)}.")
-            elif text.startswith(LOAD_FAILED):
-                self.status.emit(f"Could not load {text.removeprefix(LOAD_FAILED)}")
-            elif self.pending and self.pending[0] is not None:
-                self.pending[0][0](line + "\n")
+        self.buffer += bytes(self.process.readAllStandardOutput().data())
+        # Remove a line before calling back. A callback may itself process more output.
+        while b"\n" in self.buffer:
+            line, self.buffer = self.buffer.split(b"\n", 1)
+            text = line.decode("utf-8", errors="replace").rstrip("\r")
+            if text.startswith(STARTED):
+                self._started(text.removeprefix(STARTED))
+            elif text.startswith(DONE):
+                ident, _, code = text.removeprefix(DONE).partition(" ")
+                if self.active == ident:
+                    self.active = None
+                    job = self.pending.popleft().job
+                    if job is not None:
+                        digits = code.removeprefix("-")
+                        valid = len(digits) <= 10 and digits.isascii() and digits.isdecimal()
+                        job[1](int(code) if valid else 1, False)
+            elif text.startswith(UNREADABLE):
+                if self.pending and self.running:
+                    # A sync gives us a later STARTED even when the last job was lost.
+                    self._write({"sync": True}, None)
+            elif self.active is not None:
+                if text.startswith(LOADED):
+                    self.status.emit(f"Loaded {text.removeprefix(LOADED)}.")
+                elif text.startswith(LOAD_FAILED):
+                    self.status.emit(f"Could not load {text.removeprefix(LOAD_FAILED)}")
+                elif (job := self.pending[0].job) is not None:
+                    job[0](text + "\n")
+
+    def _started(self, ident: str) -> None:
+        """Requests run in order, so any sent before this one did not arrive intact."""
+        if self.active == ident or all(entry.ident != ident for entry in self.pending):
+            return
+        previous = self.active
+        lost = []
+        while self.pending[0].ident != ident:
+            lost.append(self.pending.popleft())
+        self.active = ident
+        for lost_id, request, job in lost:
+            if job is not None:
+                reason = (
+                    "the model process did not report the job's result"
+                    if lost_id == previous
+                    else "the job did not reach the model process"
+                )
+                job[0](f"error: {reason}; try again\n")
+                job[1](1, False)
+            elif "load" in request and request["load"] == self.sent:
+                self.sent = None
+                if self.running:
+                    self.load(self.selection)
 
     def _exited(self, code: int, status: QProcess.ExitStatus) -> None:
         self._read()
-        jobs = [job for job in self.pending if job is not None]
+        trailing, self.buffer = self.buffer, b""
+        jobs = [(entry.ident, entry.job) for entry in self.pending if entry.job is not None]
+        active, self.active = self.active, None
         self.pending.clear()
         self.sent = None
-        for output, finished in jobs:
-            if self.buffer:
-                output(self.buffer)
+        for ident, (output, finished) in jobs:
+            if trailing and ident == active:
+                output(trailing.decode("utf-8", errors="replace"))
             output(f"error: the model process stopped unexpectedly (exit {code})\n")
             finished(code or 1, True)
-        self.buffer = ""
 
     def _error(self, error: QProcess.ProcessError) -> None:
         if error == QProcess.ProcessError.FailedToStart:
             self._exited(1, QProcess.ExitStatus.CrashExit)
+        elif error in (QProcess.ProcessError.ReadError, QProcess.ProcessError.WriteError):
+            if self.running:
+                self.process.kill()
