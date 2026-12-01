@@ -18,8 +18,8 @@ code. Measured model, device, and default choices are in
 import WAV/MP3/M4A/MP4
   └─ validate the file, copy it into the lecture folder, record its SHA-256
 decode
-  ├─ mono 16 kHz PCM WAV (checked from its header) is read directly
-  └─ anything else, including stereo or 44.1/48 kHz WAV, goes through FFmpeg
+  ├─ complete mono 16 kHz PCM WAV (header checked against the audio) is read directly
+  └─ anything else, including stereo, 44.1/48 kHz, or cut-off WAV, goes through FFmpeg
      (bundled in installers; on PATH or chosen for source installs) with a fixed
      argument list, no shell, and a private temporary folder
 transcribe in cuts (only one cut in memory at a time)
@@ -62,8 +62,11 @@ the result before keeping it.
 - **Notes** (Mixed or Mostly structured) condense each block into topics and
   points. A line giving a number the recording never said, in digits or words,
   is marked "⚠ check this number". Mostly prose needs no model.
-- **Summary** summarizes parts of the cleanup (or Original before cleanup exists)
-  and merges them in rounds into one overview in the chosen layout.
+- **Summary** distills the cleanup (or Original before cleanup exists) into a few
+  takeaways in the chosen layout. Longer recordings are condensed in parts and
+  merged in bounded requests. An empty or over-limit answer at any stage, or a
+  merge that makes too little progress, stops the run before publication. Final
+  takeaways with unsupported numeric values carry a review warning.
 
 Requests within a job are sent together; on the GPU the model also drafts tokens
 from the input itself (prompt lookup). Checks catch concrete changes such as
@@ -98,7 +101,11 @@ and reopens the app.
   fingerprint, model identity, decoder, and cut settings all match the checkpoint.
 - An interruption before the first checkpoint, between cuts, or after the last cut
   resumes from the latest saved state; resumed runs give the same Original text as
-  uninterrupted ones in the exercised checks.
+  uninterrupted ones in the exercised checks. An Original or Balanced already written
+  by the interrupted run is kept; resume refuses if Original differs from the checkpoint
+  or Balanced does not match Original's segment times.
+- An error during transcription marks the lecture failed; it can be resumed once the
+  cause, such as a missing FFmpeg, is fixed.
 - Cancelled or failed AI steps leave the previous complete result in place.
 - All metadata is written to a temporary file and renamed into place.
 

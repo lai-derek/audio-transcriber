@@ -128,7 +128,10 @@ transcripts are stored.
 error, or the app closing, shows **Paused** or **Stopped** in the library, and
 **Resume** appears when you select it. Transcription continues where it stopped,
 using the lecture's saved model and chunk strategy; keep that model installed.
-A paused AI step starts that step again; earlier versions are kept.
+For an older lecture with no saved speech settings, Resume uses the selected
+speech model and its default cuts. While the window is open, Resume reruns the
+paused AI step with its original style and model, then runs any remaining steps.
+Versions already saved remain available.
 
 Only one desktop window can open a given library. Avoid using the CLI on the
 same session while its worker is active.
@@ -153,8 +156,10 @@ separate **Edited** version, and later edits continue there. **Revision history*
 shows earlier edits. On **Notes**, **Summary**, and **Transcript**, your text is
 saved as your own copy of that version and exported in its place; **Undo my
 edits** shows the AI version again, and your copy stays in history. If you switch
-to another cleanup level or note style, your copy is kept but hidden, because it
-was typed on a different version.
+to another version or a new result finishes while you're typing, your copy stays
+with the version you edited, and the new result appears on its own. If a draft
+can't be saved, the editor keeps it on screen and blocks switching tabs or
+lectures, replacing a version, or closing the window until the save succeeds.
 Original and Balanced stay unchanged. Timestamps stay fixed for subtitles and
 playback.
 Right-click a line on Original or Edited to mark it unclear or clear; this is
@@ -173,7 +178,9 @@ Text, Markdown, and SRT exports contain the selected layer's text.
 - Right-click a lecture to rename it, show its recording in File Explorer, export
   it, or delete it (the **Delete** key also works).
 - Deleted lectures go to **File → Trash**, where **Restore** puts them back. They
-  are removed permanently after 30 days, or right away with **Empty Trash**. The
+  are removed permanently after 30 days, or right away with **Empty Trash**. If
+  the app cannot tell when one was deleted, its 30 days start again or it stays
+  until you restore it or empty the Trash; folders you put there are left alone. The
   app never moves lectures to the Trash on its own. A search box appears above the library once it holds more than
   eight lectures.
 - **Ctrl+F** jumps to the search box; **Enter** or **F3** finds the next match.
@@ -337,13 +344,13 @@ Completed versions are retained; cancelled or failed jobs keep the previous comp
 
 ## Summaries
 
-After cleanup, each imported lecture also gets a **Summary**: an overview of what
-the lecture covers, then the main ideas under headings. Notes go topic by topic
-through the whole lecture; summaries are shorter and cover only the main ideas. A summary reads the
-AI version (Raw if cleanup has not run), and leaves both intact. Every cleanup
-started from the window writes a summary, whatever the recording type. The style
-chosen in **Format** (Mostly prose, Mixed, Mostly structured) applies to both Notes
-and Summary; a style not made yet is written when you pick it, notes first.
+After cleanup, each imported lecture also gets a **Summary** of its main
+takeaways in one short paragraph or a few bullets. A summary reads the AI version
+(Raw if cleanup has not run). Every cleanup started from the window writes a
+summary, whatever the recording type. The style chosen in **Format** (Mostly prose,
+Mixed, Mostly structured) applies to both Notes and Summary.
+Use **Format → Write a summary** to regenerate just the summary for an existing
+recording.
 
 The **Lecture | Dictation** switch next to **Import audio** decides how recordings
 are cleaned. Lecture keeps everything that was said; Dictation keeps only the
@@ -352,11 +359,16 @@ imports, and flipping it re-cleans the selected lecture in that mode (instantly
 if it was cleaned that way before). The other mode is never prepared in the
 background.
 
-Long lectures are summarized in parts of about 5,000 characters, then the part
-summaries are merged into one. Numbers in the summary are checked against the
-transcript; one that doesn't appear there marks the summary for review. A summary
-is written in the model's own words, so check important points against the
-transcript or audio.
+Short recordings are summarized in one pass. For longer recordings, each
+request sends up to 5,000 characters of transcript or notes. If an answer is
+empty, exceeds the output limit, or the points cannot be condensed enough, the
+run stops and reports the failure.
+
+The app checks final numbers in words or digits against the transcript. When a
+value is missing from the transcript, the takeaway says "⚠ check this number"
+and the Summary tab and text and Markdown exports show a review notice. Check
+important points against the transcript or audio, including whether numbers
+are attached to the right claims and whether the summary preserves caveats.
 
 Export Summary as text, Markdown, or JSON; summaries cannot become SRT subtitles.
 Completed versions are retained in `summary-history`; failure or cancellation

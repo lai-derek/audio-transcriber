@@ -10,10 +10,11 @@ never overwrites the AI output, so discarding the copy restores the AI version.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from .ai_cleanup import CleanupError
 from .models import InferenceProvenance, Segment, Transcript, utc_now
@@ -112,31 +113,65 @@ def _prompt_versions() -> dict[str, str]:
     return {"ai": CLEANUP, "formatted": FORMAT, "summary": SUMMARY}
 
 
+def _hash_or_none(path: Path) -> str | None:
+    try:
+        return sha256_file(path)
+    except OSError:
+        return None
+
+
+def _usable_info(revision_id: str, value: dict[str, Any]) -> dict[str, Any]:
+    """The transformation of a record that can be listed and published; raises when part of
+    it has the wrong type. Fields that older versions did not record may be missing."""
+    info = value["transformation"]
+    if not SAFE_ID.fullmatch(revision_id) or not isinstance(info, dict):
+        raise ValueError("unusable record")
+    for key in ("source_layer", "source_sha256", "prompt_version", "created_at"):
+        if not isinstance(info.get(key, ""), str):
+            raise ValueError(f"unusable {key}")
+    for key in ("style", "mode"):
+        if not isinstance(info.get(key), str | None):
+            raise ValueError(f"unusable {key}")
+    source_revision = info.get("source_revision_id")
+    if source_revision and not SAFE_ID.fullmatch(source_revision):
+        raise ValueError("unusable source_revision_id")
+    if not SAFE_ID.fullmatch(info.get("source_layer", "raw")):
+        raise ValueError("unusable source_layer")
+    # Publishing it must leave a version the app can show.
+    InferenceProvenance(**value["provenance"])
+    if not all(isinstance(Segment(**s).text, str) for s in value["segments"]):
+        raise ValueError("unusable text")
+    return info
+
+
 def saved_results(store: SessionStore, session_id: str, layer: str) -> list[SavedResult]:
     """Every kept result for one layer, newest first."""
     directory = store.session_dir(session_id)
     history = history_dir(store, session_id, layer)
     if not history.is_dir():
         return []
-    current = directory / f"{layer}-transcript.json"
-    current_hash = sha256_file(current) if current.is_file() else None
+    current_hash = _hash_or_none(directory / f"{layer}-transcript.json")
     prompt = _prompt_versions()[layer]
     # Results made before source_revision_id was recorded: match the AI file by hash.
     ai_by_hash: dict[str, str] = {}
     if layer != "ai":
         ai_history = directory / HISTORY["ai"]
         if ai_history.is_dir():
-            ai_by_hash = {sha256_file(p): p.stem for p in ai_history.glob("*.json")}
+            for ai_path in ai_history.glob("*.json"):
+                ai_hash = _hash_or_none(ai_path)
+                if ai_hash is not None and SAFE_ID.fullmatch(ai_path.stem):
+                    ai_by_hash[ai_hash] = ai_path.stem
     source_hashes: dict[str, str | None] = {}
     results = []
     for path in history.glob("*.json"):
         try:
-            info = json.loads(path.read_text(encoding="utf-8"))["transformation"]
-        except OSError, ValueError, KeyError, TypeError:
+            data = path.read_bytes()
+            info = _usable_info(path.stem, json.loads(data.decode("utf-8")))
+        except OSError, ValueError, KeyError, TypeError, RecursionError:
             continue  # An unreadable record is skipped, never fatal.
-        source_layer = str(info.get("source_layer", "raw"))
-        source_hash = str(info.get("source_sha256", ""))
-        source_revision = info.get("source_revision_id")
+        source_layer = info.get("source_layer", "raw")
+        source_hash = info.get("source_sha256", "")
+        source_revision = info.get("source_revision_id") or None
         if source_layer == "ai" and not source_revision:
             source_revision = ai_by_hash.get(source_hash)
         if source_layer == "ai" and source_revision:
@@ -144,8 +179,9 @@ def saved_results(store: SessionStore, session_id: str, layer: str) -> list[Save
             available = (directory / HISTORY["ai"] / f"{source_revision}.json").is_file()
         else:
             if source_layer not in source_hashes:
-                source = directory / f"{source_layer}-transcript.json"
-                source_hashes[source_layer] = sha256_file(source) if source.is_file() else None
+                source_hashes[source_layer] = _hash_or_none(
+                    directory / f"{source_layer}-transcript.json"
+                )
             available = source_hashes[source_layer] == source_hash
         results.append(
             SavedResult(
@@ -156,9 +192,9 @@ def saved_results(store: SessionStore, session_id: str, layer: str) -> list[Save
                 source_layer=source_layer,
                 source_sha256=source_hash,
                 source_revision_id=source_revision,
-                prompt_version=str(info.get("prompt_version", "")),
-                created_at=str(info.get("created_at", "")),
-                is_current=current_hash is not None and sha256_file(path) == current_hash,
+                prompt_version=info.get("prompt_version", ""),
+                created_at=info.get("created_at", ""),
+                is_current=hashlib.sha256(data).hexdigest() == current_hash,
                 current_prompt=info.get("prompt_version") == prompt,
                 source_available=available,
             )
@@ -210,20 +246,27 @@ def save_user_text(
     layer: str,
     text: str,
     expected_revision: str | None,
+    *,
+    based_on_revision: str | None | Literal[False] = False,
 ) -> UserText:
-    """Save the user's whole-document copy; `expected_revision` is the copy they loaded."""
+    """Save a user copy against the rendered AI revision, defaulting to the current one.
+
+    `expected_revision` identifies the user copy that was loaded. A legacy AI result
+    can have an explicit `based_on_revision` of None.
+    """
     import uuid
 
     path = _user_path(store, session_id, layer)
     existing = load_user_text(store, session_id, layer)
     if (existing.revision_id if existing else None) != expected_revision:
         raise UserTextConflict("this version was changed elsewhere; reload it before saving")
-    current = store.session_dir(session_id) / f"{layer}-transcript.json"
-    based_on = None
-    if current.is_file():
-        info = json.loads(current.read_text(encoding="utf-8")).get("transformation") or {}
-        based_on = info.get("revision_id")
-    copy = UserText(layer, text, uuid.uuid4().hex, based_on, utc_now())
+    if based_on_revision is False:
+        current = store.session_dir(session_id) / f"{layer}-transcript.json"
+        based_on_revision = None
+        if current.is_file():
+            info = json.loads(current.read_text(encoding="utf-8")).get("transformation") or {}
+            based_on_revision = info.get("revision_id")
+    copy = UserText(layer, text, uuid.uuid4().hex, based_on_revision, utc_now())
     value = {
         "schema_version": 1,
         "layer": layer,

@@ -1,15 +1,29 @@
 """The written summary covers the whole session, never invents numbers silently, and is safe."""
 
+import json
+import re
+
 import pytest
 
-from audio_transcriber.ai_cleanup import DEFAULT_MODEL, CleanupCancelled
+from audio_transcriber.ai_cleanup import (
+    DEFAULT_MODEL,
+    CleanupCancelled,
+    CleanupError,
+    RunawayOutput,
+)
 from audio_transcriber.cli import main
 from audio_transcriber.engines import MockSpeechEngine
 from audio_transcriber.export import ExportError, write_export
 from audio_transcriber.models import InferenceProvenance, Segment
 from audio_transcriber.pipeline import BatchOptions, BatchRunner
 from audio_transcriber.storage import SessionStore, atomic_json, sha256_file
-from audio_transcriber.summary import PART_CHARS, summarize_session
+from audio_transcriber.summary import (
+    PART_CHARS,
+    known_numbers,
+    summarize_session,
+    unsupported_number,
+)
+from audio_transcriber.versions import read_saved, save_result, save_user_text
 
 
 @pytest.fixture
@@ -43,7 +57,7 @@ class Notes:
     def generate(self, text, mode, style):
         assert mode == "summary"
         self.calls.append((style, text))
-        return "## Overview\n\nA synthetic lecture." if style == "combine" else "- " + text[:40]
+        return "- " + text
 
 
 def test_cli_summary_is_separate_markdown_and_not_subtitles(ready, monkeypatch):
@@ -55,25 +69,29 @@ def test_cli_summary_is_separate_markdown_and_not_subtitles(ready, monkeypatch):
     monkeypatch.setattr("audio_transcriber.cli.make_model", lambda *args: model)
     assert main(["--data-dir", str(store.data_dir), "summarize", session.id]) == 0
     summary = store.load_transcript(session.id, "summary")
-    assert summary.text == "## Overview\n\nA synthetic lecture."
-    assert [style for style, _ in model.calls] == ["part", "combine"]
+    assert summary.text == "- The pump moves 5 liters per minute."
+    assert model.calls == [("final", "The pump moves 5 liters per minute.")]
     assert summary.transformation["source_layer"] == "ai"
-    assert summary.transformation["prompt_version"] == "summary-v6"
+    assert summary.transformation["prompt_version"] == "summary-v9"
     assert summary.transformation["style"] == "structured"
     assert summary.provenance.actual_device == "GPU"
     assert len(list((directory / "summary-history").glob("*.json"))) == 1
     model.calls.clear()
     common = ["--data-dir", str(store.data_dir), "summarize", session.id]
     assert main([*common, "--style", "prose", "--save-only"]) == 0
-    # Part notes stay outlines; only the final merge uses the chosen layout.
-    assert [style for style, _ in model.calls] == ["part", "combine-prose"]
+    assert model.calls == [("final", "The pump moves 5 liters per minute.")]
     assert store.load_transcript(session.id, "summary").text == summary.text  # Not replaced.
-    assert len(list((directory / "summary-history").glob("*.json"))) == 2  # Kept in history.
+    histories = list((directory / "summary-history").glob("*.json"))
+    assert len(histories) == 2
+    assert {read_saved(path).text for path in histories} == {
+        summary.text,
+        "The pump moves 5 liters per minute.",
+    }
     assert all(
         sha256_file(directory / f"{layer}-transcript.json") == digest
         for layer, digest in hashes.items()
     )
-    assert "## Overview" in write_export(store, session.id, "summary", "markdown").read_text()
+    assert summary.text in write_export(store, session.id, "summary", "markdown").read_text()
     with pytest.raises(ExportError, match="not subtitles"):
         write_export(store, session.id, "summary", "srt")
 
@@ -82,17 +100,22 @@ def test_long_sessions_are_summarized_in_bounded_parts_then_merged(ready):
     store, session = ready
     write_ai(store, session.id, " ".join(f"Idea {i} matters." for i in range(2000)))
 
-    class Echo:
-        """Merged notes as long as their inputs, the worst case for shrinking."""
-
+    class TraceParts:
         def __init__(self):
             self.calls = []
+            self.part_ids = []
 
         def generate(self, text, mode, style):
-            self.calls.append((style, len(text)))
-            return text[: PART_CHARS // 2] if style == "combine" else text[:3000]
+            self.calls.append((style, text))
+            if style == "part":
+                label = f"part_{len(self.part_ids)}"
+                self.part_ids.append(label)
+                return f"- {label} " + "evidence " * 320
+            if style == "merge":
+                return "- " + " ".join(re.findall(r"part_\d+", text))
+            return "- Final takeaways."
 
-    model = Echo()
+    model = TraceParts()
     progress = []
     summarize_session(
         store,
@@ -101,11 +124,58 @@ def test_long_sessions_are_summarized_in_bounded_parts_then_merged(ready):
         DEFAULT_MODEL,
         progress=lambda done, total: progress.append((done, total)),
     )
-    parts = [size for style, size in model.calls if style == "part"]
-    assert len(parts) > 1 and all(size <= PART_CHARS for size in parts)
-    assert model.calls[-1][0] == "combine"
+    assert all(len(request) <= PART_CHARS for _, request in model.calls)
+    assert len(model.part_ids) > 1
+    assert any(stage == "merge" for stage, _ in model.calls)
+    stage, request = model.calls[-1]
+    assert stage == "final-long"
+    assert re.findall(r"part_\d+", request) == model.part_ids
     assert progress[-1][0] == progress[-1][1] == len(model.calls)
     assert len(store.load_transcript(session.id, "summary").segments) == 1
+
+
+@pytest.mark.parametrize(
+    ("failed_stage", "failure", "message"),
+    [
+        ("part", "empty", r"empty output during summary part 2/"),
+        ("part", "runaway", r"output limit during summary part 2/"),
+        ("merge", "empty", r"empty output during summary merge 2/"),
+        ("merge", "runaway", r"output limit during summary merge 2/"),
+        ("merge", "echo", r"did not condense the whole recording enough"),
+        ("final-long", "empty", r"empty output during summary final-long 1/1"),
+    ],
+)
+def test_incomplete_round_refuses_to_publish_over_a_saved_v7_summary(
+    ready, failed_stage, failure, message
+):
+    store, session = ready
+    target = summarize_session(store, session.id, Notes(), DEFAULT_MODEL)
+    legacy = json.loads(target.read_text(encoding="utf-8"))
+    legacy["transformation"]["prompt_version"] = "summary-v7"
+    save_result(store, session.id, "summary", legacy, publish=True)
+    previous = target.read_bytes()
+    history = target.parent / "summary-history"
+    previous_history = {path.name: path.read_bytes() for path in history.glob("*.json")}
+    write_ai(store, session.id, "A recorded decision with supporting details. " * 350)
+
+    class Incomplete:
+        failed_stage_calls = 0
+
+        def generate(self, text, mode, style):
+            if style == failed_stage:
+                self.failed_stage_calls += 1
+                if failure == "echo":
+                    return text
+                if style == "final-long" or self.failed_stage_calls == 2:
+                    if failure == "runaway":
+                        raise RunawayOutput("token limit")
+                    return "# Overview\n\n1."
+            return "- " + ("Evidence " * 320 if style == "part" else "Merged notes.")
+
+    with pytest.raises(CleanupError, match=message + r".*no summary was saved"):
+        summarize_session(store, session.id, Incomplete(), DEFAULT_MODEL)
+    assert target.read_bytes() == previous
+    assert {path.name: path.read_bytes() for path in history.glob("*.json")} == previous_history
 
 
 def test_parts_are_sent_together_and_their_time_is_recorded(ready):
@@ -125,13 +195,13 @@ def test_parts_are_sent_together_and_their_time_is_recorded(ready):
             time.sleep(0.05)  # The time is spent here, not in generate().
 
         def generate(self, text, mode, style):
-            return "## Overview\n\nMerged." if style.startswith("combine") else "- " + text[:40]
+            return "- Merged." if style == "final-long" else "- " + text[:40]
 
     model = Batching()
     summarize_session(store, session.id, model, DEFAULT_MODEL)
     assert model.batches[0][0] == "part" and model.batches[0][1] > 1
     summary = store.load_transcript(session.id, "summary")
-    assert summary.provenance.inference_seconds >= 0.1
+    assert summary.provenance.inference_seconds >= 0.05
 
 
 def test_invented_numbers_are_flagged_for_review(ready):
@@ -140,12 +210,77 @@ def test_invented_numbers_are_flagged_for_review(ready):
 
     class Inventor:
         def generate(self, text, mode, style):
-            return "- The pump moves 50 liters per minute."
+            return "1. The pump moves five liters per minute.\n2. The spare moves fifty."
 
     summarize_session(store, session.id, Inventor(), DEFAULT_MODEL)
     summary = store.load_transcript(session.id, "summary")
     assert summary.transformation["warnings"] == ["new-number"]
     assert summary.segments[0].uncertain
+    assert summary.text == (
+        "- The pump moves five liters per minute.\n- The spare moves fifty. ⚠ check this number"
+    )
+    for fmt in ("text", "markdown"):
+        exported = write_export(store, session.id, "summary", fmt).read_text(encoding="utf-8")
+        assert "Summary review needed." in exported
+        assert summary.text in exported
+    save_user_text(store, session.id, "summary", "My checked summary.", expected_revision=None)
+    exported = write_export(store, session.id, "summary", "text", overwrite=True)
+    assert exported.read_text(encoding="utf-8") == "My checked summary.\n"
+
+
+@pytest.mark.parametrize(
+    ("source", "same", "different"),
+    [
+        (
+            "81 rose to 84 on 20 samples",
+            "eighty-one to eighty-four on twenty samples",
+            "eighty-two",
+        ),
+        ("Twenty-five samples", "25 samples; 25 samples again", "twenty samples"),
+        ("Five and five were recorded", "5 and five", "ten"),
+        ("2.6 million", "two point six million or 2,600,000", "two million"),
+        ("Five to seven million", "5,000,000–7,000,000", "5"),
+        ("twelve hundred; six and a half", "1,200 and 6.5", "half of 6"),
+        ("negative seven; five milligrams", "−7, 5mg", "7"),
+        ("The trials were short", "one of the pilots", "one sample"),
+        (
+            "Use the old layout until the replacement passes",
+            "Use it until the new one passes",
+            "one replacement",
+        ),
+        ("A single trial; half a day", "one trial; 0.5 days", "quarter of 3 days"),
+        ("5 meters; 3 million units", "5m; 3 m units", "4m"),
+        ("two dozen; half a million", "24 and 500,000", "twelve"),
+    ],
+)
+def test_final_numeric_values_match_individual_source_values(source, same, different):
+    values = known_numbers(source)
+    assert not unsupported_number(same, values)
+    assert unsupported_number(different, values)
+
+
+def test_summary_layout_keeps_priority_numbered_points_and_standalone_headings(ready):
+    store, session = ready
+    write_ai(store, session.id, "#1 priority is the permit. Then check timing and open the gate.")
+
+    class Outline:
+        def generate(self, text, mode, style):
+            return (
+                "## Takeaways\n#1 priority is the permit.\n"
+                "1. Check timing.\n123) Open the gate.\n"
+                "## Assign responsibility\n### Keep the gate staffed"
+            )
+
+    summarize_session(store, session.id, Outline(), DEFAULT_MODEL)
+    summary = store.load_transcript(session.id, "summary")
+    assert summary.text.splitlines() == [
+        "- #1 priority is the permit.",
+        "- Check timing.",
+        "- Open the gate.",
+        "- Assign responsibility",
+        "- Keep the gate staffed",
+    ]
+    assert summary.transformation["warnings"] == []
 
 
 def test_summary_uses_raw_before_cleanup_exists(ready):
@@ -180,4 +315,4 @@ def test_dictation_does_not_summarize_by_default(ready, monkeypatch):
     assert main([*common, "--mode", "dictation"]) == 0
     assert model.calls == ["dictation"]
     assert main([*common, "--mode", "dictation", "--summary", "on"]) == 0
-    assert model.calls[1:] == ["dictation", "summary", "summary"]
+    assert model.calls[1:] == ["dictation", "summary"]

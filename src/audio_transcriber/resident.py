@@ -5,15 +5,18 @@ Jobs are ordinary CLI argument lists run in this process, so they reuse the
 loaded models instead of loading them again. Exiting the process unloads all
 of them.
 
-Protocol, one JSON object per line on stdin:
+Protocol, one JSON object per line on stdin, each with a unique string "id":
   {"load": [{"kind": "speech" | "cleanup", "model": id, "device": name,
              "model_root": path, "data_dir": path}, ...]}
       Keep exactly these models loaded; anything else is unloaded first.
   {"unload": true}   Unload every model (for example before a model download).
   {"run": [CLI arguments]}   Run one job; its output streams on stdout.
-  {"quit": true}     Exit, which unloads every model.
-Each request ends with one stdout line starting with DONE followed by its exit
-code (always 0 for load and unload). Load results are LOADED or LOAD_FAILED lines.
+  {"sync": true}     Do nothing; the reply shows that every earlier line was read.
+  {"quit": true}     Exit, which unloads every model (or close stdin to exit).
+Each request begins with one stdout line, STARTED and its id, and ends with another:
+DONE, its id, and its exit code (always 0 for load, unload, and sync). Load results
+are LOADED or LOAD_FAILED lines. A line that is not a request, such as stray text or
+a damaged request, runs nothing and is answered with UNREADABLE.
 """
 
 from __future__ import annotations
@@ -27,7 +30,9 @@ from functools import partial
 from pathlib import Path
 from typing import Any, TextIO
 
+STARTED = "resident_started: "
 DONE = "resident_done: "
+UNREADABLE = "resident_unreadable: "
 LOADED = "resident_loaded: "
 LOAD_FAILED = "resident_load_failed: "
 
@@ -122,6 +127,7 @@ def _load_text(
 
 
 def run(arguments: list[str]) -> int:
+    from .ai_cleanup import LocalCleanupModel
     from .cli import main
 
     try:
@@ -132,16 +138,56 @@ def run(arguments: list[str]) -> int:
         traceback.print_exc(file=sys.stdout)
         print(f"error: {error}", flush=True)
         return 1
+    finally:
+        if CACHE is not None:
+            for value in CACHE.values():
+                if isinstance(value, LocalCleanupModel):
+                    value.clear_prefetch()
+
+
+def parse(line: str) -> dict[str, Any] | None:
+    """The request on this line, or None if the line is not a request."""
+    try:
+        # Re-encode strictly to reject bytes read with surrogateescape.
+        request = json.loads(line.encode("utf-8"))
+    except ValueError, RecursionError:
+        return None
+    if not isinstance(request, dict):
+        return None
+    ident = request.get("id")
+    if not isinstance(ident, str) or not ident.isascii() or not ident.isalnum():
+        return None
+    commands = request.keys() - {"id"}
+    if commands == {"run"}:
+        args = request["run"]
+        valid = isinstance(args, list) and all(isinstance(arg, str) for arg in args)
+    elif commands == {"load"}:
+        items = request["load"]
+        valid = isinstance(items, list) and all(_valid_selection(item) for item in items)
+    else:
+        valid = len(commands) == 1 and any(
+            request.get(command) is True for command in ("unload", "sync", "quit")
+        )
+    return request if valid else None
+
+
+def _valid_selection(item: Any) -> bool:
+    return (
+        isinstance(item, dict)
+        and item.get("kind") in ("speech", "cleanup")
+        and all(isinstance(item.get(key), str) for key in ("model", "device", "data_dir"))
+        and isinstance(item.get("model_root"), (str, type(None)))
+    )
 
 
 def serve(requests: TextIO | None = None) -> int:
     global CACHE
     source = requests or sys.stdin
-    for stream in (sys.stdin, sys.stdout):
-        reconfigure = getattr(stream, "reconfigure", None)
-        if reconfigure is not None:
-            reconfigure(encoding="utf-8")
-    sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]
+    reconfigure = getattr(source, "reconfigure", None)
+    if reconfigure is not None:
+        # Stray bytes affect their own line only.
+        reconfigure(encoding="utf-8", errors="surrogateescape")
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)  # type: ignore[union-attr]
     # One ordered stream: the app reads job errors and progress from the same pipe.
     stderr, sys.stderr = sys.stderr, sys.stdout
     CACHE = {}
@@ -149,22 +195,21 @@ def serve(requests: TextIO | None = None) -> int:
         while line := source.readline():
             if not line.strip():
                 continue
-            try:
-                request = json.loads(line)
-            except json.JSONDecodeError as error:
-                print(f"error: unreadable request: {error}")
-                print(f"{DONE}2")
+            request = parse(line)
+            if request is None:
+                print(f"{UNREADABLE}{len(line)} characters", flush=True)
                 continue
             if request.get("quit"):
                 break
+            print(f"{STARTED}{request['id']}", flush=True)
             code = 0
             if "load" in request:
-                load(list(request["load"]))
+                load(request["load"])
             elif request.get("unload"):
                 unload()
             elif "run" in request:
-                code = run([str(a) for a in request["run"]])
-            print(f"{DONE}{code}", flush=True)
+                code = run(request["run"])
+            print(f"{DONE}{request['id']} {code}", flush=True)
     finally:
         unload()
         CACHE = None

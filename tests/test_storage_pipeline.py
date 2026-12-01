@@ -36,3 +36,29 @@ def test_recovery_and_path_safety(tmp_path: Path) -> None:
     assert store.recover_interrupted() == ["recover"]
     with pytest.raises(ValueError):
         safe_child(tmp_path, "../escape")
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        b"",
+        b"{not json",
+        b"\xff\xfe",
+        b"[]",
+        b"null",
+        b"{}",
+        b'{"status": ["processing"], "id": "a"}',
+        b'{"status": "processing"}',
+    ],
+)
+def test_recovery_skips_a_malformed_record(tmp_path: Path, bad: bytes) -> None:
+    store = SessionStore(tmp_path)
+    for session_id, status in (("a", "ready"), ("b", "processing"), ("c", "ready")):
+        store.create(Session(session_id, "Test", status, "source.wav"))
+    damaged = store.session_dir("a") / "session.json"
+    damaged.write_bytes(bad)
+    untouched = (store.session_dir("c") / "session.json").read_bytes()
+    assert store.recover_interrupted() == ["b"]
+    assert store.load_session("b").status == "interrupted"
+    assert damaged.read_bytes() == bad
+    assert (store.session_dir("c") / "session.json").read_bytes() == untouched

@@ -165,3 +165,85 @@ def test_export_uses_edits_only_for_the_selected_version(ready, layer):
         write_export(store, session.id, layer, "text", overwrite=True).read_text("utf-8")
         == copy.text + "\n"
     )
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "{",
+        "[]",
+        "null",
+        "[" * 100_000,
+        {"transformation": None},
+        {"transformation": "x"},
+        {"segments": None},
+        {"segments": [{"start": 0, "end": 1, "text": None}]},
+        {"provenance": {}},
+        ("created_at", None),
+        ("created_at", 5),
+        ("style", 5),
+        ("mode", []),
+        ("source_layer", "../../other"),
+        ("source_layer", None),
+        ("source_sha256", 5),
+        ("source_revision_id", "../../other"),
+        ("source_revision_id", 5),
+        ("prompt_version", None),
+    ],
+    ids=range(19),
+)
+def test_damaged_history_record_is_skipped_and_never_used(ready, damage):
+    store, session = ready
+    current = clean(store, session, "medium")
+    good = revision(current)
+    history = store.session_dir(session.id) / "ai-cleanup-history"
+    value = json.loads(current.read_text(encoding="utf-8"))
+    if isinstance(damage, tuple):
+        value["transformation"][damage[0]] = damage[1]
+    elif isinstance(damage, dict):
+        value |= damage
+    text = damage if isinstance(damage, str) else json.dumps(value)
+    (history / "damaged.json").write_text(text, encoding="utf-8")
+    before = current.read_bytes()
+    assert [r.revision_id for r in saved_results(store, session.id, "ai")] == [good]
+    with pytest.raises(CleanupError):
+        use_saved(store, session.id, "ai", "damaged")
+    assert current.read_bytes() == before
+    use_saved(store, session.id, "ai", good)
+
+
+def test_older_history_record_without_optional_fields_is_still_used(ready):
+    store, session = ready
+    current = clean(store, session, "medium")
+    value = json.loads(current.read_text(encoding="utf-8"))
+    for key in ("style", "mode", "created_at", "prompt_version", "source_revision_id"):
+        value["transformation"].pop(key, None)
+    for segment in value["segments"]:
+        del segment["confidence"], segment["uncertain"]
+    older = store.session_dir(session.id) / "ai-cleanup-history" / "older.json"
+    atomic_json(older, value)
+    [result] = [r for r in saved_results(store, session.id, "ai") if r.revision_id == "older"]
+    assert result.style is None and result.created_at == "" and result.source_available
+    use_saved(store, session.id, "ai", "older")
+    assert current.read_bytes() == older.read_bytes()
+
+
+def test_one_unreadable_file_does_not_hide_the_other_results(ready, monkeypatch):
+    store, session = ready
+    clean(store, session, "medium")
+    heavy = revision(clean(store, session, "heavy"))
+    notes = revision(format_session(store, session.id, "mixed", "ai", Fixture(), DEFAULT_MODEL))
+    path = store.session_dir(session.id) / "formatting-history" / f"{notes}.json"
+    value = json.loads(path.read_text(encoding="utf-8"))
+    del value["transformation"]["source_revision_id"]  # Recorded before this field existed.
+    atomic_json(path, value)
+    (store.session_dir(session.id) / "ai-cleanup-history" / "gone.json").touch()
+
+    def unreadable(file):
+        if file.name in ("gone.json", "formatted-transcript.json"):
+            raise PermissionError(13, "in use by another process")
+        return sha256_file(file)
+
+    monkeypatch.setattr("audio_transcriber.versions.sha256_file", unreadable)
+    [result] = saved_results(store, session.id, "formatted")
+    assert result.source_revision_id == heavy and result.source_available

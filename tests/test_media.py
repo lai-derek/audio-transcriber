@@ -224,3 +224,88 @@ def test_wav_without_ffmpeg_says_why(tmp_path, monkeypatch):
         select_decoder(stereo, None)
     normalized = write_test_wav(tmp_path / "ready.wav", 1, 16_000, 2)
     assert isinstance(select_decoder(normalized, None), PcmWavDecoder)
+
+
+def damage_wav(data: bytes, kind: str) -> bytes:
+    """Change a canonical 44-byte-header WAV holding 3200 bytes of audio."""
+    import struct
+
+    riff = struct.pack("<I", 36 + 3200 + 12)
+    odd_list = b"LIST" + struct.pack("<I", 3) + b"abc\0"
+    return {
+        "whole": data,
+        "trailing list": data[:4] + riff + data[8:] + odd_list,
+        "list before audio": data[:4] + riff + data[8:36] + odd_list + data[36:],
+        "odd padding": data[:40] + struct.pack("<I", 3199) + data[44:],
+        "unknown riff size": data[:4] + b"\xff" * 4 + data[8:],
+        "half a sample": data[:40] + struct.pack("<I", 3201) + data[44:],
+        "cut off": data[:1000],
+        "last byte missing": data[:-1],
+        "header only": data[:44],
+        "streaming": data[:4] + b"\xff" * 4 + data[8:40] + b"\xff" * 4 + data[44:],
+        "unfinished": data[:4] + struct.pack("<I", 36) + data[8:40] + b"\0" * 4 + data[44:],
+        "small riff size": data[:4] + struct.pack("<I", 1000) + data[8:],
+        "large list": data[:36] + b"LIST" + b"\xff" * 4 + data[36:],
+    }[kind]
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "whole",
+        "trailing list",
+        "list before audio",
+        "odd padding",
+        "unknown riff size",
+        "half a sample",
+    ],
+)
+def test_complete_wav_is_read_directly(tmp_path, monkeypatch, kind):
+    from audio_transcriber.pipeline import select_decoder
+
+    monkeypatch.setattr("audio_transcriber.media.shutil.which", lambda name: "ffmpeg.exe")
+    source = write_test_wav(tmp_path / "clip.wav", 1, 16_000, 2)
+    source.write_bytes(damage_wav(source.read_bytes(), kind))
+    assert isinstance(select_decoder(source, None), PcmWavDecoder)
+    frames = 1599 if kind == "odd padding" else 1600
+    assert PcmWavDecoder().decode(source).frames == frames
+
+
+@pytest.mark.parametrize(
+    ("kind", "frames"),
+    [
+        ("cut off", 478),
+        ("last byte missing", 1599),
+        ("header only", 0),
+        ("streaming", 1600),
+        ("unfinished", 1600),
+        ("small riff size", 1600),
+        ("large list", None),
+    ],
+)
+def test_incomplete_wav_is_not_read_directly(tmp_path, monkeypatch, kind, frames):
+    import shutil
+
+    from audio_transcriber.pipeline import select_decoder
+
+    ffmpeg = shutil.which("ffmpeg")
+    source = write_test_wav(tmp_path / "clip.wav", 1, 16_000, 2)
+    source.write_bytes(damage_wav(source.read_bytes(), kind))
+    monkeypatch.setattr("audio_transcriber.media.shutil.which", lambda name: None)
+    with pytest.raises(MediaError, match="cut off or incomplete.*install it on PATH"):
+        select_decoder(source, None)
+    if kind != "unfinished":  # Its declared size of zero is not more than it holds.
+        with pytest.raises(MediaError, match="truncated WAV|malformed WAV"):
+            PcmWavDecoder().decode(source)
+    monkeypatch.undo()
+    if ffmpeg is None or frames is None:
+        return
+    decoder = select_decoder(source, ffmpeg)
+    assert isinstance(decoder, FFmpegDecoder)
+    if frames == 0:
+        with pytest.raises(MediaError, match="holds no audio"):
+            decoder.decode(source)
+        return
+    audio = decoder.decode(source)
+    assert audio.frames == frames  # The duration of what is really there.
+    shutil.rmtree(audio.path.parent)

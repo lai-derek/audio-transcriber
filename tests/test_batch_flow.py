@@ -3,16 +3,18 @@ from __future__ import annotations
 import json
 import shutil
 import wave
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from conftest import write_wav
 
 from audio_transcriber.checkpoint import Checkpoint, CheckpointError, save_checkpoint
 from audio_transcriber.chunking import ChunkSpec, plan_chunks
 from audio_transcriber.devices import Benchmark
 from audio_transcriber.engines import MockSpeechEngine
-from audio_transcriber.media import PcmWavDecoder
-from audio_transcriber.models import Segment
+from audio_transcriber.media import MediaError, PcmWavDecoder
+from audio_transcriber.models import InferenceProvenance, Segment, Session, Transcript
 from audio_transcriber.pipeline import (
     BatchOptions,
     BatchRunner,
@@ -477,3 +479,331 @@ def test_phone_style_wav_is_converted_with_ffmpeg(tmp_path: Path, stub_media: st
     assert session.status == "ready"
     assert session.diagnostics["decoder_identity"] == "ffmpeg-adapter-v1"
     assert store.source_copy(session.id).read_bytes() == original  # Kept as recorded.
+
+
+class DiskFull(OSError):
+    pass
+
+
+def session_files(store: SessionStore, session_id: str) -> dict[Path, bytes]:
+    return {p: p.read_bytes() for p in store.session_dir(session_id).rglob("*") if p.is_file()}
+
+
+@pytest.mark.parametrize("stop", [DiskFull("no space"), KeyboardInterrupt()], ids=["error", "kill"])
+@pytest.mark.parametrize("point", ["raw", "balanced", "ready"])
+def test_failed_finish_resumes_to_the_same_original(
+    tmp_path: Path, three_second_wav: Path, monkeypatch, point: str, stop: BaseException
+) -> None:
+    reference_store = SessionStore(tmp_path / "reference")
+    reference = make_runner(reference_store, **CHUNK_OPTIONS).run_new(three_second_wav)
+    store = SessionStore(tmp_path / "data")
+    save_transcript, save_session = store.save_transcript, store.save_session
+
+    def failing_transcript(session_id, layer, transcript):
+        if layer == point:
+            raise stop
+        return save_transcript(session_id, layer, transcript)
+
+    def failing_session(session):
+        if session.status == point:
+            raise stop
+        save_session(session)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "save_transcript", failing_transcript)
+        patch.setattr(store, "save_session", failing_session)
+        with pytest.raises(type(stop)):
+            make_runner(store, **CHUNK_OPTIONS).run_new(three_second_wav)
+    sid = only_session_id(store)
+    expected = "failed" if isinstance(stop, OSError) else "processing"
+    assert store.load_session(sid).status == expected
+    written = {p: p.read_bytes() for p in store.session_dir(sid).glob("*-transcript.json")}
+    assert len(written) == {"raw": 0, "balanced": 1, "ready": 2}[point]
+
+    assert make_runner(store, dead_factory(), **CHUNK_OPTIONS).resume(sid).status == "ready"
+    for layer in ("raw", "balanced"):
+        assert (
+            store.load_transcript(sid, layer).segments
+            == reference_store.load_transcript(reference.id, layer).segments
+        )
+    assert all(path.read_bytes() == data for path, data in written.items())
+    assert not store.checkpoint_path(sid).exists()
+
+
+@pytest.mark.parametrize("damage", ["other text", "unreadable"])
+@pytest.mark.parametrize("layer", ["raw", "balanced"])
+def test_resume_refuses_a_different_saved_transcript(
+    tmp_path: Path, three_second_wav: Path, layer: str, damage: str
+) -> None:
+    store = SessionStore(tmp_path / "data")
+    sid = new_pretouched_session(store, three_second_wav, completed_all=True)
+    other = Transcript(
+        (Segment(0.0, 0.9, "Other text."),), InferenceProvenance("batch-v1", "mock", "CPU", "CPU")
+    )
+    path = store.save_transcript(sid, layer, other)
+    if damage == "unreadable":
+        path.write_bytes(b"{")
+    before = session_files(store, sid)
+    with pytest.raises(CheckpointError, match=f"saved {layer} transcript"):
+        make_runner(store, **CHUNK_OPTIONS).resume(sid)
+    assert session_files(store, sid) == before
+
+
+def finish_stopped_before_ready(store: SessionStore, source: Path, monkeypatch) -> str:
+    """A lecture whose Original and Balanced are written but which is not ready."""
+    save_session = store.save_session
+
+    def stopped(session):
+        if session.status == "ready":
+            raise KeyboardInterrupt
+        save_session(session)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "save_session", stopped)
+        with pytest.raises(KeyboardInterrupt):
+            make_runner(store, **CHUNK_OPTIONS).run_new(source)
+    return only_session_id(store)
+
+
+def test_changed_cleanup_rules_keep_the_saved_balanced(
+    tmp_path: Path, three_second_wav: Path, monkeypatch
+) -> None:
+    store = SessionStore(tmp_path / "data")
+    sid = finish_stopped_before_ready(store, three_second_wav, monkeypatch)
+    written = {p: p.read_bytes() for p in store.session_dir(sid).glob("*-transcript.json")}
+    assert len(written) == 2
+    # An app update between the crash and the resume.
+    monkeypatch.setattr("audio_transcriber.pipeline.deterministic_cleanup", lambda text: "New.")
+    assert make_runner(store, **CHUNK_OPTIONS).resume(sid).status == "ready"
+    assert all(path.read_bytes() == data for path, data in written.items())
+
+
+@pytest.mark.parametrize("change", ["start", "end", "count", "unreadable", "no raw"])
+def test_resume_refuses_balanced_that_does_not_follow_original(
+    tmp_path: Path, three_second_wav: Path, monkeypatch, change: str
+) -> None:
+    store = SessionStore(tmp_path / "data")
+    sid = finish_stopped_before_ready(store, three_second_wav, monkeypatch)
+    path = store.session_dir(sid) / "balanced-transcript.json"
+    value = read_json(path)
+    if change == "no raw":
+        (store.session_dir(sid) / "raw-transcript.json").unlink()
+    elif change == "unreadable":
+        path.write_bytes(b"{")
+    else:
+        if change == "count":
+            value["segments"].pop()
+        else:
+            value["segments"][0][change] += 0.01
+        path.write_text(json.dumps(value), encoding="utf-8")
+    before = session_files(store, sid)
+    with pytest.raises(CheckpointError, match="saved balanced transcript"):
+        make_runner(store, **CHUNK_OPTIONS).resume(sid)
+    assert session_files(store, sid) == before
+
+
+@pytest.mark.parametrize("stop", [PermissionError("in use"), KeyboardInterrupt()])
+def test_lecture_is_ready_before_its_checkpoint_is_removed(
+    tmp_path: Path, three_second_wav: Path, monkeypatch, stop: BaseException
+) -> None:
+    def stopped(path):
+        raise stop
+
+    monkeypatch.setattr("audio_transcriber.pipeline.remove_checkpoint", stopped)
+    store = SessionStore(tmp_path / "data")
+    runner = make_runner(store, **CHUNK_OPTIONS)
+    if isinstance(stop, OSError):
+        assert runner.run_new(three_second_wav).status == "ready"
+    else:
+        with pytest.raises(KeyboardInterrupt):
+            runner.run_new(three_second_wav)
+    sid = only_session_id(store)
+    before = session_files(store, sid)
+    assert store.load_session(sid).status == "ready"
+    assert store.load_transcript(sid, "balanced").segments
+    with pytest.raises(PipelineError, match="cannot be resumed"):
+        runner.resume(sid)
+    assert session_files(store, sid) == before
+
+
+def silent_then_speech(silent: int, calls: list[int]):
+    """The first `silent` cuts hold no speech; `calls` counts transcribed cuts."""
+
+    def factory(device: str):  # noqa: ANN202
+        class Engine(MockSpeechEngine):
+            def transcribe_samples(self, samples, device="CPU"):  # noqa: ANN001, ANN002
+                calls.append(len(samples))
+                result = super().transcribe_samples(samples, device)
+                return replace(result, segments=()) if len(calls) <= silent else result
+
+        return Engine([Segment(0.0, 0.5, "speech")])
+
+    return factory
+
+
+@pytest.mark.parametrize("earlier_version", [False, True])
+@pytest.mark.parametrize("silent", [0, 1, 4])  # The last is an all-silent recording.
+def test_pause_after_silent_cut_resumes(
+    tmp_path: Path, three_second_wav: Path, silent: int, earlier_version: bool
+) -> None:
+    options = dict(chunk_seconds=0.75, overlap_seconds=0.0)
+    store = SessionStore(tmp_path / "data")
+    calls: list[int] = []
+    runner = make_runner(store, silent_then_speech(silent, calls), **options)
+    runner.cancel_requested = lambda: len(calls) == 1
+    paused = runner.run_new(three_second_wav)
+    assert store.load_session(paused.id).status == "interrupted"
+    path = store.checkpoint_path(paused.id)
+    checkpoint = read_json(path)
+    assert checkpoint["completed_chunks"] == [0]
+    if earlier_version:
+        checkpoint["chunk_records"][0].pop("segments", None)
+        path.write_text(json.dumps(checkpoint), encoding="utf-8")
+    runner.cancel_requested = None
+    assert runner.resume(paused.id).status == "ready"
+    assert len(store.load_transcript(paused.id, "raw").segments) == 4 - silent
+
+
+def test_resume_refuses_lost_segments(tmp_path: Path, three_second_wav: Path) -> None:
+    store = SessionStore(tmp_path / "data")
+    options = dict(chunk_seconds=1.0, overlap_seconds=0.0)
+    with pytest.raises(PipelineError):
+        make_runner(store, failing_after(2), **options).run_new(three_second_wav)
+    sid = only_session_id(store)
+    path = store.checkpoint_path(sid)
+    checkpoint = read_json(path)
+    assert len(checkpoint["segments"]) == 2
+    checkpoint["segments"].pop()  # Detected even though one remains.
+    path.write_text(json.dumps(checkpoint), encoding="utf-8")
+    before = session_files(store, sid)
+    with pytest.raises(CheckpointError, match="without accumulated segments"):
+        make_runner(store, **options).resume(sid)
+    assert session_files(store, sid) == before
+
+
+@pytest.mark.parametrize("earlier_version", [False, True])
+def test_missing_ffmpeg_is_recorded_and_resumes_once_installed(
+    tmp_path: Path, stub_media: str, monkeypatch, earlier_version: bool
+) -> None:
+    store = SessionStore(tmp_path / "data")
+    source = tmp_path / "clip.mp3"
+    source.write_bytes(b"payload")
+    with monkeypatch.context() as patch:
+        patch.setattr("audio_transcriber.pipeline.resolve_ffmpeg", lambda configured: None)
+        with pytest.raises(MediaError, match="requires FFmpeg"):
+            make_runner(store).run_new(source)
+        sid = only_session_id(store)
+        if earlier_version:  # These left no settings behind.
+            store.save_session(Session(sid, "clip.mp3", "recording", "clip.mp3"))
+        else:
+            session = store.load_session(sid)
+            assert session.status == "failed"
+            assert session.diagnostics["failure_category"] == "decode-failure"
+        with pytest.raises(MediaError, match="requires FFmpeg"):
+            make_runner(store).resume(sid)
+    assert store.load_session(sid).status == "failed"
+    assert store.source_copy(sid).read_bytes() == b"payload"
+    other = BatchOptions(model_id="other-mock", ffmpeg_path=stub_media)
+    with pytest.raises(CheckpointError, match="model mismatch"):
+        BatchRunner(store, lambda d: MockSpeechEngine(), [], other).resume(sid)
+    resumed = make_runner(store, ffmpeg_path=stub_media).resume(sid)
+    assert resumed.status == "ready"
+    assert resumed.diagnostics["decoder_identity"] == "ffmpeg-adapter-v1"
+    assert resumed.diagnostics["source_duration_seconds"] == 3.0
+
+
+@pytest.mark.parametrize("resume", [False, True])
+@pytest.mark.parametrize("fault", ["engine", "read_chunk", "save_checkpoint"])
+def test_error_outside_the_engine_call_is_recorded_as_failed(
+    tmp_path: Path, three_second_wav: Path, monkeypatch, fault: str, resume: bool
+) -> None:
+    store = SessionStore(tmp_path / "data")
+    if resume:
+        sid = new_pretouched_session(store, three_second_wav, completed_all=False)
+    overlapping = [Segment(0.0, 0.9, "a"), Segment(0.5, 0.8, "b")]
+    broken = make_runner(
+        store,
+        lambda d: MockSpeechEngine(overlapping if fault == "engine" else None),
+        **CHUNK_OPTIONS,
+    )
+
+    def fails(*args):
+        # The checkpoint is first saved before any cut; only a cut's own save fails.
+        if fault == "read_chunk" or args[1].completed_chunks:
+            raise OSError("original error")
+        save_checkpoint(*args)
+
+    with monkeypatch.context() as patch:
+        if fault != "engine":
+            patch.setattr(f"audio_transcriber.pipeline.{fault}", fails)
+        with pytest.raises((OSError, ValueError), match="original error|not monotonic"):
+            if resume:
+                broken.resume(sid)
+            else:
+                broken.run_new(three_second_wav)
+    sid = only_session_id(store)
+    session = store.load_session(sid)
+    assert session.status == "failed"
+    assert session.diagnostics["failure_stage"] == "transcribe"
+    assert make_runner(store, **CHUNK_OPTIONS).resume(sid).status == "ready"
+
+
+def test_failure_record_does_not_mask_the_original_error(
+    tmp_path: Path, three_second_wav: Path, monkeypatch
+) -> None:
+    store = SessionStore(tmp_path / "data")
+
+    def no_space(session):
+        raise OSError("no space for the failure record")
+
+    def provider(device: str) -> MockSpeechEngine:
+        monkeypatch.setattr(store, "save_session", no_space)
+        return MockSpeechEngine([Segment(0.0, 0.9, "a"), Segment(0.5, 0.8, "b")])
+
+    with pytest.raises(ValueError, match="not monotonic"):
+        make_runner(store, provider, **CHUNK_OPTIONS).run_new(three_second_wav)
+
+
+def mismatched_header(path: Path, kind: str) -> Path:
+    """A mono 16 kHz WAV that holds half a second, whatever its header says."""
+    data = bytearray(write_wav(path, 3 if kind == "truncated" else 0.5).read_bytes())
+    if kind == "truncated":
+        del data[44 + 16_000 :]
+    else:
+        data[4:8] = data[40:44] = b"\xff" * 4
+    path.write_bytes(data)
+    return path
+
+
+@pytest.mark.parametrize("kind", ["truncated", "streaming"])
+def test_mismatched_wav_header_is_not_read_as_complete(
+    tmp_path: Path, stub_media: str, monkeypatch, kind: str
+) -> None:
+    source = mismatched_header(tmp_path / "clip.wav", kind)
+    write_wav(tmp_path / "three-seconds.wav", 0.5)  # What the stand-in FFmpeg decodes.
+    store = SessionStore(tmp_path / "data")
+    runner = make_runner(store, ffmpeg_path=stub_media, chunk_seconds=600.0, overlap_seconds=0.0)
+    session = runner.run_new(source)
+    assert session.diagnostics["source_duration_seconds"] == 0.5
+    assert session.diagnostics["decoder_identity"] == "ffmpeg-adapter-v1"
+    assert len(session.diagnostics["chunk_records"]) == 1
+
+    monkeypatch.setattr("audio_transcriber.pipeline.resolve_ffmpeg", lambda configured: None)
+    other = SessionStore(tmp_path / "other")
+    with pytest.raises(MediaError, match="cut off or incomplete.*requires FFmpeg"):
+        make_runner(other).run_new(source)
+    assert other.load_session(only_session_id(other)).status == "failed"
+
+
+def test_resume_refuses_progress_made_with_another_decoder(tmp_path: Path, stub_media: str) -> None:
+    # Earlier versions read a cut-off WAV directly; those cuts cannot be continued.
+    store = SessionStore(tmp_path / "data")
+    source = mismatched_header(tmp_path / "clip.wav", "truncated")
+    sid = new_pretouched_session(store, source, completed_all=False)
+    session = store.load_session(sid)
+    session.diagnostics["decoder_identity"] = PcmWavDecoder.identity
+    store.save_session(session)
+    before = session_files(store, sid)
+    with pytest.raises(CheckpointError, match="import the recording again"):
+        make_runner(store, ffmpeg_path=stub_media, **CHUNK_OPTIONS).resume(sid)
+    assert session_files(store, sid) == before

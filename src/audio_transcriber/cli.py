@@ -593,6 +593,8 @@ def text_model(
 
 
 def run_cleanup(args: argparse.Namespace, store: SessionStore, data_dir: Path) -> int:
+    if args.command == "cleanup":
+        print("work_stage: cleanup", flush=True)
     stop = getattr(args, "stop_file", None)
     cancelled = stop.exists if stop else None
     model = text_model(
@@ -726,6 +728,7 @@ def run_summary(
     source_revision: str | None = None,
     style: str = "structured",
 ) -> int:
+    print("work_stage: summarize", flush=True)
     path = summarize_session(
         store,
         session_id,
@@ -733,7 +736,7 @@ def run_summary(
         model_id,
         device,
         getattr(model, "cancel_requested", None),
-        lambda done, total: print(f"cleanup_blocks: {done}/{total}", flush=True),
+        lambda done, total: print(f"summary_blocks: {done}/{total}", flush=True),
         publish=not save_only,
         source_revision=source_revision,
         style=style,
@@ -749,6 +752,7 @@ def run_summary(
 def run_format(
     args: argparse.Namespace, store: SessionStore, data_dir: Path, model: Any = None
 ) -> int:
+    print("work_stage: format", flush=True)
     stop = getattr(args, "stop_file", None)
     cancelled = stop.exists if stop else None
     if args.style != "prose" and model is None:

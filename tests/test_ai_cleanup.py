@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -475,6 +476,81 @@ def test_batch_stops_between_steps(monkeypatch):
     assert model.pipeline.steps == 1  # Stopped at the next step.
     assert not model.pipeline.has_non_finished_requests()
     assert not model.answers
+
+
+def counting_model(monkeypatch, cancel=False):
+    """The real answer cache over a fake generator, and the batches that reach it."""
+    from audio_transcriber.ai_cleanup import LocalCleanupModel
+
+    batches = []
+
+    def generate(texts, mode, style, progress=None):
+        batches.append(list(texts))
+        if cancel:
+            raise CleanupCancelled("stopped")
+        return [None if "runaway" in text else f"{style} {text}" for text in texts]
+
+    model = LocalCleanupModel(Path("fixture"), "CPU")
+    monkeypatch.setattr(model, "_generate", generate)
+    return model, batches
+
+
+def read_back(model, texts):
+    """What the callers do after prefetching a job: one generate() per block, in order."""
+    from audio_transcriber.ai_cleanup import generate_or_none
+
+    return [generate_or_none(model, text, "lecture", "light") for text in texts]
+
+
+@pytest.mark.parametrize("count", [256, 257, 320, 900])
+def test_a_job_larger_than_the_answer_cache_is_sent_once(monkeypatch, count):
+    from audio_transcriber.ai_cleanup import ANSWER_CACHE
+
+    model, batches = counting_model(monkeypatch)
+    texts = [f"runaway {i}" if i % 7 == 0 else f"block {i}" for i in range(count)]
+    job = [*texts, texts[0], texts[1]]  # Repeats far apart.
+    expected = [None if "runaway" in text else f"light {text}" for text in job]
+    assert model.generate_many(job, "lecture", "light") == expected
+    assert len(model.answers) <= ANSWER_CACHE
+    assert read_back(model, job) == expected
+    assert batches == [texts]  # Each distinct request once and together, runaways included.
+    assert not model._prefetched
+    evicted = [text for text in texts if ("lecture", "light", text) not in model.answers]
+    assert model.generate_many(job, "lecture", "light") == expected
+    assert batches[1:] == ([evicted] if evicted else [])
+    assert read_back(model, job) == expected
+
+
+@pytest.mark.parametrize("cached,other,new", [(100, 156, 50), (40, 216, 1), (100, 0, 250)])
+def test_a_jobs_cached_answers_outlast_its_new_ones(monkeypatch, cached, other, new):
+    model, batches = counting_model(monkeypatch)
+    old = [f"old {i}" for i in range(cached)]
+    fresh = [f"new {i}" for i in range(new)]
+    model.generate_many(old, "lecture", "light")  # The oldest answers in the cache.
+    model.generate_many([f"other {i}" for i in range(other)], "lecture", "heavy")
+    del batches[:]
+    job = [*fresh, *old]
+    expected = [f"light {text}" for text in job]
+    assert model.generate_many(job, "lecture", "light") == expected
+    assert read_back(model, job) == expected
+    assert batches == [fresh]
+
+
+def test_a_cancelled_large_job_keeps_earlier_answers_and_can_run_again(monkeypatch):
+    model, batches = counting_model(monkeypatch)
+    job = [f"block {i}" for i in range(320)]
+    expected = [f"light {text}" for text in job]
+    assert model.generate_many(job[:20], "lecture", "light") == expected[:20]
+    stopped, tried = counting_model(monkeypatch, cancel=True)
+    with monkeypatch.context() as patch:
+        patch.setattr(model, "_generate", stopped._generate)
+        with pytest.raises(CleanupCancelled):
+            model.generate_many(job, "lecture", "light")
+    assert tried == [job[20:]] and len(model.answers) == 20
+    assert read_back(model, job[:20]) == expected[:20]
+    assert model.generate_many(job, "lecture", "light") == expected
+    assert read_back(model, job) == expected
+    assert batches == [job[:20], job[20:]]
 
 
 def test_npu_sends_one_request_at_a_time(monkeypatch):

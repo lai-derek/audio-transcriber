@@ -26,11 +26,11 @@ def size_text(size: int) -> str:
     return f"{size / 1_000_000:.1f} MB" if size >= 100_000 else f"{max(1, size // 1000)} KB"
 
 
-def days_left(expires_at: str) -> int:
-    try:
-        left = datetime.fromisoformat(expires_at) - datetime.now(UTC)
-    except ValueError:
-        return TRASH_DAYS
+def days_left(expires_at: str) -> int | None:
+    """Days until a lecture is removed; None when its deletion date is not known."""
+    if not expires_at:
+        return None
+    left = datetime.fromisoformat(expires_at) - datetime.now(UTC)
     return max(0, left.days + (1 if left.seconds else 0))
 
 
@@ -81,7 +81,13 @@ class TrashDialog(QDialog):
             left = days_left(entry.expires_at)
             item = QListWidgetItem(
                 f"{entry.title}\n"
-                + ("Removed today" if left == 0 else f"Removed in {left} day(s)")
+                + (
+                    "Deletion date unknown, so not removed automatically yet"
+                    if left is None
+                    else "Removed today"
+                    if left == 0
+                    else f"Removed in {left} day(s)"
+                )
                 + f" · {size_text(entry.size_bytes)}"
             )
             item.setData(Qt.ItemDataRole.UserRole, entry.id)

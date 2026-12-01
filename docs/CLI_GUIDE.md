@@ -14,7 +14,7 @@ another directory, use the full path to its Python executable followed by
 `-m audio_transcriber.cli`. Activating the environment is optional.
 
 A mono 16 kHz WAV is read directly. MP3, M4A, MP4, and any other WAV, such as
-stereo, 44.1 or 48 kHz, 24-bit, or floating point, are converted with FFmpeg.
+stereo, 44.1 or 48 kHz, 24-bit, floating point, or cut off, are converted with FFmpeg.
 Windows installer builds include it; source installations use one on PATH (see
 [setup](USER_GUIDE.md#install-on-windows)) or one passed with `--ffmpeg`:
 
