@@ -4,17 +4,17 @@ Audio Transcriber source is MIT-licensed. The Windows bundle includes these runt
 components from the build environment:
 
 - Python 3.14.6 — PSF license and notices.
-- platformdirs 4.12.2 — MIT.
+- platformdirs 4.14.8 — MIT.
 - PySide6 / Qt for Python and Shiboken 6.11.2 — LGPL-3.0 or the alternative
   licenses supplied by Qt. Qt libraries remain separate, replaceable DLLs.
 - OpenVINO 2026.4.0, GenAI and Tokenizers 2026.4.0.0 — Apache-2.0.
 - OpenVINO Telemetry 2025.2.0 — Apache-2.0; installed as an upstream dependency.
   This application does not use its telemetry API.
 - NumPy 2.5.3 — BSD and included component notices.
-- sherpa-onnx 1.13.4 and sherpa-onnx-core 1.13.4 — Apache-2.0
+- sherpa-onnx 2.0.2 and sherpa-onnx-core 2.0.2 — Apache-2.0
   ([source](https://github.com/k2-fsa/sherpa-onnx)). They run the Parakeet speech
   model. sherpa-onnx's LICENSE covers sherpa-onnx-core, which ships none of its own.
-- ONNX Runtime 1.27.0 (`onnxruntime.dll`, shipped inside sherpa-onnx-core) — MIT,
+- ONNX Runtime 1.28.2 (`onnxruntime.dll`, shipped inside sherpa-onnx-core) — MIT,
   Copyright (c) Microsoft Corporation; the text is in `_internal/licenses/onnxruntime-MIT.txt`.
   ONNX Runtime's own third-party notices are published with its
   [source](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt).
