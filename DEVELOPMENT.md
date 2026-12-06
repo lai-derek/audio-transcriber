@@ -22,7 +22,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Installation failed; stop here.' }
 
 The `desktop` extra supplies Qt (including microphone capture), `inference`
 supplies OpenVINO, OpenVINO GenAI, and sherpa-onnx, and `dev` supplies the test,
-lint, and build tools. On Linux, use `python3 -m venv .venv` and `.venv/bin/python`.
+lint, and build tools.
 
 A source run has no bundled FFmpeg. Install one on PATH, then open a new
 PowerShell window so the PATH change applies:
@@ -99,9 +99,9 @@ The Windows installer is a separate build; see the [packaging guide](packaging/R
 ## CI
 
 [CI](.github/workflows/ci.yml) runs the formatting, lint, type, and test checks on
-Windows and Linux with Python 3.14 (the Qt window tests run on Windows only), then
-builds and checks the packages. The workflow has read-only permissions and pins
-its actions by commit. Dependabot proposes weekly dependency and action updates.
+Windows with Python 3.14, then builds the packages and smoke-tests the installed
+wheel. The app is Windows-only, so CI doesn't run on Linux or macOS. The workflow
+has read-only permissions and pins its actions by commit. Dependabot proposes weekly dependency and action updates.
 
 ## Private data
 

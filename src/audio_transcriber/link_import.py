@@ -25,6 +25,7 @@ import os
 import re
 import shutil
 import subprocess  # noqa: S404 - arguments are a fixed array without shell
+import sys
 import tempfile
 import threading
 import time
@@ -295,7 +296,10 @@ def _run_download(
         return code, errors.read().decode("utf-8", "replace")
 
 
-_NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+if sys.platform == "win32":
+    _NO_WINDOW = subprocess.CREATE_NO_WINDOW
+else:
+    _NO_WINDOW = 0
 
 
 def probe(
@@ -796,7 +800,7 @@ def _pick_headers(
 
 def _launch_with_pipe(executable: Path, profile: Path) -> tuple[subprocess.Popen[bytes], Any, Any]:
     """Start the browser with two inherited handles for its DevTools pipe on Windows."""
-    if os.name != "nt":
+    if sys.platform != "win32":
         raise LinkError("Opening a sign-in window is only supported on Windows.")
     import msvcrt
 
