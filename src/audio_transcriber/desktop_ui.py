@@ -70,10 +70,11 @@ from PySide6.QtWidgets import (
 )
 
 from .acquisition import DEFAULT_SPEECH_MODEL, MANIFEST, cpu_only
-from .ai_cleanup import DEFAULT_MODEL, CleanupError
+from .ai_cleanup import DEFAULT_MODEL, CleanupError, remove_cache_tree
 from .config import PROCESSING_DEFAULTS
 from .desktop_dictation import DictationWindow, set_saved_model
 from .desktop_editing import RevisionHistoryDialog, SegmentEditDialog
+from .desktop_link_import import LinkImportDialog, ask_for_link
 from .desktop_player import LecturePlayer
 from .desktop_setup import (
     AI_DEVICES,
@@ -91,6 +92,7 @@ from .desktop_setup import (
     model_choice,
     select,
 )
+from .desktop_storage import StorageDialog, ai_cache_locations
 from .desktop_trash import TrashDialog
 from .desktop_versions import (
     PREPARE,
@@ -108,6 +110,17 @@ from .editing import (
     save_segment_edit,
 )
 from .export import ExportError, write_export
+from .link_import import (
+    DEFAULT_LINK_BROWSER,
+    LINK_BROWSERS,
+    LinkBrowser,
+    LinkError,
+    check_import_space,
+    is_link_download,
+    pending_link_downloads,
+    remove_link_download,
+    validate_link,
+)
 from .media import resolve_ffmpeg
 from .models import Segment, Session
 from .pipeline import RESUMABLE_STATUSES
@@ -124,6 +137,8 @@ from .versions import (
 )
 
 AI_STAGES = {"cleanup": "Cleaning up", "format": "Formatting", "summarize": "Writing summary"}
+# Shown while an Automatic AI device job runs on the CPU because the GPU failed.
+CPU_FALLBACK_NOTE = " The GPU could not run the AI, so it is using the CPU, which is slower."
 
 
 @dataclass
@@ -261,6 +276,8 @@ class LectureWindow(QMainWindow):
         self.cleanup_written = False
         self.ai_step = ""
         self.ai_stage = ""
+        self.job_on_cpu = False  # This AI job's GPU failed and it runs on the CPU.
+        self.bg_on_cpu = False  # The same, for the running background version.
         self.job_arguments: list[str] = []
         self.job_device = ""
         # AI steps paused this session, by lecture, so Resume can start them again.
@@ -339,6 +356,12 @@ class LectureWindow(QMainWindow):
         self.import_button.setToolTip("Transcribe an audio or video file (WAV, MP3, M4A, or MP4).")
         self.import_button.clicked.connect(self.choose_import)
         controls.addWidget(self.import_button)
+        self.link_button = QPushButton("Import from link…")
+        self.link_button.setToolTip(
+            "Transcribe a recording from a web link, including ones behind a sign-in."
+        )
+        self.link_button.clicked.connect(self.import_from_link)
+        controls.addWidget(self.link_button)
         self.dictation_button = QPushButton("Live dictation…")
         self.dictation_button.setToolTip("Speak and have the text typed into any app.")
         self.dictation_button.clicked.connect(self.open_dictation)
@@ -685,6 +708,10 @@ class LectureWindow(QMainWindow):
         self.updates = UpdateDialog(self)
         file_menu = self.menuBar().addMenu("File")
         file_menu.setToolTipsVisible(True)
+        link_action = file_menu.addAction("Import from link…", self.import_from_link)
+        link_action.setToolTip("Transcribe a recording from a web link.")
+        file_menu.addAction("Pending link downloads…", self.choose_pending_link_download)
+        file_menu.addSeparator()
         library_action = file_menu.addAction("Open library folder", self.open_library_folder)
         library_action.setToolTip("Where your recordings and transcripts are stored.")
         self.show_recording_action = file_menu.addAction(
@@ -749,6 +776,19 @@ class LectureWindow(QMainWindow):
         self.manage_models_action.setToolTip(self.manage_models_button.toolTip())
         self.models_action = settings_menu.addAction("Model folder…", self.choose_models)
         self.ffmpeg_action = settings_menu.addAction("FFmpeg program…", self.choose_ffmpeg)
+        settings_menu.addAction("Storage…", self.show_storage)
+        self.link_browser = QComboBox(self)
+        self.link_browser.hide()
+        self.link_browser.setToolTip("Choose the browser the app opens for web recordings.")
+        for key, browser in LINK_BROWSERS.items():
+            self.link_browser.addItem(browser.name, key)
+        saved_browser = settings.get("link_browser", DEFAULT_LINK_BROWSER)
+        select(
+            self.link_browser,
+            saved_browser if saved_browser in LINK_BROWSERS else DEFAULT_LINK_BROWSER,
+        )
+        self._choice_menu(settings_menu, "Browser for link imports", self.link_browser)
+        settings_menu.addAction("Reset browser sign-in…", self.reset_browser_sign_in)
         help_menu = self.menuBar().addMenu("Help")
         guide = getting_started_page()
         if guide is not None:
@@ -788,6 +828,11 @@ class LectureWindow(QMainWindow):
         delete_key.activated.connect(self.delete_lecture)
         self.setAcceptDrops(True)
         self.import_queue: list[Path] = []
+        self.link_dialog: LinkImportDialog | None = None
+        try:
+            pending_link_downloads(self.store.data_dir, sweep=True)
+        except OSError:
+            pass  # Retry on the next launch.
         self.tray: QSystemTrayIcon | None = None
         # Size, layout, text size, and the last lecture and version come back next time.
         self.text_size = DEFAULT_TEXT_SIZE
@@ -1021,6 +1066,7 @@ class LectureWindow(QMainWindow):
             (self.cleanup_mode, "lecture"),
             (self.cleanup_style, cleanup),
             (self.format_style, layout),
+            (self.link_browser, DEFAULT_LINK_BROWSER),
         ):
             select(combo, value)
         if self.model_installed(DEFAULT_SPEECH_MODEL):
@@ -1378,6 +1424,7 @@ class LectureWindow(QMainWindow):
                 "cleanup_style": choice(self.cleanup_style),
                 "cleanup_device": choice(self.cleanup_device),
                 "format_style": str(self.format_style.currentData()),
+                "link_browser": choice(self.link_browser),
                 "model": self.model.currentData(),
                 "device": choice(self.device),
                 "text_size": str(self.text_size),
@@ -1419,6 +1466,103 @@ class LectureWindow(QMainWindow):
         )
         self.queue_imports([Path(file) for file in files])
 
+    def show_storage(self) -> None:
+        StorageDialog(self.store, self.model_root, self.clear_ai_cache, self).exec()
+
+    def clear_ai_cache(self) -> None:
+        if self.busy or self.bg_job is not None:
+            raise OSError("Pause or finish the current work before clearing the AI cache.")
+        self.preload_timer.stop()
+        self.worker.stop()
+        for cache in ai_cache_locations(self.store):
+            if cache.resolve() != cache:
+                raise OSError(f"Cache location redirects to another folder: {cache}")
+            remove_cache_tree(cache)
+
+    def reset_browser_sign_in(self) -> None:
+        if self.link_dialog is not None:
+            self.status.setText(
+                "Finish or cancel the link import before resetting browser sign-in."
+            )
+            return
+        browser = self._selected_link_browser()
+        profile = self.store.data_dir / browser.profile_folder
+        if not profile.exists():
+            self.status.setText(f"There is no saved sign-in for {browser.name}.")
+            return
+        if (
+            QMessageBox.question(
+                self,
+                "Reset browser sign-in",
+                f"Clear the saved sign-ins and site data from the app’s {browser.name} profile?",
+            )
+            != QMessageBox.StandardButton.Yes
+        ):
+            return
+        try:
+            remove_cache_tree(profile)
+        except OSError as error:
+            QMessageBox.warning(self, "Could not reset browser sign-in", str(error))
+            return
+        self.status.setText(f"Sign-in cleared for {browser.name}.")
+
+    def _selected_link_browser(self) -> LinkBrowser:
+        return LINK_BROWSERS[choice(self.link_browser)]
+
+    def choose_pending_link_download(self) -> None:
+        try:
+            pending = pending_link_downloads(self.store.data_dir)
+        except OSError as error:
+            self.status.setText(f"Could not read the pending downloads: {error}")
+            return
+        active = (
+            self.job_arguments[1]
+            if self._job_active and self.job_arguments[:1] == ["transcribe"]
+            else ""
+        )
+        pending = [
+            path for path in pending if path not in self.import_queue and str(path) != active
+        ]
+        if not pending:
+            self.status.setText("There are no pending link downloads to import.")
+            return
+        labels = [f"{index}. {path.stem}" for index, path in enumerate(pending, 1)]
+        selected, accepted = QInputDialog.getItem(
+            self, "Pending link downloads", "Choose a saved recording to import:", labels, 0, False
+        )
+        if accepted:
+            self.queue_imports([pending[labels.index(selected)]])
+
+    def import_from_link(self) -> None:
+        if self.link_dialog is not None:
+            self.link_dialog.raise_()  # One sign-in window at a time shares the profile.
+            self.link_dialog.activateWindow()
+            return
+        text = ask_for_link(self)
+        if text is None:
+            return
+        try:
+            link = validate_link(text)
+        except LinkError as error:
+            QMessageBox.warning(self, "Import from link", str(error))
+            return
+        if not self.ffmpeg:
+            self.status.setText("Importing from a link needs FFmpeg. Choose it in Settings.")
+            return
+        self.link_dialog = LinkImportDialog(
+            self, link, self.ffmpeg, self.store.data_dir, self._selected_link_browser
+        )
+        self.link_dialog.imported.connect(lambda path: self.queue_imports([path]))
+        self.link_dialog.finished.connect(self._link_import_finished)
+        self.link_dialog.show()
+
+    def _link_import_finished(self, _result: int) -> None:
+        dialog, self.link_dialog = self.link_dialog, None
+        if dialog is not None:
+            dialog.deleteLater()
+        if self.closing:
+            QTimer.singleShot(0, self.close)
+
     def start_import(self, source: Path) -> None:
         if self.processing:
             return
@@ -1429,6 +1573,12 @@ class LectureWindow(QMainWindow):
                 "or pick one under Settings → Speech model."
             )
             return
+        if is_link_download(source, self.store.data_dir):
+            try:
+                check_import_space(source, self.store.data_dir)
+            except LinkError as error:
+                self.status.setText(f"{error} The recording is in File → Pending link downloads.")
+                return
         self.active_id = None
         self._start(["transcribe", str(source.expanduser().resolve()), "--model", model_id])
 
@@ -1791,11 +1941,17 @@ class LectureWindow(QMainWindow):
         self.bg_job = (session_id, arguments)
         self.bg_stop = jobs / f"{uuid.uuid4().hex}.stop"
         self.bg_output = ""
+        self.bg_on_cpu = False
         self._update_background_label()
         self.worker.run(self._command(arguments, self.bg_stop), self._bg_read, self._bg_done)
 
     def _bg_read(self, text: str = "") -> None:
         self.bg_output = (self.bg_output + text)[-8192:]
+        if not self.bg_on_cpu and any(
+            line.startswith("cleanup_fallback: ") for line in text.splitlines()
+        ):
+            self.bg_on_cpu = True
+            self._update_background_label()
 
     def _bg_done(self, code: int, crashed: bool) -> None:
         job, stop = self.bg_job, self.bg_stop
@@ -1829,7 +1985,10 @@ class LectureWindow(QMainWindow):
 
     def _update_background_label(self) -> None:
         left = len(self.background) + (self.bg_job is not None)
-        self.background_label.setText("" if not left else f"Preparing other versions… {left} left")
+        on_cpu = " · on the CPU, slower" if self.bg_on_cpu and self.bg_job is not None else ""
+        self.background_label.setText(
+            "" if not left else f"Preparing other versions… {left} left{on_cpu}"
+        )
         self.background_label.setVisible(bool(left))
 
     def set_background(self, kind: str, enabled: bool) -> None:
@@ -1894,6 +2053,7 @@ class LectureWindow(QMainWindow):
         self.cleanup_written = False
         self.ai_step = self.job_kind if self.job_kind in AI_STAGES else ""
         self.ai_stage = ""
+        self.job_on_cpu = False
         self.pause_background()  # What the user started runs before background versions.
         command = self._command(arguments, self.stop_file, ai_device=self.job_device)
         self.status.setText(
@@ -1957,12 +2117,18 @@ class LectureWindow(QMainWindow):
             if line.startswith("AI cleanup ready: "):
                 self.cleanup_written = True
             key, _, value = line.partition(": ")
+            if key == "cleanup_fallback" and not self.job_on_cpu:
+                self.job_on_cpu = True
+                if not pausing:
+                    stage = self.ai_stage or "Preparing local AI"
+                    self.status.setText(f"{stage}…{CPU_FALLBACK_NOTE}")
             if key == "work_stage" and value in AI_STAGES:
                 self.ai_step = value
                 self.ai_stage = AI_STAGES[value]
                 self.progress.setRange(0, 0)
                 if not pausing:
-                    self.status.setText(f"{self.ai_stage}… Earlier versions stay available.")
+                    note = CPU_FALLBACK_NOTE if self.job_on_cpu else ""
+                    self.status.setText(f"{self.ai_stage}… Earlier versions stay available.{note}")
             elif key in ("cleanup_blocks", "format_blocks", "summary_blocks"):
                 try:
                     done, total = map(int, value.split("/"))
@@ -2017,6 +2183,9 @@ class LectureWindow(QMainWindow):
             except OSError as error:
                 cleanup_error = f" Could not remove the completed job's pause marker: {error}"
         self.refresh()
+        if self.job_arguments[:1] == ["transcribe"] and set(self.sessions) - self.before_ids:
+            # The library holds its own copy now; drop a downloaded link's original.
+            remove_link_download(Path(self.job_arguments[1]), self.store.data_dir)
         if self.job_kind == "transcription" and self.active_id is not None:
             session = self.sessions.get(self.active_id)
             if (
@@ -2861,6 +3030,11 @@ class LectureWindow(QMainWindow):
             event.ignore()
             return
         self.player.player.stop()
+        if self.link_dialog is not None:
+            self.closing = True
+            self.link_dialog.reject()
+            event.ignore()
+            return
         if self.updates.task or (self.setup_dialog and self.setup_dialog.task):
             self.updates.pending_close = True
             if self.updates.task:

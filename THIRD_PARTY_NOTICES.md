@@ -21,8 +21,10 @@ components from the build environment:
 - Qt Multimedia's FFmpeg 7.1.5 playback libraries — LGPL-2.1 or later.
   Their reported configuration uses shared libraries, zlib 1.3.1, and does not
   enable GPL or nonfree components.
-- FFmpeg 9.0.2 (`_internal/ffmpeg/ffmpeg.exe`) — LGPL-2.1 or later. A decoding-only
-  build for WAV, MP3, M4A, and MP4 audio, with GPL and nonfree components disabled.
+- FFmpeg 9.0.2 (`_internal/ffmpeg/ffmpeg.exe`) — LGPL-2.1 or later. A minimal
+  build that decodes WAV, MP3, M4A, and MP4 audio and saves audio from web links
+  (HTTPS through Windows Schannel, HLS playlists) as M4A, with GPL and nonfree
+  components disabled.
   The app runs it as a separate program; its build settings are in
   [`packaging/build_ffmpeg.sh`](packaging/build_ffmpeg.sh).
 

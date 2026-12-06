@@ -10,12 +10,16 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
-from PySide6.QtWidgets import QApplication, QFileDialog  # noqa: E402
+from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox  # noqa: E402
 
 from audio_transcriber.desktop_editing import RevisionHistoryDialog, SegmentEditDialog  # noqa: E402
 from audio_transcriber.desktop_player import LecturePlayer, clock  # noqa: E402
 from audio_transcriber.desktop_setup import choice, select  # noqa: E402
-from audio_transcriber.desktop_ui import LectureWindow, PausedAIJob  # noqa: E402
+from audio_transcriber.desktop_ui import (  # noqa: E402
+    CPU_FALLBACK_NOTE,
+    LectureWindow,
+    PausedAIJob,
+)
 from audio_transcriber.editing import revision_history  # noqa: E402
 from audio_transcriber.models import Segment  # noqa: E402
 from audio_transcriber.storage import sha256_file  # noqa: E402
@@ -41,6 +45,109 @@ def window(app, tmp_path):
         result.pause()
         wait_finished(app, result)
     result.close()
+
+
+def test_browser_import_lists_equal_length_recordings_before_download(app, tmp_path, monkeypatch):
+    from audio_transcriber.desktop_link_import import LinkImportDialog
+    from audio_transcriber.link_import import Candidate, ProbeResult, RequestHeaders
+
+    monkeypatch.setattr(LinkImportDialog, "_start_direct", lambda self: None)
+    dialog = LinkImportDialog(None, "https://example.edu", "ffmpeg", tmp_path)
+    started = []
+    monkeypatch.setattr(dialog, "_download", started.append)
+    for name in ("first", "second"):
+        dialog._usable(
+            Candidate(f"https://example.edu/{name}.mp4", "media", RequestHeaders()),
+            ProbeResult(3600, name),
+        )
+    assert dialog.list.count() == 2
+    assert started == []
+    dialog.list.setCurrentRow(1)
+    dialog.confirm()
+    assert [entry.title for entry in started] == ["second"]
+    dialog.reject()
+
+
+def test_browser_import_groups_known_variants_and_keeps_full_recording(app, tmp_path, monkeypatch):
+    from audio_transcriber.desktop_link_import import LinkImportDialog
+    from audio_transcriber.link_import import Candidate, ProbeResult, RequestHeaders
+
+    monkeypatch.setattr(LinkImportDialog, "_start_direct", lambda self: None)
+    dialog = LinkImportDialog(None, "https://example.edu", "ffmpeg", tmp_path)
+    original = Candidate(
+        "https://cdnapisec.kaltura.com/p/1/sp/100/playManifest/entryId/1_abc/master.m3u8",
+        "manifest",
+        RequestHeaders(),
+    )
+    variant = Candidate(
+        "https://cfvod.kaltura.com/hls/p/1/sp/100/serveFlavor/entryId/1_abc/master.m3u8",
+        "manifest",
+        RequestHeaders(),
+    )
+    entry = dialog._usable(original, ProbeResult(3600, "Lecture"))
+    assert dialog._usable(variant, ProbeResult(1800, "Lecture")) is entry
+    assert entry.candidate == original
+    assert dialog._usable(variant, ProbeResult(3600, "Lecture")) is entry
+    assert entry.candidate == variant
+    assert dialog.list.count() == 1
+    dialog.reject()
+
+
+def test_link_browser_defaults_to_chrome_and_persists_edge(window):
+    from audio_transcriber.link_import import LINK_BROWSERS
+
+    assert window._selected_link_browser() == LINK_BROWSERS["chrome"]
+    settings = window.menuBar().findChildren(QMenu)
+    browser_menu = next(
+        menu for menu in settings if menu.title().startswith("Browser for link imports")
+    )
+    edge_action = next(action for action in browser_menu.actions() if action.data() == "edge")
+    edge_action.trigger()
+    assert window._selected_link_browser() == LINK_BROWSERS["edge"]
+    window._save_settings()
+    reopened = LectureWindow(window.store.data_dir, window.model_root)
+    assert reopened._selected_link_browser() == LINK_BROWSERS["edge"]
+    reopened.restore_recommended()
+    assert reopened._selected_link_browser() == LINK_BROWSERS["chrome"]
+    reopened.close()
+
+
+def test_reset_link_browser_sign_in_clears_only_selected_profile(window, monkeypatch):
+    from audio_transcriber.link_import import LINK_BROWSERS
+
+    profiles = {
+        key: window.store.data_dir / browser.profile_folder
+        for key, browser in LINK_BROWSERS.items()
+    }
+    for folder in profiles.values():
+        folder.mkdir(parents=True)
+        (folder / "fixture").touch()
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
+    window.reset_browser_sign_in()
+    assert not profiles["chrome"].exists()
+    assert (profiles["edge"] / "fixture").is_file()
+
+
+def test_clear_cache_preserves_models_and_pending_downloads(window):
+    from audio_transcriber.desktop_storage import StorageDialog, ai_cache_locations
+    from audio_transcriber.link_import import new_link_folder
+
+    for cache in ai_cache_locations(window.store):
+        cache.mkdir(parents=True)
+        file = cache / "model.blob"
+        file.write_bytes(b"cache")
+        file.chmod(0o444)
+    model = window.model_root / "model.bin"
+    model.write_bytes(b"weights")
+    pending = new_link_folder(window.store.data_dir) / "lecture.m4a"
+    pending.parent.mkdir(parents=True)
+    pending.write_bytes(b"recording")
+    dialog = StorageDialog(window.store, window.model_root, window.clear_ai_cache, window)
+    assert dialog.cache_size == 10
+    window.clear_ai_cache()
+    dialog.refresh()
+    assert dialog.cache_size == 0
+    assert model.exists() and pending.exists()
 
 
 def install_cleanup_placeholder(window):
@@ -569,6 +676,24 @@ def test_cleanup_progress_names_each_stage_and_keeps_cleanup_when_summary_fails(
     window._finished(1, QProcess.ExitStatus.NormalExit)
     assert window.status.text().startswith("AI cleanup is ready. The summary failed")
     assert "Write a summary" in window.status.text()
+
+
+def test_ai_job_on_the_cpu_after_a_gpu_failure_says_so(window):
+    window.job_kind, window.stop_file, window.ai_stage = "cleanup", None, ""
+    window.job_on_cpu = False
+    window._read_output("cleanup_fallback: GPU failed: RuntimeError: block size\n")
+    assert window.status.text().endswith(CPU_FALLBACK_NOTE)
+    # The note stays as later stages replace the status line.
+    window._read_output("work_stage: format\n")
+    assert window.status.text().startswith("Formatting…")
+    assert window.status.text().endswith(CPU_FALLBACK_NOTE)
+
+    window.bg_job, window.bg_on_cpu = ("lecture", ["format"]), False
+    window._bg_read("work_stage: format\ncleanup_fallback: GPU failed\n")
+    assert window.background_label.text().endswith("on the CPU, slower")
+    window.bg_job = None
+    window._update_background_label()
+    assert "CPU" not in window.background_label.text()
 
 
 def test_job_stays_busy_until_completion_is_handled(app, window, three_second_wav):

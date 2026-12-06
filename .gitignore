@@ -17,6 +17,9 @@ transcripts/
 history/
 diagnostics/
 failed-dictation-audio/
+browser-profile/
+browser-profile-chrome/
+link-downloads/
 *.wav
 *.mp3
 *.m4a

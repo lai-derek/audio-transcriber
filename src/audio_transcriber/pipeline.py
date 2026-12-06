@@ -33,6 +33,7 @@ from .chunking import (
 from .cleanup import deterministic_cleanup
 from .devices import Benchmark, device_order
 from .engines import SpeechEngine
+from .link_import import IMPORT_FOLDER, remove_link_download
 from .media import (
     FFmpegDecoder,
     MediaDecoder,
@@ -207,6 +208,10 @@ class BatchRunner:
 
     def run_new(self, source: Path) -> Session:
         session, fingerprint = start_transcription(self.store, source, self.options)
+        # A browser download can be discarded as soon as the session owns its
+        # copy, even if decoding or transcription later needs to resume.
+        if IMPORT_FOLDER.fullmatch(source.parent.name):
+            remove_link_download(source, self.store.data_dir)
         try:
             audio = _normalized_audio(self.store, session, self.options)
             session.diagnostics["decoder_identity"] = audio.decoder_identity

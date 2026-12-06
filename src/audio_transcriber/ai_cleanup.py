@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
+import os
 import re
+import shutil
+import stat
 import time
 import uuid
 from collections import Counter, OrderedDict
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -22,6 +27,11 @@ MAX_NEW_TOKENS = 1024  # Per request; reaching it means the output ran away.
 KV_CACHE_GB = 1  # Larger caches measured no faster here and held more memory; extra requests wait.
 ANSWER_CACHE = 256  # Recent answers kept for repeated requests.
 LOOKUP_TOKENS, LOOKUP_NGRAM = 5, 3  # Prompt lookup: tokens drafted per step, match length.
+# Names the compiled-model cache for how `_load` builds the pipeline. OpenVINO reused
+# GPU kernels compiled for the earlier one-request pipeline in the batching pipeline,
+# which then failed ("Incorrect block size for Paged Attention"), and AUTO quietly
+# moved to the CPU. Change this whenever the pipeline type or its settings change.
+PIPELINE_CACHE_ID = "batching-lookup-v1"
 MODES = ("lecture", "dictation")
 STYLES = ("light", "medium", "heavy")
 
@@ -255,7 +265,11 @@ class LocalCleanupModel:
         if self.device not in ("AUTO", "CPU", "GPU", "NPU"):
             raise CleanupError("cleanup device must be AUTO, CPU, GPU, or NPU")
         self.fallback_reason: str | None = None
+        self.on_fallback: Callable[[str], None] | None = None  # Told when AUTO leaves the GPU.
         self.cache_dir = cache_dir
+        self.gpu_cache: Path | None = None
+        self.gpu_cache_reused = False
+        self.gpu_cache_disabled = False
         self.cancel_requested = cancel_requested or (lambda: False)
         self.pipeline: Any = None
         self.load_seconds = 0.0
@@ -342,16 +356,55 @@ class LocalCleanupModel:
         except CleanupError:
             raise
         except Exception as error:
-            if self.requested_device != "AUTO" or self.device != "GPU":
+            if self.device != "GPU":
                 raise
             if self.cancel_requested():
-                raise CleanupCancelled(
-                    "AI cleanup stopped; previous transcripts remain available"
-                ) from error
-            self.fallback_reason = f"GPU failed: {type(error).__name__}: {error}"
+                raise self._stopped() from error
+            failure = error
+            if self._reset_gpu_cache(error):
+                try:
+                    return action()
+                except CleanupError:
+                    raise
+                except Exception as retry_error:
+                    if self.cancel_requested():
+                        raise self._stopped() from retry_error
+                    failure = retry_error
+            if self.requested_device != "AUTO":
+                if failure is error:
+                    raise
+                raise failure from error
+            self.fallback_reason = f"GPU failed: {type(failure).__name__}: {failure}"
             self.pipeline = None
             self.device = "CPU"
+            if self.on_fallback is not None:
+                self.on_fallback(self.fallback_reason)
             return action()
+
+    def _reset_gpu_cache(self, error: Exception) -> bool:
+        """Retry a cache failure once, bypassing disk if a new cache cannot be written."""
+        cache = self.gpu_cache
+        if cache is None or self.gpu_cache_disabled:
+            return False
+        message = str(error).casefold()
+        no_space = (
+            getattr(error, "errno", None) == errno.ENOSPC
+            or getattr(error, "winerror", None) in (39, 112)
+            or any(text in message for text in ("no space left", "disk is full", "disk full"))
+        )
+        bad_cache = self.gpu_cache_reused and any(
+            text in message for text in ("cache", "compiled blob", "paged attention")
+        )
+        if not (no_space or bad_cache):
+            return False
+        self.pipeline = None
+        self.gpu_cache = None
+        self.gpu_cache_disabled = no_space
+        try:
+            remove_cache_tree(cache)
+        except OSError:
+            self.gpu_cache_disabled = True
+        return True
 
     def _load(self) -> None:
         import openvino as ov
@@ -362,10 +415,14 @@ class LocalCleanupModel:
         if not any(d.split(".")[0] == self.device for d in ov.Core().available_devices):
             raise CleanupError(f"cleanup device {self.device} is unavailable")
         config: dict[str, Any] = {}
-        if self.cache_dir:
-            cache = self.cache_dir / self.device
-            cache.mkdir(parents=True, exist_ok=True)
-            config["CACHE_DIR"] = str(cache)
+        if self.cache_dir and not (self.device == "GPU" and self.gpu_cache_disabled):
+            # Caching is optional. Keep working if its location is unwritable.
+            with suppress(OSError):
+                cache = compiled_cache(self.cache_dir, self.device, ov.get_version())
+                if self.device == "GPU":
+                    self.gpu_cache = cache
+                    self.gpu_cache_reused = any(cache.iterdir())
+                config["CACHE_DIR"] = str(cache)
         started = time.perf_counter()
         try:
             if self.device == "NPU":
@@ -498,6 +555,39 @@ def prefetch(
     if texts:
         many(texts, mode, style, progress)
     return True
+
+
+def compiled_cache(cache_dir: Path, device: str, openvino_version: str) -> Path:
+    """This pipeline's compiled-model folder for `device`; folders for others are removed.
+
+    `cache_dir` holds only these folders, one per device. A compiled model takes
+    gigabytes, and a folder for another pipeline or OpenVINO version is never read again.
+    """
+    release = re.sub(r"[^0-9A-Za-z.]", "", openvino_version.split("-")[0]) or "unknown"
+    current = f"-{PIPELINE_CACHE_ID}-ov{release}"
+    if cache_dir.is_dir():
+        for old in cache_dir.iterdir():
+            if old.is_dir() and not old.name.endswith(current):
+                with suppress(OSError):
+                    remove_cache_tree(old)
+    cache = cache_dir / f"{device}{current}"
+    cache.mkdir(parents=True, exist_ok=True)
+    return cache
+
+
+def remove_cache_tree(root: Path) -> None:
+    """Remove a cache folder, including the read-only files OpenVINO writes on Windows."""
+    if root.is_symlink() or root.is_junction():
+        raise OSError(f"Cache location redirects to another folder: {root}")
+
+    def retry(function: Callable[[str], object], path: str, error: BaseException) -> None:
+        if not isinstance(error, PermissionError) or not Path(path).is_file():
+            raise error
+        os.chmod(path, stat.S_IWRITE)
+        function(path)
+
+    if root.exists():
+        shutil.rmtree(root, onexc=retry)
 
 
 def make_model(
