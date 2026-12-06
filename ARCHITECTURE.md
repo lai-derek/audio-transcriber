@@ -122,6 +122,7 @@ Code is in [`src/audio_transcriber`](src/audio_transcriber).
 | Models and updates | `acquisition.py`, `updates.py`, `update_helper.py` |
 | Desktop | `desktop.py` (launcher), `desktop_ui.py` (main window), `desktop_player.py`, `desktop_editing.py`, `desktop_versions.py`, `desktop_trash.py`, `desktop_setup.py`, `desktop_worker.py` |
 | Model process | `resident.py`, `cli.py` (commands, also run inside the model process) |
+| Link import (prototype) | `link_import.py` (link checks, FFmpeg download, Chrome and Edge over a DevTools pipe), `desktop_link_import.py` |
 | Dictation | `desktop_dictation.py`, `dictation.py`, `windows_dictation.py`, `insertion.py`, `config.py` |
 | Evaluation | `evaluate.py`, `metrics.py` |
 

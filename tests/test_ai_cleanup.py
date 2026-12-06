@@ -9,11 +9,13 @@ import pytest
 
 from audio_transcriber.ai_cleanup import (
     DEFAULT_MODEL,
+    PIPELINE_CACHE_ID,
     CleanupCancelled,
     CleanupError,
     check_candidate,
     cleanup_session,
     cleanup_text,
+    compiled_cache,
     source_blocks,
     split_text,
 )
@@ -433,6 +435,103 @@ def test_auto_retries_original_on_cpu_and_records_fallback(
     assert ai.transformation["blocks"][0]["actual_device"] == "CPU"
     model.generate("again", "lecture", "light")
     assert loads == ["GPU", "CPU"]
+
+
+def test_fallback_is_announced_when_it_happens(monkeypatch):
+    model, loads = fake_runtime(monkeypatch, ["CPU", "GPU"], load_failure=True)
+    told = []
+    model.on_fallback = told.append
+    model.generate("the result", "lecture", "light")
+    assert loads == ["GPU", "CPU"]
+    assert len(told) == 1 and told[0].startswith("GPU failed")
+
+
+def test_compiled_cache_is_named_for_the_pipeline_and_drops_older_ones(tmp_path):
+    root = tmp_path / "AUTO"
+    current_cpu = f"CPU-{PIPELINE_CACHE_ID}-ov2026.4.0"
+    for stale in (
+        "GPU",
+        "CPU",
+        "GPU-one-request-v0-ov2026.4.0",
+        f"GPU-{PIPELINE_CACHE_ID}-ov2026.3.0",
+    ):
+        (root / stale).mkdir(parents=True)
+        (root / stale / "model.blob").write_bytes(b"old")
+        (root / stale / "model.blob").chmod(0o444)  # OpenVINO saves its blob read-only.
+    (root / current_cpu).mkdir()
+    cache = compiled_cache(root, "GPU", "2026.4.0-22959-99c81491cc3-releases/2026/4")
+    assert cache == root / f"GPU-{PIPELINE_CACHE_ID}-ov2026.4.0"
+    # Another device's folder for this pipeline stays; every older folder goes.
+    assert sorted(p.name for p in root.iterdir()) == sorted([cache.name, current_cpu])
+    (cache / "kept.blob").write_bytes(b"new")
+    assert compiled_cache(root, "GPU", "2026.4.0") == cache
+    assert (cache / "kept.blob").exists()
+
+
+def test_gpu_retries_with_fresh_cache_before_falling_back(monkeypatch, tmp_path):
+    import sys
+    from pathlib import Path
+
+    model, loads = fake_runtime(monkeypatch, ["CPU", "GPU"])
+    model.cache_dir = tmp_path
+    monkeypatch.setattr(sys.modules["openvino"], "get_version", lambda: "2026.4.0", raising=False)
+    folder = compiled_cache(tmp_path, "GPU", "2026.4.0")
+    broken = folder / "broken.blob"
+    broken.write_bytes(b"stale")
+    genai = sys.modules["openvino_genai"]
+    build = genai.ContinuousBatchingPipeline
+
+    def build_checked(path, scheduler, device, config):
+        pipeline = build(path, scheduler, device, config)
+        if (Path(config["CACHE_DIR"]) / broken.name).exists():
+            raise RuntimeError("Incorrect block size for Paged Attention")
+        return pipeline
+
+    monkeypatch.setattr(genai, "ContinuousBatchingPipeline", build_checked)
+    assert model.generate("the result", "lecture", "light") == "The result."
+    assert loads == ["GPU", "GPU"]
+    assert not broken.exists() and folder.is_dir()
+    assert model.fallback_reason is None
+
+
+def test_gpu_can_run_without_cache_when_disk_is_full(monkeypatch, tmp_path):
+    import errno
+    import sys
+
+    model, loads = fake_runtime(monkeypatch, ["CPU", "GPU"])
+    model.cache_dir = tmp_path
+    monkeypatch.setattr(sys.modules["openvino"], "get_version", lambda: "2026.4.0", raising=False)
+    genai = sys.modules["openvino_genai"]
+    build = genai.ContinuousBatchingPipeline
+
+    def build_checked(path, scheduler, device, config):
+        pipeline = build(path, scheduler, device, config)
+        if "CACHE_DIR" in config:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return pipeline
+
+    monkeypatch.setattr(genai, "ContinuousBatchingPipeline", build_checked)
+    assert model.generate("the result", "lecture", "light") == "The result."
+    assert loads == ["GPU", "GPU"]
+    assert model.fallback_reason is None
+
+
+def test_text_model_reports_a_fallback_for_each_job(monkeypatch, capsys, tmp_path):
+    from types import SimpleNamespace
+
+    from audio_transcriber import cli, resident
+
+    model = SimpleNamespace(fallback_reason=None)
+    monkeypatch.setattr(cli, "make_model", lambda *args: model)
+    monkeypatch.setattr(resident, "CACHE", {})
+    assert cli.text_model(DEFAULT_MODEL, tmp_path, "AUTO", tmp_path, None) is model
+    assert "cleanup_fallback" not in capsys.readouterr().out
+    model.on_fallback("GPU failed: RuntimeError: block size\nCheck failed")
+    assert capsys.readouterr().out == "cleanup_fallback: GPU failed: RuntimeError: block size\n"
+    # A resident model that already moved is reported again for the next job.
+    model.fallback_reason = "GPU failed: RuntimeError: block size"
+    cli.text_model(DEFAULT_MODEL, tmp_path, "AUTO", tmp_path, None)
+    assert capsys.readouterr().out.startswith("cleanup_fallback: GPU failed")
 
 
 def test_explicit_device_failure_and_cancellation_do_not_fall_back(monkeypatch):

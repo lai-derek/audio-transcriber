@@ -1,6 +1,8 @@
 # Privacy and local data
 
 Transcription, AI cleanup, dictation, playback, editing, and export operate locally.
+Importing from a link is a network action you start; see
+[Downloads and update checks](#downloads-and-update-checks).
 The application has no telemetry, analytics, crash upload, or cloud speech API.
 Default tests block network sockets, including tests of ordinary CLI commands.
 
@@ -53,6 +55,23 @@ contain transcript text and local paths; review them before sharing.
   Disable automatic checks in **Help → Check for updates**. Clicking **Update**
   downloads an installer from GitHub; no recordings or transcript content is sent.
   Downloaded installers and update logs are cached separately from your library.
+
+- **Import from link** (and the `fetch-link` command) requests the pasted link,
+  and FFmpeg downloads the recording's audio from it. If the link needs a sign-in,
+  the app opens Chrome or Edge with a dedicated profile in the library.
+  Chrome uses `browser-profile-chrome` and Edge uses `browser-profile`.
+  You enter your sign-in details in the browser itself.
+  While that window is open, the app reads the addresses of the requests it makes
+  and the User-Agent, referring page, and cookies used by media requests. The app
+  first tries to read the stream without cookies. If needed, it sends the browser
+  cookies only to the same origin and matching cookie paths. FFmpeg reads that
+  media through a temporary loopback connection without receiving the browser
+  cookies. Each app profile remembers its own sign-ins. Use
+  **Settings → Reset browser sign-in** to clear the selected browser's profile.
+  The window's own traffic follows that browser's settings, such as diagnostic data.
+  Downloads are kept in `link-downloads` until the library has its copy.
+  Completed downloads can be imported later from **File → Pending link downloads**.
+  Incomplete downloads from an interrupted session are removed on the next launch.
 
 These actions request downloads; they do not intentionally upload your lecture
 recordings or transcripts. Remote services receive the normal request metadata,

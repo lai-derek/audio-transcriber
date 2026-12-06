@@ -1,8 +1,10 @@
 # Command-line guide
 
-Run these PowerShell commands from the source folder after the
-[Windows setup](USER_GUIDE.md#install-on-windows). Replace example input paths and
-session IDs with your own. In a new PowerShell window, set the variables again.
+Run these PowerShell commands from the source folder after
+[running from source](../DEVELOPMENT.md#run-from-source). With the installed app,
+replace `.\.venv\Scripts\python.exe -m audio_transcriber.cli` with
+`& "$env:LOCALAPPDATA\Programs\Audio Transcriber\audio-transcriber-worker.exe"`.
+Replace example input paths and session IDs with your own. In a new PowerShell window, set the variables again.
 Global `--data-dir` and `--model-root` options go before the subcommand.
 
 ## Transcription and export
@@ -15,8 +17,8 @@ another directory, use the full path to its Python executable followed by
 
 A mono 16 kHz WAV is read directly. MP3, M4A, MP4, and any other WAV, such as
 stereo, 44.1 or 48 kHz, 24-bit, floating point, or cut off, are converted with FFmpeg.
-Windows installer builds include it; source installations use one on PATH (see
-[setup](USER_GUIDE.md#install-on-windows)) or one passed with `--ffmpeg`:
+The installed app includes it; source runs use one on PATH (see
+[running from source](../DEVELOPMENT.md#run-from-source)) or one passed with `--ffmpeg`:
 
 ```powershell
 $Data = Join-Path $env:LOCALAPPDATA 'audio-transcriber'
@@ -54,6 +56,23 @@ $InputFile = 'C:\Lectures\lecture.mp4'
 
 The library keeps the file exactly as imported; only a temporary converted copy
 is transcribed.
+
+### Save audio from a link
+
+`fetch-link` saves the audio of a direct media link or a stream playlist that
+works without a sign-in, as an `.m4a` file you can then `transcribe`. Links that
+need a sign-in fail with a hint to use **Import from link** in the desktop app.
+Some players check the page that embeds them; pass that page's address with
+`--referer`:
+
+```powershell
+$Data = Join-Path $env:LOCALAPPDATA 'audio-transcriber'
+$Link = 'https://example.edu/lecture.m3u8'
+.\.venv\Scripts\python.exe -m audio_transcriber.cli --data-dir "$Data" fetch-link "$Link" --output-dir 'C:\Lectures' --referer 'https://example.edu/'
+```
+
+It prints `saved: <path>`. A download that ends noticeably shorter than the
+stream's reported length is deleted and reported as an error.
 
 ### Pause and resume from the CLI
 

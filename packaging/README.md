@@ -3,7 +3,7 @@
 The installer targets Windows x64 and installs for the current user without
 administrator access. It includes the desktop app, CLI worker, setup guide,
 and runtime notices. A desktop shortcut is selected by default; startup at
-sign-in remains optional. Python and the FFmpeg decoder are bundled. Model weights download through **Manage models**. See the [installed-app setup guide](../docs/USER_GUIDE.md#using-the-windows-installer).
+sign-in remains optional. Python and the FFmpeg decoder are bundled. Model weights download through **Manage models**. See the [installed-app setup guide](../docs/USER_GUIDE.md#install-on-windows).
 
 The [October 4 check](../host-validation/evidence/2026-10-04/audio-transcriber-checkpoint/README.md)
 passed installed transcription/cleanup, model download, GUI workflows,
@@ -112,9 +112,9 @@ hashes; a dirty tree needs committing before choosing the release tag's target.
 
 Once those changes are merged and CI passes, create a GitHub release tagged
 `v0.2.0` at that revision and attach all six files listed in the manifest.
-After publication, change the README's installation section to lead with that
-release's installer link. Until then, source installation remains the available
-public route. Do not put generated release attachments in Git.
+The README and user guide send readers to the latest release's installer, so
+their install steps only work once a stable release is published. Do not put
+generated release attachments in Git.
 
 ## Automated build
 

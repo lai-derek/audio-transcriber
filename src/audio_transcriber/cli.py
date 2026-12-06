@@ -13,7 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import resident
+from . import link_import, resident
 from .acquisition import (
     DEFAULT_SPEECH_MODEL,
     MANIFEST,
@@ -40,7 +40,7 @@ from .engines import MockSpeechEngine, OpenVINOWhisperEngine, SherpaTransducerEn
 from .export import ExportError, write_export
 from .formatting import STYLES as FORMAT_STYLES
 from .formatting import format_session
-from .media import MediaError
+from .media import MediaError, resolve_ffmpeg
 from .pipeline import BatchOptions, BatchRunner, PipelineError
 from .storage import SessionStore
 from .summary import summarize_session
@@ -137,6 +137,15 @@ def build_parser() -> argparse.ArgumentParser:
     text_cleanup.add_argument("--format", choices=("text", "json"), default="text")
     text_cleanup.add_argument("--overwrite", action="store_true")
     add_cleanup_arguments(text_cleanup)
+
+    fetch_link = subparsers.add_parser(
+        "fetch-link",
+        help="save the audio of a direct media or playlist link (no sign-in) for transcribe",
+    )
+    fetch_link.add_argument("url")
+    fetch_link.add_argument("--output-dir", type=Path, required=True)
+    fetch_link.add_argument("--ffmpeg", default=None)
+    fetch_link.add_argument("--referer", default="")
 
     evaluation = subparsers.add_parser("evaluate")
     evaluation.add_argument("manifest", type=Path)
@@ -286,7 +295,35 @@ def dispatch(args: argparse.Namespace, store: SessionStore, data_dir: Path) -> i
         return 0
     if args.command == "evaluate":
         return run_evaluate(args, data_dir)
+    if args.command == "fetch-link":
+        return run_fetch_link(args)
     raise PipelineError(f"unknown command {args.command}")
+
+
+def run_fetch_link(args: argparse.Namespace) -> int:
+    ffmpeg = resolve_ffmpeg(args.ffmpeg)
+    if not ffmpeg:
+        raise MediaError("FFmpeg was not found; pass --ffmpeg")
+    try:
+        headers = link_import.RequestHeaders(referer=args.referer)
+        result, headers = link_import.probe_with_fallback(ffmpeg, args.url, headers)
+        title = result.title or "Linked recording"
+        print(f"found: {title} ({link_import.format_duration(result.duration)})")
+        path = link_import.download_audio(
+            ffmpeg,
+            args.url,
+            headers,
+            args.output_dir,
+            title,
+            result.duration,
+            audio_kbps=result.audio_kbps,
+        )
+    except link_import.LinkError as error:
+        hint = " (needs a sign-in: use Import from link in the desktop app)"
+        print(f"error: {error}{hint if error.needs_browser else ''}", file=sys.stderr)
+        return 1
+    print(f"saved: {path}")
+    return 0
 
 
 def run_models(args: argparse.Namespace, data_dir: Path) -> int:
@@ -579,17 +616,29 @@ def text_model(
     cache_root: Path,
     cancelled: Callable[[], bool] | None,
 ) -> Any:
-    """A cleanup model; the resident worker reuses its loaded copy for each job."""
+    """A cleanup model; the resident worker reuses its loaded copy for each job.
+
+    A move from the GPU to the CPU is printed as `cleanup_fallback:` when it happens,
+    and again for each later job of a resident model that already moved.
+    """
     if resident.CACHE is None:
-        return make_model(model_id, models_root, device, cache_root, cancelled)
-    model = resident.cached(
-        resident.cleanup_key(model_id, models_root, device),
-        lambda: make_model(model_id, models_root, device, cache_root),
-    )
-    # Per-job state: this job's stop file and its own load time.
-    model.cancel_requested = cancelled or (lambda: False)
-    model.load_seconds = 0.0
+        model = make_model(model_id, models_root, device, cache_root, cancelled)
+    else:
+        model = resident.cached(
+            resident.cleanup_key(model_id, models_root, device),
+            lambda: make_model(model_id, models_root, device, cache_root),
+        )
+        # Per-job state: this job's stop file and its own load time.
+        model.cancel_requested = cancelled or (lambda: False)
+        model.load_seconds = 0.0
+    model.on_fallback = _print_fallback
+    if reason := getattr(model, "fallback_reason", None):
+        _print_fallback(reason)
     return model
+
+
+def _print_fallback(reason: str) -> None:
+    print(f"cleanup_fallback: {reason.splitlines()[0]}", flush=True)
 
 
 def run_cleanup(args: argparse.Namespace, store: SessionStore, data_dir: Path) -> int:

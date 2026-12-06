@@ -3,19 +3,50 @@
 How the code is organized is in [Architecture](ARCHITECTURE.md); measured
 choices are in [tested decisions](docs/TESTED_DECISIONS.md).
 
-## Setup
+Most people should use the [Windows installer](docs/USER_GUIDE.md#install-on-windows).
+The steps below are for running and changing the source code.
 
-Use 64-bit Python 3.14 (the pinned PySide6, OpenVINO, and sherpa-onnx builds do
-not support 3.15 yet). From the repository root:
+## Run from source
+
+Use [64-bit Python 3.14](https://www.python.org/downloads/windows/) (the pinned
+PySide6, OpenVINO, and sherpa-onnx builds do not support 3.15 yet). Clone or
+extract the source into a local folder outside OneDrive or other cloud sync, then
+from that folder:
 
 ```powershell
 py -3.14 -m venv .venv
+if ($LASTEXITCODE -ne 0) { throw 'Environment creation failed; stop here.' }
 .\.venv\Scripts\python.exe -m pip install -e '.[dev,desktop,inference]'
+if ($LASTEXITCODE -ne 0) { throw 'Installation failed; stop here.' }
 ```
 
 The `desktop` extra supplies Qt (including microphone capture), `inference`
 supplies OpenVINO, OpenVINO GenAI, and sherpa-onnx, and `dev` supplies the test,
-lint, and build tools. On Linux, use `python3 -m venv .venv` and `.venv/bin/python`.
+lint, and build tools.
+
+A source run has no bundled FFmpeg. Install one on PATH, then open a new
+PowerShell window so the PATH change applies:
+
+```powershell
+winget install --exact --id Gyan.FFmpeg
+```
+
+That build includes the HTTPS and HLS support **Import from link** needs. You can
+instead choose any `ffmpeg.exe` under **Settings → FFmpeg program**. Start the app:
+
+```powershell
+.\.venv\Scripts\python.exe -m audio_transcriber.desktop
+```
+
+It uses the same library and models as the installed app
+(`%LOCALAPPDATA%\audio-transcriber`). Only one window can open a library at a time.
+
+To update a checkout, close the app, commit or set aside local edits, then run
+`git pull --ff-only`. If Git reports divergent history, resolve it rather than
+discarding work. With an editable install (`-e`), code changes apply on the next
+launch; rerun the `pip install` line when `pyproject.toml` dependencies change.
+For a ZIP download, extract the new source into a new folder and install there;
+don't copy the old `.venv`.
 
 ## Checks
 
@@ -68,9 +99,9 @@ The Windows installer is a separate build; see the [packaging guide](packaging/R
 ## CI
 
 [CI](.github/workflows/ci.yml) runs the formatting, lint, type, and test checks on
-Windows and Linux with Python 3.14 (the Qt window tests run on Windows only), then
-builds and checks the packages. The workflow has read-only permissions and pins
-its actions by commit. Dependabot proposes weekly dependency and action updates.
+Windows with Python 3.14, then builds the packages and smoke-tests the installed
+wheel. The app is Windows-only, so CI doesn't run on Linux or macOS. The workflow
+has read-only permissions and pins its actions by commit. Dependabot proposes weekly dependency and action updates.
 
 ## Private data
 

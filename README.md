@@ -1,105 +1,50 @@
 # Audio Transcriber
 
-Transcribe English audio and video files locally, clean up the text, and export
-transcripts, study notes, or summaries. The Windows app includes playback,
-corrections, search, and dictation with a configurable hotkey.
+A Windows app that turns lecture recordings into text on your own computer. It
+can also tidy the text, write study notes and a short summary, and type what you
+say into other apps.
 
-Processing runs offline after model download, with no subscription or API key.
-This is an early Windows x64 version; AI cleanup and dictation are experimental.
+It's free, needs no account, and works offline once its models are downloaded.
+This is an early version; AI cleanup, dictation, and importing from a link are
+still experimental.
 
-## Setup
+## Install
 
-On GitHub, choose **Code → Download ZIP** to get the source. Then follow the
-[Windows setup guide](docs/USER_GUIDE.md#install-on-windows) to set up Python 3.14
-(64-bit), FFmpeg, and launch the app.
+1. Download `audio-transcriber-<version>-windows-x64.exe` from the
+   [latest release](https://github.com/lai-derek/audio-transcriber/releases/latest).
+2. Run it. Windows may say **Windows protected your PC** because the installer
+   isn't signed. Choose **More info → Run anyway**.
 
-## Transcribe a file
+Everything the app needs is included. On first launch it downloads its models
+(about 890 MB for speech, then about 4.5 GB for AI cleanup).
 
-1. Open Audio Transcriber. On first launch, it downloads the models. You can
-   start transcribing once the first speech model is ready.
-2. Press **Import audio**. Cleanup and formatting for new imports are under
-   **Settings**.
-3. Review the text. Each lecture opens on its most finished version; tabs switch
-   between **Original** (speech recognition output), **Transcript** (AI cleanup), **Notes**,
-   and **Summary**. Every version is saved separately.
-4. Export text, Markdown, or JSON. For SRT subtitles, choose a timed transcript.
+## Use it
 
-Choose **Lecture** or **Dictation** to control how self-corrections are cleaned.
-**Clean up** changes the cleanup level; **Format** changes the layout of both
-Notes and Summary. Saved versions switch immediately; missing versions are
-prepared by the app. Type directly in a tab to correct it; edits save automatically.
+- **Transcribe a file:** click **Import audio…** and choose a WAV, MP3, M4A, or
+  MP4 file. Read the result, fix anything by typing, and click **Export**.
+- **Import from a link:** click **Import from link…** and paste a recording's
+  address, such as a Canvas lecture page. Sign in when asked and play the video.
+- **Dictate:** open **Live dictation…**, turn on the shortcut, and speak into
+  any text box.
 
-Right-click a lecture to rename or delete it. Deleted lectures can be restored
-from **File → Trash** for 30 days. See the
-[desktop guide](docs/USER_GUIDE.md#desktop-workflow) for playback, corrections,
-pause/resume, and background preparation, or the [CLI guide](docs/CLI_GUIDE.md)
-for commands.
+Each lecture has tabs for the **Original** transcript, the AI-cleaned
+**Transcript**, study **Notes**, and a **Summary**. The AI can make mistakes, so
+check anything important against the recording.
 
-## Dictation
+The [user guide](docs/USER_GUIDE.md) covers each step, settings, updates, and
+[common problems](docs/USER_GUIDE.md#common-problems).
 
-Open **Live dictation**, select a microphone and speech model, and enable the
-shortcut. The default is **Ctrl+Alt+Space**; choose Toggle or Hold to talk.
-Wait for **Recording** before speaking.
+## Privacy
 
-Focus a text field in another app. When recording stops, the app transcribes,
-cleans up the text, saves a copy, and inserts it into that field. If insertion
-fails, recover the text from the dictation window.
-[Dictation setup and options](docs/USER_GUIDE.md#live-dictation).
-
-## Cleanup and formatting
-
-| Workflow | Default cleanup | Default formatting |
-| --- | --- | --- |
-| Imported files, cleanup model installed | Medium | Mixed |
-| Dictation, cleanup model installed | Medium | Mostly prose |
-
-Without the cleanup model, imported files start with cleanup and formatting
-**Off**. Dictation starts with cleanup **Off** and Mostly prose formatting.
-When the cleanup model finishes downloading, the app enables the defaults above.
-
-Choose **Off**, **Light**, **Medium**, or **Heavy** cleanup. Light removes filler
-and fixes grammar, Medium also removes false starts and smooths broken sentences,
-and Heavy rewrites for easy reading while keeping every point. **Mixed** and
-**Mostly structured** formatting condense the text into study notes under topic
-headings, as short paragraphs or bullets; **Mostly prose** keeps plain paragraphs.
-After cleanup, each lecture also gets a short **Summary** of its main takeaways.
-Use **Format → Write a summary** to regenerate it for an existing recording.
-Review important text against the recording.
-
-## Devices and performance
-
-Speech recognition uses NVIDIA's Parakeet TDT 0.6B v2 through sherpa-onnx, which
-always runs on the **CPU**. The Whisper Small and Base alternatives run on OpenVINO
-and start on CPU, with GPU and NPU choices. Cleanup uses **AUTO**, which tries an
-available OpenVINO GPU, then CPU, and also offers explicit CPU, GPU, and NPU choices.
-
-The app loads selected models when it opens and keeps them in memory while
-minimized. Closing the app releases them. AI cleanup needs several GiB of RAM;
-**Settings → Prepare in the background** chooses what is made ahead of time.
-
-The [tested decisions](docs/TESTED_DECISIONS.md) document compares speed, accuracy,
-memory use, and graphics interference on the test computer, and explains the
-chosen defaults. See [device settings](docs/USER_GUIDE.md#choose-devices-and-manage-resource-use)
-for configuration and resource limits.
-
-## Files and updates
-
-Recordings, models, transcripts, and exports stay in your local library.
-[Privacy and storage](PRIVACY.md) explains the locations.
-
-Installed apps offer **Help → Check for updates**. Choose **Update and reopen**;
-the app waits for current work to finish, installs, and reopens. The
-[update guide](docs/USER_GUIDE.md#update-the-installed-app) covers this flow and
-[source updates](docs/USER_GUIDE.md#update-an-existing-checkout). Updates keep the library and models. See
-[common problems](docs/USER_GUIDE.md#common-problems) for model, FFmpeg, device,
-and startup errors.
+Your recordings and transcripts stay on your computer, and the app has no
+analytics. It goes online only to download models and updates, or when you
+import from a link. [Privacy](PRIVACY.md) lists what is stored and where.
 
 ## Development
 
-[Development](DEVELOPMENT.md) covers contributor setup and checks;
-[Architecture](ARCHITECTURE.md) explains how the app is built;
-[packaging](packaging/README.md) covers building the Windows installer and
-preparing a release.
+[Development](DEVELOPMENT.md) covers running from source and contributor checks,
+[Architecture](ARCHITECTURE.md) explains how the app is built, and
+[packaging](packaging/README.md) covers building the installer.
 
 Code is [MIT licensed](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md)
 for dependencies and models.
