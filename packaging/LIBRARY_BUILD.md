@@ -2,7 +2,7 @@
 
 The Windows app uses unmodified PyPI wheels for PySide6/Shiboken 6.11.2 and
 Qt 6.11.2. `third-party-sources.json` lists the upstream archives and SHA-256
-hashes. The release's `audio-transcriber-0.2.0-library-sources.zip` contains those
+hashes. The release's `audio-transcriber-0.3.0-library-sources.zip` contains those
 archives, this guide, and notices. Qt DLLs and plugins remain separate files;
 compatible rebuilt libraries can replace them in `_internal/PySide6/`.
 Replace Shiboken in `_internal/shiboken6/`. Close the app before replacing files.
