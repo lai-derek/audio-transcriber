@@ -12,7 +12,7 @@ a `WhisperDecodedResults` with `.texts`, `.chunks` (each with `start_ts`, `end_t
 arguments; multilingual checkpoints accept them and are forced to English here.
 
 `SherpaTransducerEngine` runs NeMo transducers such as Parakeet TDT through
-sherpa-onnx 2.0.2 on the CPU. Verified with a live run: a decoded stream's
+the pinned sherpa-onnx on the CPU. Verified with a live run: a decoded stream's
 `result` has `.text` (cased and punctuated), `.tokens` (BPE pieces; a leading
 space starts a word), and per-token `.timestamps` and `.durations` in seconds
 relative to the input.
