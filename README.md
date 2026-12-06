@@ -1,12 +1,11 @@
 # Audio Transcriber
 
-A Windows app that turns lecture recordings into text on your own computer. It
-can also tidy the text, write study notes and a short summary, and type what you
-say into other apps.
+A Windows app that uses local AI to turn audio, such as lecture recordings, into
+text, study notes, and summaries. It can also import recordings from a link and
+type what you say into other apps.
 
-It's free, needs no account, and works offline once its models are downloaded.
-This is an early version; AI cleanup, dictation, and importing from a link are
-still experimental.
+It's free, needs no account, and runs on your own computer: once its models are
+downloaded, it works offline.
 
 ## Install
 
@@ -18,21 +17,53 @@ still experimental.
 Everything the app needs is included. On first launch it downloads its models
 (about 890 MB for speech, then about 4.5 GB for AI cleanup).
 
+**Requirements:** 64-bit Windows and about 6 GB of free disk space. The AI
+features need about 16 GB of RAM and run fastest on Intel integrated graphics;
+on other computers they use the CPU, which is several times slower.
+Transcription alone works on any 64-bit Windows PC.
+
 ## Use it
 
 - **Transcribe a file:** click **Import audio…** and choose a WAV, MP3, M4A, or
   MP4 file. Read the result, fix anything by typing, and click **Export**.
 - **Import from a link:** click **Import from link…** and paste a recording's
-  address, such as a Canvas lecture page. Sign in when asked and play the video.
+  address, such as a Canvas lecture page.
 - **Dictate:** open **Live dictation…**, turn on the shortcut, and speak into
   any text box.
 
-Each lecture has tabs for the **Original** transcript, the AI-cleaned
+Each recording has tabs for the **Original** transcript, the AI-cleaned
 **Transcript**, study **Notes**, and a **Summary**. The AI can make mistakes, so
 check anything important against the recording.
 
 The [user guide](docs/USER_GUIDE.md) covers each step, settings, updates, and
 [common problems](docs/USER_GUIDE.md#common-problems).
+
+## How it works
+
+- **Speech recognition:** NVIDIA's Parakeet TDT 0.6B (int8) runs on the CPU
+  through sherpa-onnx. It was chosen after benchmarking several local models:
+  3.0% word error on a TED talk, about 20× faster than real time on two CPU
+  threads, and no text invented from silence or background noise. Long
+  recordings are cut at quiet points and checkpointed, so a stopped job resumes
+  where it left off.
+- **Local language model:** Qwen2.5 7B Instruct (INT4) runs on Intel's OpenVINO
+  GenAI and writes the cleaned transcript, notes, and summaries. Batching
+  requests, prompt-lookup decoding (drafting tokens from the input, since
+  cleanup mostly copies it), and a 16-bit key/value cache cut the AI work for a
+  15-minute talk from about 16 minutes to 3. Each output is checked against its
+  source, and numbers the recording never mentioned are flagged.
+- **Import from link:** the app drives Chrome or Edge through the Chrome DevTools
+  Protocol over a private pipe, detects the HLS stream when the video plays, and
+  verifies and downloads it with FFmpeg. Sign-in cookies are only sent to the
+  site that issued them.
+- **Desktop and packaging:** Python 3.14 with a Qt (PySide6) interface. Models
+  stay loaded in a background worker process. PyInstaller and Inno Setup build
+  the installer, CI compiles a bundled FFmpeg, and in-app updates check each
+  download's SHA-256 checksum. About 680 automated tests run on Windows in CI.
+
+[Architecture](ARCHITECTURE.md) explains the design, and
+[tested decisions](docs/TESTED_DECISIONS.md) has the measurements behind each
+choice.
 
 ## Privacy
 
@@ -43,8 +74,7 @@ import from a link. [Privacy](PRIVACY.md) lists what is stored and where.
 ## Development
 
 [Development](DEVELOPMENT.md) covers running from source and contributor checks,
-[Architecture](ARCHITECTURE.md) explains how the app is built, and
-[packaging](packaging/README.md) covers building the installer.
+and [packaging](packaging/README.md) covers building the installer.
 
 Code is [MIT licensed](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md)
 for dependencies and models.
