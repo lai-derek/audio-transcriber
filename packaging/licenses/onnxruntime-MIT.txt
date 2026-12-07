@@ -1,4 +1,4 @@
-ONNX Runtime 1.28.2 (onnxruntime.dll, shipped inside the sherpa-onnx-core 2.0.2 wheel)
+ONNX Runtime 1.28.2 (onnxruntime.dll, shipped inside the sherpa-onnx-core wheel)
 Source: https://github.com/microsoft/onnxruntime
 
 MIT License
