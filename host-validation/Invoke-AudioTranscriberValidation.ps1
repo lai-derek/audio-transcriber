@@ -215,7 +215,7 @@ if ($SetupEnvironment) {
     $install = Start-TrackedProcess -FilePath $PythonExe -ArgumentList @(
         "-m", "pip", "install", "--quiet",
         "--editable", $repoRoot,
-        "openvino==2026.4.0", "openvino-genai==2026.4.0.0"
+        "openvino==2026.4.1", "openvino-genai==2026.4.1.0"
     ) -TimeoutSeconds 1800
     if ($install.timedOut) {
         Add-Check "setup-environment" "timeout" "dependency installation exceeded 1800 s"
