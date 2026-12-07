@@ -19,8 +19,10 @@ each build are recorded in its `runtime-inventory.json`, described below.
   model. sherpa-onnx's LICENSE covers sherpa-onnx-core, which ships none of its own.
 - ONNX Runtime 1.28.2 (`onnxruntime.dll`, shipped inside sherpa-onnx-core) — MIT,
   Copyright (c) Microsoft Corporation; the text is in `_internal/licenses/onnxruntime-MIT.txt`.
-  ONNX Runtime's own third-party notices are published with its
-  [source](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt).
+  ONNX Runtime's own third-party notices are in
+  `_internal/licenses/onnxruntime-ThirdPartyNotices.txt`, copied unchanged from the
+  prebuilt archive that sherpa-onnx 2.0.3 pins,
+  [`onnxruntime-win-x64-MT-Release-1.28.2.tar.bz2`](https://github.com/csukuangfj/onnxruntime-libs/releases/tag/v1.28.2).
 - Qt Multimedia's FFmpeg 9.0.2 playback libraries — LGPL-2.1 or later.
   Their reported configuration uses shared libraries, zlib 1.3.1, and does not
   enable GPL or nonfree components.
@@ -38,7 +40,7 @@ NumPy's bundled component licenses are copied from their installed packages.
 PyInstaller and its hooks build the app; the
 [bootloader license exception](https://pyinstaller.org/en/stable/license.html)
 permits distributing the generated application under its own license.
-Inno Setup 7.1.0 is a build tool, not an installed runtime dependency.
+Inno Setup is a build tool, not an installed runtime dependency.
 
 Binary releases are accompanied by `audio-transcriber-VERSION-library-sources.zip`
 (for example `audio-transcriber-0.3.0-library-sources.zip`), with

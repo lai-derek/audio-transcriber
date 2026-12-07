@@ -67,6 +67,19 @@ Type: files; Name: "{userprograms}\NPU Scribe\Getting started.lnk"
 Type: files; Name: "{userstartup}\NPU Scribe.lnk"
 #endif
 
+; Installing over 0.3.0 would otherwise keep PySide6 6.11's FFmpeg 7.1 DLLs beside
+; the current ones, which the published library sources no longer match.
+[InstallDelete]
+Type: files; Name: "{app}\_internal\PySide6\avcodec-61.dll"
+Type: files; Name: "{app}\_internal\PySide6\avformat-61.dll"
+Type: files; Name: "{app}\_internal\PySide6\avutil-59.dll"
+Type: files; Name: "{app}\_internal\PySide6\swresample-5.dll"
+Type: files; Name: "{app}\_internal\PySide6\swscale-8.dll"
+; Package metadata from 0.3.0's OpenVINO 2026.4.0; each folder is removed by its exact name.
+Type: filesandordirs; Name: "{app}\_internal\openvino-2026.4.0.dist-info"
+Type: filesandordirs; Name: "{app}\_internal\openvino_genai-2026.4.0.0.dist-info"
+Type: filesandordirs; Name: "{app}\_internal\openvino_tokenizers-2026.4.0.0.dist-info"
+
 [Run]
 Filename: "{app}\Audio Transcriber.exe"; Description: "Launch Audio Transcriber"; Flags: postinstall nowait skipifsilent
 
