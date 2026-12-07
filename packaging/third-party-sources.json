@@ -1,45 +1,39 @@
 [
   {
-    "file": "ffmpeg-n7.1.5.tar.gz",
-    "url": "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/refs/tags/n7.1.5",
-    "sha256": "e3963a50831c985933e1a625ed566ec4c7adb5c012c34fa9f84438e1d61bdacc",
-    "bytes": 15931570
+    "file": "pyside-setup-everywhere-src-6.12.1.tar.xz",
+    "url": "https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.12.1-src/pyside-setup-everywhere-src-6.12.1.tar.xz",
+    "sha256": "0aa1cc6fccad1a3d326c01a793597d2c7cc9c81a9da2c2dd37e5d0bab04f2300",
+    "bytes": 18260624
   },
   {
-    "file": "pyside-setup-everywhere-src-6.11.2.tar.xz",
-    "url": "https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.11.2-src/pyside-setup-everywhere-src-6.11.2.tar.xz",
-    "sha256": "cba47efbaad1bedd529725cbc14e21f156c7a19366f07b3edfbb076ffd7afdf8",
-    "bytes": 18053248
+    "file": "qt-build-recipes-6.12.1.tar.gz",
+    "url": "https://codeload.github.com/qt/qt5/tar.gz/refs/tags/v6.12.1",
+    "sha256": "9e6189575c0763eba3b977bbc458fe04ba6ea7423def9e98194fef6a933c6909",
+    "bytes": 706863
   },
   {
-    "file": "qt-build-recipes-6.11.2.tar.gz",
-    "url": "https://codeload.github.com/qt/qt5/tar.gz/refs/tags/v6.11.2",
-    "sha256": "2c2f92c440fa2a9e981ee7a214ab91ac3565469da32b3eb18c5d2a0064dc0cc0",
-    "bytes": 617336
+    "file": "qtbase-everywhere-src-6.12.1.tar.xz",
+    "url": "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtbase-everywhere-src-6.12.1.tar.xz",
+    "sha256": "cd837bb9fd631e20439a04eaa0c2f252f19ad92fdf5adf10229d0fbc2fab2d53",
+    "bytes": 51507200
   },
   {
-    "file": "qtbase-everywhere-src-6.11.2.tar.xz",
-    "url": "https://download.qt.io/official_releases/qt/6.11/6.11.2/submodules/qtbase-everywhere-src-6.11.2.tar.xz",
-    "sha256": "5b2e00eccaf5a4d8c14134ffa0ea8dfd0a35ae1ffc7f8d87fa4305a1ed23cf22",
-    "bytes": 50582668
+    "file": "qtimageformats-everywhere-src-6.12.1.tar.xz",
+    "url": "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtimageformats-everywhere-src-6.12.1.tar.xz",
+    "sha256": "20a40732228cf0734c5b2335d4a816c1cab97dcdcc6d13073c0b1065e1c6c608",
+    "bytes": 1847108
   },
   {
-    "file": "qtimageformats-everywhere-src-6.11.2.tar.xz",
-    "url": "https://download.qt.io/official_releases/qt/6.11/6.11.2/submodules/qtimageformats-everywhere-src-6.11.2.tar.xz",
-    "sha256": "cecd8900f34b6550076309bc94f62f828008b633a4239e0a08c86788f41001f8",
-    "bytes": 2050424
+    "file": "qtmultimedia-everywhere-src-6.12.1.tar.xz",
+    "url": "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtmultimedia-everywhere-src-6.12.1.tar.xz",
+    "sha256": "5a125bc2bede8c6512296e0f3204a9922741fd144fcae7d4a66b3c007bb125e3",
+    "bytes": 10652900
   },
   {
-    "file": "qtmultimedia-everywhere-src-6.11.2.tar.xz",
-    "url": "https://download.qt.io/official_releases/qt/6.11/6.11.2/submodules/qtmultimedia-everywhere-src-6.11.2.tar.xz",
-    "sha256": "967b5e02ec6b793cdb360622cd6e703132836af983208d678dae4b50f109cd9f",
-    "bytes": 10255120
-  },
-  {
-    "file": "qtsvg-everywhere-src-6.11.2.tar.xz",
-    "url": "https://download.qt.io/official_releases/qt/6.11/6.11.2/submodules/qtsvg-everywhere-src-6.11.2.tar.xz",
-    "sha256": "d594337feca84c26fb67fe87b85e6a5c12fda404b611d905f9d138210c311876",
-    "bytes": 2341860
+    "file": "qtsvg-everywhere-src-6.12.1.tar.xz",
+    "url": "https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtsvg-everywhere-src-6.12.1.tar.xz",
+    "sha256": "6a7157a9a0556a129ae6582c7fbe57a0d6c0b83083cfcbd38d5d4a93b30c46e1",
+    "bytes": 2342960
   },
   {
     "file": "zlib-1.3.1.tar.gz",

@@ -21,7 +21,7 @@ each build are recorded in its `runtime-inventory.json`, described below.
   Copyright (c) Microsoft Corporation; the text is in `_internal/licenses/onnxruntime-MIT.txt`.
   ONNX Runtime's own third-party notices are published with its
   [source](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt).
-- Qt Multimedia's FFmpeg 7.1.5 playback libraries — LGPL-2.1 or later.
+- Qt Multimedia's FFmpeg 9.0.2 playback libraries — LGPL-2.1 or later.
   Their reported configuration uses shared libraries, zlib 1.3.1, and does not
   enable GPL or nonfree components.
 - FFmpeg 9.0.2 (`_internal/ffmpeg/ffmpeg.exe`) — LGPL-2.1 or later. A minimal

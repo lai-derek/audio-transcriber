@@ -45,6 +45,9 @@ To update a checkout, close the app, commit or set aside local edits, then run
 `git pull --ff-only`. If Git reports divergent history, resolve it rather than
 discarding work. With an editable install (`-e`), code changes apply on the next
 launch; rerun the `pip install` line when `pyproject.toml` dependencies change.
+Upgrading an existing `.venv` from PySide6 6.11 to 6.12 in place leaves PySide6
+unable to import, because files moved between its packages; delete `.venv` and
+repeat the setup above instead.
 For a ZIP download, extract the new source into a new folder and install there;
 don't copy the old `.venv`.
 

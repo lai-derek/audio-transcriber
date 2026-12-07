@@ -44,7 +44,7 @@ This produces `dist/Audio Transcriber/`. Keep all three executables and `_intern
 to the update cache before installation so it can run while the app is replaced.
 The spec collects native OpenVINO libraries, installed package notices, and a
 version inventory. The source collector verifies pinned upstream archives and
-prepares their attribution files before bundling. It downloads about 115 MB once
+prepares their attribution files before bundling. It downloads about 100 MB once
 into ignored storage and creates the corresponding library-source ZIP.
 
 Install the official [Inno Setup compiler](https://jrsoftware.org/isdl.php).
