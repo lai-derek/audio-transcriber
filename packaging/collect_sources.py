@@ -25,7 +25,7 @@ def notices(archives: list[Path]) -> str:
         "Copyright (C) The Qt Company Ltd. and other contributors.\n",
         "The following attribution and license files come from the supplied upstream sources.\n",
         "They include notices for source tools and optional components as well as libraries.\n",
-        "FFmpeg DLLs report 7.1.5; see LIBRARY_BUILD.md for the attribution mismatch.\n",
+        "Qt's FFmpeg DLLs report 9.0.2; see LIBRARY_BUILD.md for their source and build.\n",
     ]
     for archive in archives:
         with tarfile.open(archive, mode="r|*") as source:

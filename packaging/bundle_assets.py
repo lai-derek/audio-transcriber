@@ -14,6 +14,9 @@ from packaging.requirements import Requirement
 # sherpa-onnx-core holds the sherpa-onnx DLLs; ONNX Runtime's MIT license is in
 # packaging/licenses/.
 COVERED_BY = {"sherpa-onnx-core": "sherpa-onnx"}
+# Required by the PySide6 wheel but unused; the spec's Qt DLL allowlist keeps them
+# out of the bundle, so they are left out of its notices and inventory.
+NOT_BUNDLED = {"pyside6-pdf", "pyside6-webengine"}
 
 
 def collect_notices(root: Path, output: Path) -> list[tuple[str, str]]:
@@ -30,7 +33,7 @@ def collect_notices(root: Path, output: Path) -> list[tuple[str, str]]:
     if record != expected:
         raise RuntimeError("Library sources changed; rerun packaging/collect_sources.py")
     if any(
-        distribution(name).version != "6.11.2"
+        distribution(name).version != "6.12.1"
         for name in ("PySide6", "PySide6_Essentials", "PySide6_Addons", "shiboken6")
     ):
         raise RuntimeError("Update the pinned library sources before changing PySide6")
@@ -50,7 +53,7 @@ def collect_notices(root: Path, output: Path) -> list[tuple[str, str]]:
         dist = distribution(pending.pop())
         name = dist.metadata["Name"]
         key = name.lower().replace("_", "-")
-        if key in visited:
+        if key in visited or key in NOT_BUNDLED:
             continue
         visited.add(key)
         copied = []

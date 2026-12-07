@@ -1,7 +1,7 @@
 # Library sources and rebuilds
 
-The Windows app uses unmodified PyPI wheels for PySide6/Shiboken 6.11.2 and
-Qt 6.11.2. `third-party-sources.json` lists the upstream archives and SHA-256
+The Windows app uses unmodified PyPI wheels for PySide6/Shiboken 6.12.1 and
+Qt 6.12.1. `third-party-sources.json` lists the upstream archives and SHA-256
 hashes. The release's `audio-transcriber-0.3.0-library-sources.zip` contains those
 archives, this guide, and notices. Qt DLLs and plugins remain separate files;
 compatible rebuilt libraries can replace them in `_internal/PySide6/`.
@@ -17,7 +17,7 @@ The example assumes the extracted Qt Base source is in `C:\Qt\src`:
 ```powershell
 New-Item -ItemType Directory -Force C:\Qt\build-base | Out-Null
 Set-Location C:\Qt\build-base
-C:\Qt\src\qtbase-everywhere-src-6.11.2\configure.bat -prefix C:\Qt\custom -release -shared -opensource -confirm-license -nomake examples -nomake tests
+C:\Qt\src\qtbase-everywhere-src-6.12.1\configure.bat -prefix C:\Qt\custom -release -shared -opensource -confirm-license -nomake examples -nomake tests
 cmake --build . --parallel
 cmake --install .
 ```
@@ -39,16 +39,17 @@ These are rebuild instructions; we have not rebuilt the upstream wheels locally.
 
 ## FFmpeg and zlib
 
-The playback DLLs report FFmpeg 7.1.5. Qt's v6.11.2 Windows provisioning recipe
-uses the unmodified upstream n7.1.5 archive (SHA-1
-`2322a4cef2d607c7f0048953662ec5e27c587ae8`). That matches the included archive.
-The recipe and `ffmpeg_config_options.txt` are inside the Qt build-recipes
-archive under `coin/provisioning/common/`.
+The playback DLLs report FFmpeg 9.0.2. Qt's v6.12.1 Windows provisioning recipe
+uses the unmodified upstream `ffmpeg-9.0.2.tar.gz` (SHA-1
+`40c70cddcdc2e32b1b0fad2c85915c9145532452`). It decompresses to the same tar
+archive as the included `ffmpeg-9.0.2.tar.xz`, which is also the source of the
+bundled decoder below. The recipe and `ffmpeg_config_options.txt` are inside the
+Qt build-recipes archive under `coin/provisioning/common/`.
 
 The binary reports this configuration:
 
 ```text
---prefix=/c/FFmpeg-n7.1.5/build/msvc/installed --disable-programs --disable-doc --disable-debug --enable-network --disable-lzma --enable-pic --disable-vulkan --disable-v4l2-m2m --disable-decoder=truemotion1 --disable-avdevice --disable-avfilter --enable-zlib --extra-cflags='-IC:/zlib-1.3.1/build/amd64' --extra-ldflags='-LIBPATH:C:/zlib-1.3.1/build/amd64' --toolchain=msvc --enable-shared --disable-static
+--prefix=/c/FFmpeg-n9.0.2/build/msvc/installed --disable-programs --disable-doc --disable-debug --enable-network --disable-lzma --enable-pic --disable-vulkan --disable-v4l2-m2m --disable-decoder=truemotion1 --disable-avdevice --disable-avfilter --enable-zlib --extra-cflags=-I/c/zlib-1.3.1/build/amd64 --extra-ldflags='-LIBPATH:/c/zlib-1.3.1/build/amd64' --toolchain=msvc --enable-shared --disable-static
 ```
 
 Use an MSVC x64 developer shell, MSYS2, Make and NASM. Run configure from a
@@ -58,9 +59,8 @@ build fixes: remove the unistd.h include from zconf.h and the fixed DLL base
 address from win32/Makefile.msc. Both fixes and their build commands are supplied
 in that recipe. No local FFmpeg patches were made.
 
-Qt Multimedia's attribution metadata still names FFmpeg 7.1.3. The source
-selection here follows the DLL's reported version/configuration and the
-versioned provisioning recipe, which both identify 7.1.5.
+Qt Multimedia's attribution metadata, the DLLs' reported version and
+configuration, and the versioned provisioning recipe all identify FFmpeg 9.0.2.
 
 Qt/PySide are used under LGPLv3 and FFmpeg under LGPLv2.1 or later. Their source
 archives contain their licenses and third-party notices. You may modify the
@@ -71,7 +71,8 @@ own source and packaging recipe are available in the same release and repository
 
 The separate `_internal/ffmpeg/ffmpeg.exe` decoder is built from FFmpeg 9.0.2,
 whose exact archive and SHA-256 are recorded in `third-party-sources.json`.
-This is separate from Qt's playback DLLs described above.
+It is a separate build from Qt's playback DLLs described above, from the same
+source release.
 
 Run `prepare_ffmpeg.py`, then `build_ffmpeg.sh` in an MSYS2 UCRT64 environment
 with Make and the UCRT64 GCC toolchain. In the repository, these scripts are under
