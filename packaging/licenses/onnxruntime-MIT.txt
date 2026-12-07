@@ -1,5 +1,5 @@
 ONNX Runtime 1.28.2 (onnxruntime.dll, shipped inside the sherpa-onnx-core wheel)
-Source: https://github.com/microsoft/onnxruntime
+Binary: onnxruntime-win-x64-MT-Release-1.28.2.tar.bz2 from https://github.com/csukuangfj/onnxruntime-libs/releases/tag/v1.28.2 (pinned by sherpa-onnx 2.0.3)
 
 MIT License
 

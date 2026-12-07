@@ -11,8 +11,8 @@ from pathlib import Path
 from packaging.requirements import Requirement
 
 # Wheels without a license file of their own, and the package whose license covers them.
-# sherpa-onnx-core holds the sherpa-onnx DLLs; ONNX Runtime's MIT license is in
-# packaging/licenses/.
+# sherpa-onnx-core holds the sherpa-onnx DLLs; ONNX Runtime's MIT license and
+# third-party notices are in packaging/licenses/.
 COVERED_BY = {"sherpa-onnx-core": "sherpa-onnx"}
 # Required by the PySide6 wheel but unused; the spec's Qt DLL allowlist keeps them
 # out of the bundle, so they are left out of its notices and inventory.
