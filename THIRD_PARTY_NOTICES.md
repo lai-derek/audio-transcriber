@@ -5,7 +5,7 @@ components from the build environment:
 
 - Python 3.14.6 — PSF license and notices.
 - platformdirs 4.14.8 — MIT.
-- PySide6 / Qt for Python and Shiboken 6.11.2 — LGPL-3.0 or the alternative
+- PySide6 / Qt for Python and Shiboken 6.12.1 — LGPL-3.0 or the alternative
   licenses supplied by Qt. Qt libraries remain separate, replaceable DLLs.
 - OpenVINO 2026.4.0, GenAI and Tokenizers 2026.4.0.0 — Apache-2.0.
 - OpenVINO Telemetry 2025.2.0 — Apache-2.0; installed as an upstream dependency.
@@ -18,7 +18,7 @@ components from the build environment:
   Copyright (c) Microsoft Corporation; the text is in `_internal/licenses/onnxruntime-MIT.txt`.
   ONNX Runtime's own third-party notices are published with its
   [source](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt).
-- Qt Multimedia's FFmpeg 7.1.5 playback libraries — LGPL-2.1 or later.
+- Qt Multimedia's FFmpeg 9.0.2 playback libraries — LGPL-2.1 or later.
   Their reported configuration uses shared libraries, zlib 1.3.1, and does not
   enable GPL or nonfree components.
 - FFmpeg 9.0.2 (`_internal/ffmpeg/ffmpeg.exe`) — LGPL-2.1 or later. A minimal
