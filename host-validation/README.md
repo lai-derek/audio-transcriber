@@ -26,8 +26,8 @@ What this does, in order:
 2. With `-SetupEnvironment` (the only network-dependent setup step): creates a
    dedicated per-user virtual environment at
    `%LOCALAPPDATA%\audio-transcriber\validation-venv` — outside Git — and installs this
-   project plus the pinned inference dependencies (`openvino==2026.3.0`,
-   `openvino-genai==2026.3.0.0`).
+   project plus the pinned inference dependencies (`openvino==2026.4.1`,
+   `openvino-genai==2026.4.1.0`).
 3. Checks the Python version (3.14) and that `audio_transcriber`, `openvino`, and
    `openvino_genai` import; without them it fails with exact recovery
    instructions instead of a cascade of misleading errors.

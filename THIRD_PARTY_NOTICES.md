@@ -7,7 +7,7 @@ components from the build environment:
 - platformdirs 4.14.8 — MIT.
 - PySide6 / Qt for Python and Shiboken 6.11.2 — LGPL-3.0 or the alternative
   licenses supplied by Qt. Qt libraries remain separate, replaceable DLLs.
-- OpenVINO 2026.4.0, GenAI and Tokenizers 2026.4.0.0 — Apache-2.0.
+- OpenVINO 2026.4.1, GenAI and Tokenizers 2026.4.1.0 — Apache-2.0.
 - OpenVINO Telemetry 2025.2.0 — Apache-2.0; installed as an upstream dependency.
   This application does not use its telemetry API.
 - NumPy 2.5.3 — BSD and included component notices.
