@@ -150,6 +150,43 @@ def test_clear_cache_preserves_models_and_pending_downloads(window):
     assert model.exists() and pending.exists()
 
 
+def test_imports_keep_only_audio_unless_video_is_kept(window, three_second_wav, monkeypatch):
+    started = []
+    monkeypatch.setattr(window, "_start", started.append)
+    window.start_import(three_second_wav)
+    window.keep_video_action.setChecked(True)
+    window.start_import(three_second_wav)
+    assert "--audio-only" in started[0] and "--audio-only" not in started[1]
+    saved = json.loads(window.settings_path.read_text(encoding="utf-8"))
+    assert saved["keep_video"] == "on"
+
+
+def test_storage_dialog_frees_temporary_audio_and_browser_cache(window, tmp_path):
+    from audio_transcriber.desktop_storage import StorageDialog
+    from audio_transcriber.models import Session
+
+    video = tmp_path / "talk.mp4"
+    video.write_bytes(b"v" * 1000)
+    for name, status in (("paused", "interrupted"), ("active", "interrupted")):
+        window.store.create_imported_session(Session(name, name, status, video.name), video)
+        (window.store.work_dir(name) / "normalized.wav").write_bytes(b"w" * 100)
+    cache = window.store.data_dir / "browser-profile" / "Default" / "Cache" / "data_1"
+    cache.parent.mkdir(parents=True)
+    cache.write_bytes(b"c" * 10)
+    cookies = cache.parents[1] / "Network" / "Cookies"
+    cookies.parent.mkdir()
+    cookies.write_bytes(b"signed in")
+    dialog = StorageDialog(
+        window.store, window.model_root, window.clear_ai_cache, window, in_use=lambda: {"active"}
+    )
+    assert (dialog.work_size, dialog.browser_cache_size) == (100, 10)
+    dialog.clear_work()
+    dialog.clear_browser_cache()
+    assert (dialog.work_size, dialog.browser_cache_size) == (0, 0)
+    assert (window.store.lectures / "active" / "work" / "normalized.wav").exists()
+    assert cookies.exists() and not cache.exists()
+
+
 def install_cleanup_placeholder(window):
     """Present the cleanup model's file names; contents are not valid model weights."""
     from audio_transcriber.acquisition import MANIFEST

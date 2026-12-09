@@ -128,8 +128,16 @@ won't accept the text.
 - Deleted lectures go to **File → Trash…** for 30 days, where you can restore
   them.
 - **Settings → Storage…** shows how much space recordings, models, and caches
-  use. **Clear AI cache…** frees space; the next AI run takes a few extra
-  minutes to rebuild it.
+  use, and frees what the app does not need:
+  - **Clear AI cache…**: the next AI run takes a few extra minutes to rebuild it.
+  - **Keep audio only…**: removes the video from finished lectures. The app
+    plays audio only, and the audio is kept unchanged. The video cannot be
+    restored.
+  - **Temporary transcription audio → Clear**: removes audio prepared for
+    paused or stopped transcriptions. Resuming prepares it again.
+  - **Browser cache → Clear**: keeps your sign-ins.
+- When you import a video, the app keeps only its audio. To keep the whole
+  video, turn on **Settings → Keep video when importing**.
 - **Settings → Model folder…** stores models on another drive.
 
 Your lectures and models are stored in `%LOCALAPPDATA%\audio-transcriber`.

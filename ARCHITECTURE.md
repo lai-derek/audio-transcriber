@@ -115,12 +115,12 @@ Code is in [`src/audio_transcriber`](src/audio_transcriber).
 
 | Area | Modules |
 |---|---|
-| Records and storage | `models.py` (records), `storage.py` (library, atomic writes, path checks), `editing.py` (Edited revisions), `versions.py` (saved AI results, user copies), `trash.py` |
+| Records and storage | `models.py` (records), `storage.py` (library, atomic writes, path checks), `editing.py` (Edited revisions), `versions.py` (saved AI results, user copies), `trash.py`, `reclaim.py` (freeing space) |
 | Speech | `media.py` (decoding), `chunking.py`, `checkpoint.py`, `engines.py` (sherpa-onnx and OpenVINO engines), `devices.py` (benchmarks), `pipeline.py` (`BatchRunner`) |
 | Text | `cleanup.py` (Balanced rules), `dictionary.py`, `ai_cleanup.py` (text model, prompts, checks), `formatting.py` (notes), `summary.py` |
 | Output | `export.py` (text, Markdown, SRT, JSON) |
 | Models and updates | `acquisition.py`, `updates.py`, `update_helper.py` |
-| Desktop | `desktop.py` (launcher), `desktop_ui.py` (main window), `desktop_player.py`, `desktop_editing.py`, `desktop_versions.py`, `desktop_trash.py`, `desktop_setup.py`, `desktop_worker.py` |
+| Desktop | `desktop.py` (launcher), `desktop_ui.py` (main window), `desktop_player.py`, `desktop_editing.py`, `desktop_versions.py`, `desktop_trash.py`, `desktop_storage.py`, `desktop_setup.py`, `desktop_worker.py` |
 | Model process | `resident.py`, `cli.py` (commands, also run inside the model process) |
 | Link import (prototype) | `link_import.py` (link checks, FFmpeg download, Chrome and Edge over a DevTools pipe), `desktop_link_import.py` |
 | Dictation | `desktop_dictation.py`, `dictation.py`, `windows_dictation.py`, `insertion.py`, `config.py` |
@@ -134,7 +134,8 @@ To follow a feature into its tests, search both folders, for example
 ```
 <library>/lectures/<id>/
     session.json               status and diagnostics
-    source/original.<ext>      private copy of the import, with source.json (hash)
+    source/original.<ext>      private copy of the import (only the audio of a video
+                               by default), with source.json (hash)
     checkpoint.json            progress while transcribing
     raw-transcript.json        Original, written once
     balanced-transcript.json   Balanced, written once

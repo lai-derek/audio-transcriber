@@ -80,6 +80,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     transcribe = subparsers.add_parser("transcribe")
     transcribe.add_argument("input", type=Path)
+    transcribe.add_argument(
+        "--audio-only",
+        action="store_true",
+        help="for a video, keep only its audio in the library (smaller; no re-encoding)",
+    )
     add_run_arguments(transcribe)
 
     resume = subparsers.add_parser("resume")
@@ -503,6 +508,7 @@ def run_transcribe(args: argparse.Namespace, store: SessionStore, data_dir: Path
         overlap_seconds=args.overlap_seconds,
         ffmpeg_path=args.ffmpeg,
         chunk_strategy=chunk_strategy,
+        audio_only=args.audio_only,
     )
     stop_file = getattr(args, "stop_file", None)
     runner = BatchRunner(

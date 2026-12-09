@@ -777,6 +777,14 @@ class LectureWindow(QMainWindow):
         self.models_action = settings_menu.addAction("Model folder…", self.choose_models)
         self.ffmpeg_action = settings_menu.addAction("FFmpeg program…", self.choose_ffmpeg)
         settings_menu.addAction("Storage…", self.show_storage)
+        self.keep_video_action = settings_menu.addAction("Keep video when importing")
+        self.keep_video_action.setCheckable(True)
+        self.keep_video_action.setChecked(settings.get("keep_video") == "on")
+        self.keep_video_action.setToolTip(
+            "The app plays audio only. Off: an imported video's audio is kept unchanged "
+            "and its video is not saved, which takes much less space."
+        )
+        self.keep_video_action.toggled.connect(lambda _: self._save_settings())
         self.link_browser = QComboBox(self)
         self.link_browser.hide()
         self.link_browser.setToolTip("Choose the browser the app opens for web recordings.")
@@ -1425,6 +1433,7 @@ class LectureWindow(QMainWindow):
                 "cleanup_device": choice(self.cleanup_device),
                 "format_style": str(self.format_style.currentData()),
                 "link_browser": choice(self.link_browser),
+                "keep_video": "on" if self.keep_video_action.isChecked() else "off",
                 "model": self.model.currentData(),
                 "device": choice(self.device),
                 "text_size": str(self.text_size),
@@ -1467,7 +1476,38 @@ class LectureWindow(QMainWindow):
         self.queue_imports([Path(file) for file in files])
 
     def show_storage(self) -> None:
-        StorageDialog(self.store, self.model_root, self.clear_ai_cache, self).exec()
+        StorageDialog(
+            self.store,
+            self.model_root,
+            self.clear_ai_cache,
+            self,
+            ffmpeg=self.ffmpeg,
+            in_use=self._lectures_in_use,
+            release_recordings=self._release_recordings,
+            browser_in_use=lambda: (
+                "Finish or cancel the link import before clearing the browser cache."
+                if self.link_dialog is not None
+                else ""
+            ),
+        ).exec()
+
+    def _lectures_in_use(self) -> set[str]:
+        """Lectures a job of this window is working on now."""
+        busy = {self.active_id} if self._job_active and self.active_id else set()
+        if self.bg_job is not None:
+            busy.add(self.bg_job[0])
+        return busy
+
+    def _release_recordings(self, releasing: bool) -> None:
+        """Close the open recording while recordings change; afterwards open it again."""
+        session_id = self.selected_id()
+        if releasing or session_id is None:
+            self.player.load(None)
+            return
+        try:
+            self.player.load(self.store.source_copy(session_id))
+        except OSError, ValueError, KeyError:
+            self.player.load(None)
 
     def clear_ai_cache(self) -> None:
         if self.busy or self.bg_job is not None:
@@ -1580,7 +1620,10 @@ class LectureWindow(QMainWindow):
                 self.status.setText(f"{error} The recording is in File → Pending link downloads.")
                 return
         self.active_id = None
-        self._start(["transcribe", str(source.expanduser().resolve()), "--model", model_id])
+        arguments = ["transcribe", str(source.expanduser().resolve()), "--model", model_id]
+        if not self.keep_video_action.isChecked():
+            arguments.append("--audio-only")
+        self._start(arguments)
 
     def selected_id(self) -> str | None:
         item = self.library.currentItem()

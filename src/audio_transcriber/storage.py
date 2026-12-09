@@ -109,9 +109,13 @@ class SessionStore:
 
     # -- imported source preservation ------------------------------------------------
 
-    def create_imported_session(self, session: Session, source: Path) -> tuple[Path, str]:
+    def create_imported_session(
+        self, session: Session, source: Path, note: dict[str, Any] | None = None
+    ) -> tuple[Path, str]:
         """Copy the original media into durable storage so moving or deleting the
-        original can never break the session. Returns (copy path, sha-256)."""
+        original can never break the session. Returns (copy path, sha-256).
+
+        `note` is saved with the copy's record, e.g. that only its audio was kept."""
         resolved = source.resolve()
         if not resolved.is_file():
             raise MediaMissing(resolved.name)
@@ -141,16 +145,63 @@ class SessionStore:
                 "copy_name": copy_name,
                 "size_bytes": destination.stat().st_size,
                 "sha256": digest,
+                **(note or {}),
             },
         )
         atomic_json(directory / "session.json", session.to_dict())
         return destination, digest
 
     def source_copy(self, session_id: str) -> Path:
-        copies = list((self.session_dir(session_id) / "source").glob("original.*"))
+        source_dir = self.session_dir(session_id) / "source"
+        # The record names the copy; replace_source can briefly leave two.
+        try:
+            record = json.loads((source_dir / "source.json").read_text(encoding="utf-8"))
+            named = source_dir / str(record["copy_name"])
+            if named.name.startswith("original.") and named.parent == source_dir:
+                if named.is_file():
+                    return named
+        except OSError, ValueError, KeyError, TypeError:
+            pass
+        copies = list(source_dir.glob("original.*"))
         if len(copies) != 1:
             raise FileNotFoundError(f"expected one preserved source copy for {session_id}")
         return copies[0]
+
+    def replace_source(self, session_id: str, replacement: Path, note: dict[str, Any]) -> int:
+        """Make `replacement` (a file in this session's folder) the preserved copy and
+        delete the old one. Returns the bytes freed.
+
+        Only for finished lectures: a resume checks the copy's fingerprint."""
+        source_dir = self.session_dir(session_id) / "source"
+        old = self.source_copy(session_id)
+        record_path = source_dir / "source.json"
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        destination = source_dir / f"original{replacement.suffix.casefold()}"
+        if destination == old:
+            raise ValueError("the replacement must have a different file type")
+        os.replace(replacement, destination)
+        size = destination.stat().st_size
+        # The record moves to the new copy before the old one goes, so a crash in
+        # between leaves a lecture that still plays.
+        atomic_json(
+            record_path,
+            {
+                **record,
+                **note,
+                "copy_name": destination.name,
+                "size_bytes": size,
+                "sha256": sha256_file(destination),
+            },
+        )
+        freed = old.stat().st_size - size
+        try:
+            remove_checkpoint(old)  # Retries briefly while a scanner or player releases it.
+        except OSError as error:
+            raise OSError(
+                f"the new copy is saved, but {old.name} could not be deleted yet; "
+                f"try again later ({error})"
+            ) from error
+        return freed
 
     def recorded_fingerprint(self, session_id: str) -> str:
         record = json.loads(

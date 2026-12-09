@@ -1,14 +1,17 @@
-"""Show how much space the library uses and clear generated AI caches."""
+"""Show how much space the library uses and free what it can regenerate or does not need."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
 
+from PySide6.QtCore import QThread, Signal
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QHBoxLayout,
     QLabel,
     QMessageBox,
     QPushButton,
@@ -17,7 +20,20 @@ from PySide6.QtWidgets import (
 )
 
 from .link_import import LINK_DOWNLOADS
+from .media import MediaError
+from .reclaim import (
+    browser_cache_folders,
+    browser_profiles,
+    clear_browser_caches,
+    clear_work_folders,
+    folder_bytes,
+    idle_work_folders,
+    keep_audio_only,
+    video_recordings,
+)
 from .storage import SessionStore
+
+__all__ = ["StorageDialog", "ai_cache_locations", "folder_bytes", "storage_size"]
 
 
 def ai_cache_locations(store: SessionStore) -> tuple[Path, Path]:
@@ -27,26 +43,34 @@ def ai_cache_locations(store: SessionStore) -> tuple[Path, Path]:
     )
 
 
-def folder_bytes(root: Path) -> int:
-    """Count files under the given folder without following redirects."""
-    if root.is_symlink() or root.is_junction() or not root.exists():
-        return 0
-    total = 0
-    for child in root.iterdir():
-        if child.is_symlink() or child.is_junction():
-            continue
-        try:
-            total += folder_bytes(child) if child.is_dir() else child.stat().st_size
-        except FileNotFoundError:
-            continue  # A pending download or model file was renamed while measuring.
-    return total
-
-
 def storage_size(size: int) -> str:
     for unit, factor in (("GiB", 1024**3), ("MiB", 1024**2), ("KiB", 1024)):
         if size >= factor:
             return f"{size / factor:.1f} {unit}"
     return f"{size} B"
+
+
+class _AudioOnlyTask(QThread):
+    """Replace each video with its audio off the interface thread."""
+
+    done = Signal(int, list)  # (bytes freed, error lines)
+
+    def __init__(self, store: SessionStore, ids: list[str], ffmpeg: str, parent: QDialog):
+        super().__init__(parent)
+        self.store, self.ids, self.ffmpeg = store, ids, ffmpeg
+
+    def run(self) -> None:
+        freed, errors = 0, []
+        for session_id in self.ids:
+            try:
+                freed += keep_audio_only(self.store, session_id, self.ffmpeg)
+            except (OSError, ValueError, MediaError) as error:
+                try:
+                    title = self.store.load_session(session_id).title
+                except OSError, ValueError, TypeError:
+                    title = session_id
+                errors.append(f"{title}: {error}")
+        self.done.emit(freed, errors)
 
 
 class StorageDialog(QDialog):
@@ -56,11 +80,29 @@ class StorageDialog(QDialog):
         models: Path,
         clear_cache: Callable[[], None],
         parent: QWidget | None = None,
+        *,
+        ffmpeg: str = "",
+        in_use: Callable[[], set[str]] = set,
+        release_recordings: Callable[[bool], None] = lambda releasing: None,
+        browser_in_use: Callable[[], str] = lambda: "",
     ) -> None:
+        """`in_use`: lectures the app is working on now; their files are left alone.
+        `release_recordings(True)` lets go of open recordings before they change, and
+        `(False)` opens them again. `browser_in_use` gives why the browser profile cannot
+        change now, or ""."""
         super().__init__(parent)
         self.setWindowTitle("Storage")
+        self.store = store
         self.clear_cache = clear_cache
+        self.ffmpeg = ffmpeg
+        self.in_use = in_use
+        self.release_recordings = release_recordings
+        self.browser_in_use = browser_in_use
+        self.task: _AudioOnlyTask | None = None
         self.cache_size = 0
+        self.video_size = 0
+        self.work_size = 0
+        self.browser_cache_size = 0
         self.locations = {
             "Recordings and transcripts": (store.lectures,),
             "Model folder": (models,),
@@ -76,19 +118,61 @@ class StorageDialog(QDialog):
         ):
             self.locations["Default model folder"] = (default_models,)
         self.labels = {name: QLabel() for name in self.locations}
+        self.video_label = QLabel()
+        self.work_label = QLabel()
+        self.browser_cache_label = QLabel()
+        self.sign_in_label = QLabel()
+        self.video_button = QPushButton("Keep audio only…")
+        self.video_button.setToolTip(
+            "The app plays audio only. Keeps each finished lecture's audio exactly as it "
+            "is and removes the video."
+        )
+        self.video_button.clicked.connect(self.keep_audio_only)
+        self.work_button = QPushButton("Clear")
+        self.work_button.setToolTip(
+            "Removes audio prepared for transcriptions that are not running. "
+            "Resuming prepares it again; progress is kept."
+        )
+        self.work_button.clicked.connect(self.clear_work)
+        self.browser_button = QPushButton("Clear")
+        self.browser_button.setToolTip("Sign-ins and site data are kept.")
+        self.browser_button.clicked.connect(self.clear_browser_cache)
+        self.clear_button = QPushButton("Clear AI cache…")
+        self.clear_button.clicked.connect(self.clear)
+
         layout = QVBoxLayout(self)
         rows = QFormLayout()
         for name, label in self.labels.items():
             label.setToolTip("\n".join(map(str, self.locations[name])))
-            rows.addRow(name, label)
+            if name == "Recordings and transcripts":
+                rows.addRow(name, label)
+                video = self._with(self.video_label, self.video_button)
+                rows.addRow("  Video in finished lectures", video)
+                work = self._with(self.work_label, self.work_button)
+                rows.addRow("  Temporary transcription audio", work)
+            elif name == "Compiled AI caches":
+                rows.addRow(name, self._with(label, self.clear_button))
+            else:
+                rows.addRow(name, label)
+        rows.addRow("Browser cache", self._with(self.browser_cache_label, self.browser_button))
+        rows.addRow("Browser sign-ins and site data", self.sign_in_label)
         layout.addLayout(rows)
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
-        self.clear_button = QPushButton("Clear AI cache…")
-        buttons.addButton(self.clear_button, QDialogButtonBox.ButtonRole.ActionRole)
-        self.clear_button.clicked.connect(self.clear)
         layout.addWidget(buttons)
         self.refresh()
+
+    @staticmethod
+    def _with(label: QLabel, button: QPushButton) -> QWidget:
+        row = QWidget()
+        line = QHBoxLayout(row)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.addWidget(label, 1)
+        line.addWidget(button)
+        return row
 
     def refresh(self) -> None:
         for name, folders in self.locations.items():
@@ -100,7 +184,39 @@ class StorageDialog(QDialog):
                 self.labels[name].setText("Unavailable")
             if name == "Compiled AI caches":
                 self.cache_size = size
-        self.clear_button.setEnabled(self.cache_size > 0)
+        try:
+            videos = video_recordings(self.store, self.in_use())
+            self.video_size = sum(video.size_bytes for video in videos)
+            self.video_label.setText(
+                f"{storage_size(self.video_size)} in {len(videos)} "
+                + ("lecture" if len(videos) == 1 else "lectures")
+            )
+        except OSError:
+            self.video_size = 0
+            self.video_label.setText("Unavailable")
+        try:
+            self.work_size = sum(map(folder_bytes, idle_work_folders(self.store, self.in_use())))
+            self.work_label.setText(storage_size(self.work_size))
+        except OSError:
+            self.work_size = 0
+            self.work_label.setText("Unavailable")
+        try:
+            data_dir = self.store.data_dir
+            self.browser_cache_size = sum(map(folder_bytes, browser_cache_folders(data_dir)))
+            profiles = sum(map(folder_bytes, browser_profiles(data_dir)))
+            self.browser_cache_label.setText(storage_size(self.browser_cache_size))
+            self.sign_in_label.setText(storage_size(profiles - self.browser_cache_size))
+        except OSError:
+            self.browser_cache_size = 0
+            self.browser_cache_label.setText("Unavailable")
+            self.sign_in_label.setText("Unavailable")
+        idle = self.task is None
+        self.clear_button.setEnabled(idle and self.cache_size > 0)
+        self.video_button.setEnabled(idle and self.video_size > 0 and bool(self.ffmpeg))
+        if not self.ffmpeg:
+            self.video_button.setToolTip("Needs FFmpeg: choose it under Settings → FFmpeg program.")
+        self.work_button.setEnabled(idle and self.work_size > 0)
+        self.browser_button.setEnabled(idle and self.browser_cache_size > 0)
 
     def clear(self) -> None:
         answer = QMessageBox.question(
@@ -116,3 +232,71 @@ class StorageDialog(QDialog):
         except OSError as error:
             QMessageBox.warning(self, "Could not clear the AI cache", str(error))
         self.refresh()
+
+    def keep_audio_only(self) -> None:
+        if self.task is not None:
+            return
+        videos = video_recordings(self.store, self.in_use())
+        if not videos:
+            self.refresh()
+            return
+        count = len(videos)
+        answer = QMessageBox.question(
+            self,
+            "Keep audio only",
+            f"Remove the video from {count} finished "
+            + ("lecture" if count == 1 else "lectures")
+            + f" ({storage_size(sum(v.size_bytes for v in videos))} now)? The audio is kept "
+            "exactly as it is, so playback and transcripts do not change. The video cannot "
+            "be restored.",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.release_recordings(True)
+        self.task = _AudioOnlyTask(self.store, [v.session_id for v in videos], self.ffmpeg, self)
+        self.task.done.connect(self._audio_only_done)
+        self.status.setText("Removing video…")
+        self.refresh()
+        self.task.start()
+
+    def _audio_only_done(self, freed: int, errors: list[str]) -> None:
+        task, self.task = self.task, None
+        if task is not None:
+            task.wait()
+            task.deleteLater()
+        self.release_recordings(False)
+        message = f"Freed {storage_size(max(freed, 0))}."
+        if errors:
+            message += " Kept the video of: " + "; ".join(errors)
+        self.status.setText(message)
+        self.refresh()
+
+    def clear_work(self) -> None:
+        freed = clear_work_folders(idle_work_folders(self.store, self.in_use()))
+        self.status.setText(f"Freed {storage_size(freed)}.")
+        self.refresh()
+
+    def clear_browser_cache(self) -> None:
+        reason = self.browser_in_use()
+        if reason:
+            self.status.setText(reason)
+            return
+        try:
+            freed = clear_browser_caches(self.store.data_dir)
+            self.status.setText(f"Freed {storage_size(freed)}. Sign-ins are kept.")
+        except OSError as error:
+            self.status.setText(f"Could not clear the browser cache (is it open?): {error}")
+        self.refresh()
+
+    def reject(self) -> None:
+        if self.task is not None:
+            self.status.setText("Wait until the video is removed, then close.")
+            return
+        super().reject()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self.task is not None:
+            event.ignore()
+            self.status.setText("Wait until the video is removed, then close.")
+            return
+        super().closeEvent(event)
