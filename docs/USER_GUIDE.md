@@ -18,7 +18,7 @@ Everything the app needs is included. It runs on 64-bit Windows.
 ## First launch
 
 The app downloads its speech and AI models the first time it opens: about
-890 MB for speech, then about 4.5 GB for AI cleanup. Leave several more GB of
+660 MB for speech, then about 4.5 GB for AI cleanup. Leave several more GB of
 disk space free. **Manage models** shows progress. You can close that window;
 downloads keep going.
 
@@ -154,8 +154,9 @@ the CPU, which is slower. If the AI is slow or your computer runs short of
 memory, set **Cleanup for new imports** to **Off**, or turn off **Prepare in the
 background**.
 
-**Settings → Speech model** and **AI device** offer other choices. The default
-speech model, Parakeet, was the fastest and most accurate in our tests. The
+**Settings → Speech model** and **AI device** offer other choices; download the
+optional Whisper speech models from **Manage models** first. The default speech
+model, Parakeet, was the fastest and most accurate in our tests. The
 [test results](TESTED_DECISIONS.md) explain why.
 
 ## Update the app

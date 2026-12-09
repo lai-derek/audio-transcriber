@@ -82,7 +82,7 @@ from .desktop_setup import (
     CPU_ONLY_HINT,
     DEVICE_HINT,
     MODEL_SETUP_VERSION,
-    OFFERED_MODELS,
+    SETUP_MODELS,
     SPEECH_DEVICES,
     SPEECH_MODELS,
     ModelDialog,
@@ -913,13 +913,15 @@ class LectureWindow(QMainWindow):
         installed = [m for m in SPEECH_MODELS if self.model_installed(m)]
         if installed and not self.model_installed(str(self.model.currentData() or "")):
             self.model.setCurrentIndex(self.model.findData(installed[0]))
-        missing = [m for m in OFFERED_MODELS if not self.model_installed(m)]
+        missing = [m for m in SETUP_MODELS if not self.model_installed(m)]
         if missing and not self.model_setup_done:
-            # Setup downloads everything until it finishes or the user stops it;
-            # an interrupted setup continues on the next launch.
+            # Setup downloads the models every feature needs until it finishes or the
+            # user stops it; an interrupted setup continues on the next launch.
             self.manage_models()
             if self.setup_dialog is not None:
                 self.setup_dialog.start()
+        elif not self.model_setup_done:
+            self.finish_model_setup()  # Everything setup downloads is already here.
         elif not installed and not self.sessions:
             self.manage_models()
         self.preload_models()

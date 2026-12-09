@@ -68,7 +68,7 @@ def fake_downloads(monkeypatch, calls, fail=None):
     monkeypatch.setattr("audio_transcriber.desktop_setup.download_model", download)
 
 
-def test_first_launch_downloads_everything_and_enables_ai(window, monkeypatch):
+def test_first_launch_downloads_parakeet_and_ai_and_enables_ai(window, monkeypatch):
     import json
 
     from audio_transcriber.ai_cleanup import DEFAULT_MODEL
@@ -81,12 +81,14 @@ def test_first_launch_downloads_everything_and_enables_ai(window, monkeypatch):
     dialog = owner.setup_dialog
     assert dialog.isVisible()
     wait(app, lambda: dialog.task is None)
-    # Speech first, recommended first, so transcription can start while the rest download.
-    assert calls == [PARAKEET, SMALL, BASE, DEFAULT_MODEL]  # Never Whisper Tiny.
+    # Speech first, so transcription can start while the AI model downloads. The other
+    # speech models are optional and stay unchecked.
+    assert calls == [PARAKEET, DEFAULT_MODEL]
     assert owner.model.currentData() == PARAKEET
     assert choice(owner.cleanup_style) == "medium"
     assert owner.format_style.currentData() == "mixed"
     assert not dialog.checked()
+    assert dialog.model_item(SMALL).text().startswith("Speech — Whisper Small (optional)")
     assert "Models ready" in dialog.status.text()
     saved = json.loads(owner.settings_path.read_text())
     assert saved["model_setup"] == MODEL_SETUP_VERSION
@@ -98,18 +100,19 @@ def test_first_launch_downloads_everything_and_enables_ai(window, monkeypatch):
 
 
 def test_failed_queue_stops_and_resumes_on_next_launch(window, monkeypatch):
+    from audio_transcriber.ai_cleanup import DEFAULT_MODEL
+
     app, owner = window
     calls = []
-    fake_downloads(monkeypatch, calls, fail=SMALL)
+    fake_downloads(monkeypatch, calls, fail=DEFAULT_MODEL)
     owner.first_launch()
     dialog = owner.setup_dialog
     wait(app, lambda: dialog.task is None)
-    assert calls == [PARAKEET, SMALL]
-    assert "Speech — Whisper Small: network down" in dialog.status.text()
+    assert calls == [PARAKEET, DEFAULT_MODEL]
+    assert "AI cleanup (optional): network down" in dialog.status.text()
     assert owner.model_installed(PARAKEET)
-    # The finished model is unchecked; the failed and remaining ones stay queued.
-    assert PARAKEET not in dialog.checked()
-    assert dialog.checked()[0] == SMALL
+    # The finished model is unchecked; the failed one stays queued.
+    assert dialog.checked() == [DEFAULT_MODEL]
     assert not owner.model_setup_done
     calls.clear()
     fake_downloads(monkeypatch, calls)
@@ -260,7 +263,7 @@ def test_offers_parakeet_small_and_base_but_never_tiny(window, monkeypatch):
     dialog.close()
     owner.first_launch()
     wait(app, lambda: dialog.task is None)
-    assert TINY not in calls and BASE not in calls
+    assert calls == [PARAKEET, DEFAULT_MODEL]
     owner.open_dictation()
     assert offered(owner.dictation_window.model) == [PARAKEET, SMALL, BASE]
     owner.dictation_window.close()
@@ -326,9 +329,9 @@ def test_existing_install_switches_to_parakeet_once(tmp_path, monkeypatch, parak
         calls = []
         fake_downloads(monkeypatch, calls)
         owner.first_launch()
-        wait(app, lambda: owner.setup_dialog is not None and owner.setup_dialog.task is None)
-        # Only the newly offered models download.
-        assert calls == ([SMALL] if parakeet_installed else [PARAKEET, SMALL])
+        wait(app, lambda: owner.setup_dialog is None or owner.setup_dialog.task is None)
+        # Only Parakeet downloads, if it is missing; the AI model is already here.
+        assert calls == ([] if parakeet_installed else [PARAKEET])
         assert owner.model.currentData() == PARAKEET
         dictation = json.loads((data / "dictation" / "settings.json").read_text())
         assert dictation["model"] == PARAKEET
