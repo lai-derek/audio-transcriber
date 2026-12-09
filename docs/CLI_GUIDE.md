@@ -55,7 +55,9 @@ $InputFile = 'C:\Lectures\lecture.mp4'
 ```
 
 The library keeps the file exactly as imported; only a temporary converted copy
-is transcribed.
+is transcribed. Add `--audio-only` to keep only a video's audio track, unchanged
+and much smaller; the desktop app does this unless **Keep video when importing**
+is on.
 
 ### Save audio from a link
 

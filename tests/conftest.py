@@ -17,12 +17,15 @@ def enable_python_stub_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
         return
     from audio_transcriber import media
 
-    build_args = media.build_ffmpeg_args
+    for name in ("build_ffmpeg_args", "build_audio_copy_args"):
+        build_args = getattr(media, name)
 
-    def python_args(ffmpeg_path: str, source: Path, destination: Path) -> list[str]:
-        return [sys.executable, *build_args(ffmpeg_path, source, destination)]
+        def python_args(
+            ffmpeg_path: str, source: Path, destination: Path, build_args=build_args
+        ) -> list[str]:
+            return [sys.executable, *build_args(ffmpeg_path, source, destination)]
 
-    monkeypatch.setattr(media, "build_ffmpeg_args", python_args)
+        monkeypatch.setattr(media, name, python_args)
 
 
 @pytest.fixture(scope="session", autouse=True)

@@ -177,6 +177,51 @@ def build_ffmpeg_args(ffmpeg_path: str, source: Path, destination: Path) -> list
     ]
 
 
+VIDEO_SUFFIXES = {".mp4"}
+
+
+def build_audio_copy_args(ffmpeg_path: str, source: Path, destination: Path) -> list[str]:
+    """Copy, without re-encoding, the audio stream the decoder reads (FFmpeg's default
+    choice, as in build_ffmpeg_args) into an MP4 audio file; video is dropped."""
+    return [
+        ffmpeg_path,
+        "-nostdin",
+        "-v",
+        "error",
+        "-y",
+        "-i",
+        str(source),
+        "-vn",
+        "-sn",
+        "-dn",
+        "-c:a",
+        "copy",
+        "-f",
+        "mp4",
+        str(destination),
+    ]
+
+
+def copy_audio_track(ffmpeg_path: str, source: Path, destination: Path) -> None:
+    """Write `source`'s audio, unchanged, to `destination` (.m4a); MediaError on failure."""
+    resolved = validate_source(source)
+    try:
+        completed = subprocess.run(  # noqa: S603 - fixed array, no shell
+            build_audio_copy_args(ffmpeg_path, resolved, destination),
+            capture_output=True,
+            timeout=3600,
+            check=False,
+            shell=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        destination.unlink(missing_ok=True)
+        raise MediaError(f"could not copy the audio: {error}") from error
+    stderr = completed.stderr[:MAX_STDERR_BYTES].decode("utf-8", "replace").strip()
+    if completed.returncode != 0 or not destination.is_file() or not destination.stat().st_size:
+        destination.unlink(missing_ok=True)
+        raise MediaError(f"could not copy the audio ({completed.returncode}): {stderr}")
+
+
 class FFmpegDecoder:
     """Adapter around the bundled, user-selected, or locally discovered FFmpeg binary."""
 

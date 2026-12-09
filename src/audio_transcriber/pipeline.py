@@ -4,6 +4,7 @@ durable checkpoints, explicit resume, immutable layers, Balanced cleanup."""
 from __future__ import annotations
 
 import shutil
+import tempfile
 import time
 import uuid
 from collections.abc import Callable
@@ -35,10 +36,12 @@ from .devices import Benchmark, device_order
 from .engines import SpeechEngine
 from .link_import import IMPORT_FOLDER, remove_link_download
 from .media import (
+    VIDEO_SUFFIXES,
     FFmpegDecoder,
     MediaDecoder,
     MediaError,
     PcmWavDecoder,
+    copy_audio_track,
     resolve_ffmpeg,
     wav_needs_conversion,
 )
@@ -57,6 +60,7 @@ class BatchOptions:
     overlap_seconds: float = DEFAULT_OVERLAP_SECONDS
     ffmpeg_path: str | None = None
     chunk_strategy: str = "fixed"
+    audio_only: bool = False  # Keep only the audio of an imported video.
 
 
 EngineProvider = Callable[[str], Any]
@@ -117,8 +121,29 @@ def start_transcription(
     session = Session(
         session_id, source.name, "processing", source.name, diagnostics=_run_settings(options)
     )
-    _, fingerprint = store.create_imported_session(session, source)
+    with tempfile.TemporaryDirectory(prefix="audio-transcriber-import-") as staging:
+        kept, note = _import_copy(source, Path(staging), options)
+        _, fingerprint = store.create_imported_session(session, kept, note)
     return session, fingerprint
+
+
+def _import_copy(source: Path, staging: Path, options: BatchOptions) -> tuple[Path, dict[str, Any]]:
+    """The file to preserve: the source, or its audio alone when asked for a video.
+
+    The app plays audio only, and the transcript is made from the preserved copy, so
+    its timings match. If the audio cannot be copied, the whole file is kept.
+    """
+    executable = resolve_ffmpeg(options.ffmpeg_path)
+    if not options.audio_only or source.suffix.casefold() not in VIDEO_SUFFIXES or not executable:
+        return source, {}
+    audio = staging / "audio.m4a"
+    try:
+        copy_audio_track(executable, source, audio)
+    except MediaError as error:
+        return source, {"audio_only_error": str(error)[:500]}
+    if audio.stat().st_size >= source.stat().st_size:
+        return source, {}  # Nothing to save: the file has no video.
+    return audio, {"video_removed_from": source.name}
 
 
 def _run_settings(options: BatchOptions) -> dict[str, Any]:

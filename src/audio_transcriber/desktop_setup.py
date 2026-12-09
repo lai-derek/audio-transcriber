@@ -37,7 +37,7 @@ from .acquisition import (
     download_model,
     partial_download,
 )
-from .ai_cleanup import STYLES
+from .ai_cleanup import DEFAULT_MODEL, STYLES
 from .storage import atomic_json
 from .updates import RELEASES_URL, Release, download_installer, latest_release
 
@@ -70,6 +70,9 @@ class DownloadTask(QThread):
 SPEECH_MODELS = (DEFAULT_SPEECH_MODEL, "whisper-small.en-int4-ov", "whisper-base.en-int4-ov")
 CLEANUP_MODELS = tuple(m for m, spec in MANIFEST.items() if spec.task == "text-cleanup")
 OFFERED_MODELS = (*SPEECH_MODELS, *CLEANUP_MODELS)
+# What automatic setup downloads: the recommended speech model and the AI model give
+# every feature. The other speech models are optional downloads in Manage models.
+SETUP_MODELS = (DEFAULT_SPEECH_MODEL, DEFAULT_MODEL)
 # Saved as "model_setup" once automatic setup finishes. A new value makes the next launch
 # download newly offered models; "done" was the value before Parakeet v2 was offered.
 MODEL_SETUP_VERSION = "parakeet-v2"
@@ -97,7 +100,9 @@ def model_label(model_id: str) -> str:
     """Name in the Manage models list."""
     if model_id in _SPEECH_TEXT:
         label = _SPEECH_TEXT[model_id][0]
-        return f"Speech — {label}" + (" (recommended)" if model_id == DEFAULT_SPEECH_MODEL else "")
+        return f"Speech — {label}" + (
+            " (recommended)" if model_id == DEFAULT_SPEECH_MODEL else " (optional)"
+        )
     return "AI cleanup (optional)"
 
 
@@ -167,7 +172,7 @@ def size_text(count: int) -> str:
 
 
 class ModelDialog(QDialog):
-    """Checked models download one after another; missing models start checked."""
+    """Checked models download one after another; missing setup models start checked."""
 
     def __init__(self, owner: LectureWindow) -> None:
         super().__init__(owner)
@@ -191,9 +196,9 @@ class ModelDialog(QDialog):
             item.setData(Qt.ItemDataRole.UserRole, model_id)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(
-                Qt.CheckState.Unchecked
-                if owner.model_installed(model_id)
-                else Qt.CheckState.Checked
+                Qt.CheckState.Checked
+                if model_id in SETUP_MODELS and not owner.model_installed(model_id)
+                else Qt.CheckState.Unchecked
             )
             self.models.addItem(item)
         self.models.setFixedHeight(

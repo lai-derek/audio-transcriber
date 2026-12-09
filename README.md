@@ -15,7 +15,7 @@ downloaded, it works offline.
    isn't signed. Choose **More info → Run anyway**.
 
 Everything the app needs is included. On first launch it downloads its models
-(about 890 MB for speech, then about 4.5 GB for AI cleanup).
+(about 660 MB for speech, then about 4.5 GB for AI cleanup).
 
 **Requirements:** 64-bit Windows and about 6 GB of free disk space. The AI
 features need about 16 GB of RAM and run fastest on Intel integrated graphics;
