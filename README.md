@@ -33,8 +33,9 @@ Transcription alone works on any 64-bit Windows PC.
   any text box.
 
 Each recording has tabs for the **Original** transcript, the AI-cleaned
-**Transcript**, study **Notes**, and a **Summary**. Each Transcript passage and Notes
-heading has a time you can click to hear that part of the recording.
+**Transcript**, study **Notes**, and a **Summary**. Each Transcript passage, Notes
+heading, and Summary point the app can place has a time you can click to hear that
+part of the recording.
 The AI can make mistakes, so check anything important against the recording.
 
 The [user guide](docs/USER_GUIDE.md) covers each step, settings, updates, and

@@ -75,6 +75,27 @@ def linked_notes(
     return "\n\n".join(parts)
 
 
+def linked_summary(
+    segments: tuple[Segment, ...],
+    clock: Callable[[float], str],
+    source: tuple[Segment, ...] = (),
+) -> str:
+    """Summary Markdown with a play link at the start of each point the transcript
+    (source) clearly holds."""
+    from .alignment import POINT_START, point_times, summary_points
+
+    lines = "\n\n".join(segment.text for segment in segments).splitlines()
+    points = summary_points("\n".join(lines))
+    for (index, _), start in zip(
+        points, point_times([text for _, text in points], source), strict=True
+    ):
+        if start is not None:
+            marker = POINT_START.match(lines[index])
+            cut = marker.end() if marker else 0
+            lines[index] = f"{lines[index][:cut]}{seek_link(start, clock)} {lines[index][cut:]}"
+    return "\n".join(lines)
+
+
 def linked_transcript(segments: tuple[Segment, ...], clock: Callable[[float], str]) -> str:
     """Cleaned-up paragraphs, each starting with its block's play link."""
     parts = []

@@ -55,11 +55,13 @@ earlier one:
   out when the notes are shown, from the saved notes and the Original
   transcript (`alignment.heading_times`): the heading sections of a block are
   matched in order to its transcript segments by shared rare words and
-  numbers, and a heading with weak support gets no link. Nothing extra is
-  saved, so older notes get the links too. Typed copies keep the links, while
-  Copy all and text and Markdown exports drop them
-  (`formatting.strip_play_links`). JSON exports keep the block times, not the
-  estimated heading times.
+  numbers, and a heading with weak support gets no link. Summary points get a
+  link at their start the same way (`alignment.point_times`), matched against
+  20-second stretches of the whole transcript; a point gets none unless one
+  stretch clearly holds it. Nothing extra is saved, so older notes and
+  summaries get the links too. Typed copies keep the links, while Copy all and
+  text and Markdown exports drop them (`formatting.strip_play_links`). JSON
+  exports keep the block times, not the estimated heading or point times.
 - Deleting a lecture moves its whole folder to the Trash for 30 days.
 
 ## AI text steps

@@ -14,12 +14,13 @@ downloads its models (631 MB for speech, then 4.2 GB for AI cleanup);
 
 ## New in this version
 
-- **Play from your notes and transcript:** each heading on the **Notes** tab
-  and each passage on the **Transcript** tab has a small **▶ 12:34** time.
-  Click it to hear that part of the recording, or press **Ctrl+Enter** to play
-  from the text cursor. Notes you already have get the times too. A heading
-  the recording doesn't clearly match gets no time of its own. The times stay
-  in your edited copies; **Copy all** and exports leave them out.
+- **Play from your notes, summary, and transcript:** each heading on the
+  **Notes** tab, each passage on the **Transcript** tab, and summary points the
+  app can place on the **Summary** tab have a small **▶ 12:34** time. Click it
+  to hear that part of the recording, or press **Ctrl+Enter** to play from the
+  text cursor. Notes and summaries you already have get the times too. A
+  heading or point the recording doesn't clearly match gets no time of its own.
+  The times stay in your edited copies; **Copy all** and exports leave them out.
 - **Turn AI off:** **Settings → AI features** (also in **Manage models**) turns
   off AI cleanup, notes with headings, summaries, and dictation cleanup. The AI
   model is then not loaded, which frees most of its memory, and not downloaded.

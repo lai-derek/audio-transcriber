@@ -383,26 +383,37 @@ headings left without a link, 4 would have been correct. Failures:
 Time to lay out the notes with heading times: 8 ms for the longest lecture (17
 minutes, 315 segments), so nothing is cached.
 
-**Summary points were tested and not shipped.** Each of the 194 summary points in the
-9 lectures with a summary was matched against 20-second windows of the whole
-transcript. A point got a link only when its best window covered enough of its words
-and clearly beat the best window elsewhere.
+**Summary points.** Each summary point (a list item with its sub-items, or a
+paragraph) is matched against every 20-second stretch of the whole transcript
+(`alignment.point_times`). A point gets a link only when its best stretch holds at
+least **0.4** of its weighted words and at least **0.2** more than the best stretch 20 s
+or more away. Below that, a point gets no link, as does one said in two places. The
+link goes one segment before the first matched words. All 194 points in the 9
+lectures with a summary were marked by hand and scored with the same rules as the
+headings:
 
 | Coverage, lead over runner-up | Points with a link | Correct among links |
 |---|---:|---:|
 | 0.3, 0.1 | 128 (66%) | 86.7% |
-| 0.4, 0.2 | 110 (57%) | 90.9% |
+| **0.4, 0.2 (shipped)** | **110 (57%)** | **90.9%** (4 early, 6 late) |
 | 0.5, 0.2 | 96 (49%) | 90.6% |
 | 0.7, 0.3 | 67 (35%) | 92.5% |
 
-The cutoffs above were tuned on the same data. When the cutoff was instead chosen
-without each lecture and then applied to it, 88.9% of links were correct, with 56% of
-points linked. That is below the 90% bar. Every scored summary also came from an
-older summary prompt that wrote long outlines. The current prompt writes up to three
-takeaways that merge passages: on the one lecture that has such a summary, neither
-point reached the cutoff. Typical misses were a single-word point ("Delusions")
-matching an earlier mention, and "Recent events often forgotten" matching a
-different question that used the same words.
+**Decision.** The owner shipped summary links at 0.4 and 0.2, accepting a narrow pass
+on the same data the cutoffs were tuned on. Two caveats remain:
+
+- When the cutoff was chosen with each lecture left out and then applied to that
+  lecture, 88.9% of links were correct and 56% of points were linked, below the 90%
+  bar.
+- Every scored summary came from older prompts that wrote long outlines. The current
+  prompt (summary-v9) writes up to three takeaways that merge passages, and is barely
+  represented. On the one lecture that has such a summary, neither point reached the
+  cutoff, so these summaries will often have few or no links.
+
+Typical misses were a short point matching an earlier mention of the same words
+(single-word points such as "Delusions" are usually stopped by the runner-up rule),
+and "Recent events often forgotten" matching a different question that used the same
+words. Matching takes about 11 ms for the longest lecture.
 
 ## Audio cuts: fixed 30 seconds, zero overlap
 

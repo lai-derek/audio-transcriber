@@ -106,3 +106,38 @@ def test_content_words_drop_filler_endings_and_small_numbers():
         "#24",
     }
     assert content_words("twenty four liters") == {"liter", "#24"}
+
+
+SUMMARY = (
+    "Gate valves close slowly to avoid hammer.\n\n## Points\n\n"
+    "- Centrifugal pumps move water through pipes\n  - Driven by an impeller\n"
+    "- Budget approval needs a vote"  # Never said: below the cutoff.
+)
+
+
+def test_summary_points_get_a_link_only_when_the_transcript_clearly_holds_them():
+    from audio_transcriber.alignment import point_times, summary_points
+    from audio_transcriber.formatting import linked_summary
+
+    assert [line for line, _ in summary_points(SUMMARY)] == [0, 4, 6]
+    assert summary_points(SUMMARY)[1][1].endswith("\n  - Driven by an impeller")
+    points = [text for _, text in summary_points(SUMMARY)]
+    # Each linked point starts one segment before the first of its words.
+    assert point_times(points, LECTURE) == [28.0, 12.0, None]
+    linked = linked_summary((Segment(0.0, 52.0, SUMMARY),), clock, LECTURE)
+    assert linked == (
+        "[▶ 0:28](seek:28.00) Gate valves close slowly to avoid hammer.\n\n## Points\n\n"
+        "- [▶ 0:12](seek:12.00) Centrifugal pumps move water through pipes\n"
+        "  - Driven by an impeller\n- Budget approval needs a vote"
+    )
+    assert strip_play_links(linked) == SUMMARY
+    assert linked_summary((Segment(0.0, 52.0, SUMMARY),), clock, ()) == SUMMARY
+
+
+def test_a_summary_point_said_in_two_places_gets_no_link():
+    from audio_transcriber.alignment import point_times
+
+    repeated = spoken("Pumps move water.", *["Okay."] * 9, "Pumps move water again.")
+    assert point_times(["Pumps move water"], repeated) == [None]
+    # Said once, the same point is linked.
+    assert point_times(["Pumps move water"], repeated[:-1]) == [0.0]

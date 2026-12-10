@@ -1,12 +1,17 @@
-"""Times for notes headings, found in the transcript by the words they share.
+"""Times for notes headings and summary points, found in the transcript by the words
+they share.
 
 A notes block covers a few minutes of the recording and often several headings. Each
 heading's section (the heading and its points) is matched to the transcript segments of
 its block by shared content words and numbers, weighted by how rare they are in the
 recording, with the headings kept in order: a heading never starts before the one above
 it. A heading opening a block keeps the block's start. A heading whose words barely
-appear where it lands gets no time of its own. The cutoff and its accuracy on saved
-lectures are in docs/TESTED_DECISIONS.md.
+appear where it lands gets no time of its own.
+
+A summary point can come from anywhere in the recording, so it is matched against every
+20-second stretch of the transcript, and gets a time only when one stretch holds enough
+of its words and clearly more than any other stretch does. The cutoffs and their accuracy
+on saved lectures are in docs/TESTED_DECISIONS.md.
 """
 
 from __future__ import annotations
@@ -21,6 +26,10 @@ from .models import Segment
 
 HEADINGS = re.compile(r"(?m)^#{1,6}[ \t][^\n]*")
 SUPPORT = 0.3  # Below this a heading gets no time of its own (docs/TESTED_DECISIONS.md).
+WINDOW = 20.0  # Seconds of transcript a summary point is matched against.
+COVERAGE = 0.4  # Share of a point's (weighted) words the best stretch must hold,
+LEAD = 0.2  # and how much more than the best stretch elsewhere.
+POINT_START = re.compile(r"(?:[-*+•]|\d{1,9}[.)])[ \t]+")
 STOPWORDS = frozenset(
     """a about above after again against all also am an and any are aren as at be because
     been before being below between both but by can cannot could did do does doing don down
@@ -53,9 +62,11 @@ def content_words(text: str) -> set[str]:
     return words
 
 
-def heading_times(blocks: Sequence[Segment], source: Sequence[Segment]) -> list[list[float | None]]:
-    """For each notes block, the start time of each heading in its text (None when no
-    passage supports it), from the source segments with their times."""
+def weighted_words(
+    source: Sequence[Segment],
+) -> tuple[list[set[str]], Callable[[str], float]]:
+    """Each segment's content words, and a word's weight: higher the rarer it is in the
+    recording, from 0 to 1 for words it says."""
     spoken = [content_words(segment.text) for segment in source]
     counts = Counter(word for words in spoken for word in words)
     scale = math.log(1 + len(source)) or 1.0
@@ -63,6 +74,13 @@ def heading_times(blocks: Sequence[Segment], source: Sequence[Segment]) -> list[
     def weight(word: str) -> float:
         return math.log(1 + len(source) / counts.get(word, 0.5)) / scale
 
+    return spoken, weight
+
+
+def heading_times(blocks: Sequence[Segment], source: Sequence[Segment]) -> list[list[float | None]]:
+    """For each notes block, the start time of each heading in its text (None when no
+    passage supports it), from the source segments with their times."""
+    spoken, weight = weighted_words(source)
     times: list[list[float | None]] = []
     previous_end = -math.inf
     for block in blocks:
@@ -113,7 +131,7 @@ def align(
     """
     norms = [math.sqrt(sum(weight(word) ** 2 for word in words)) or 1.0 for words in sections]
     match = [
-        [sum(weight(word) ** 2 for word in words & said) / norm for said in segments]
+        [round(sum(weight(word) ** 2 for word in words & said) / norm, 9) for said in segments]
         for words, norm in zip(sections, norms, strict=True)
     ]
     count = len(segments)
@@ -148,3 +166,62 @@ def align(
         position = 0 if k == 0 else min(max(starts[k - 1], first - 1), count - 1)
         placed.append((position, support))
     return placed
+
+
+def summary_points(markdown: str) -> list[tuple[int, str]]:
+    """Each point of a summary with the index of the line it starts on: a list item
+    (with its sub-items and the lines after it) or a paragraph. Headings are not points."""
+    points: list[tuple[int, str]] = []
+    in_item = in_paragraph = False
+    for index, line in enumerate(markdown.splitlines()):
+        if not line.strip():
+            in_paragraph = False  # A list item goes on after a blank line; a paragraph ends.
+        elif HEADINGS.match(line):
+            in_item = in_paragraph = False
+        elif POINT_START.match(line):
+            points.append((index, line))
+            in_item, in_paragraph = True, False
+        elif in_item or in_paragraph:
+            points[-1] = (points[-1][0], points[-1][1] + "\n" + line)
+        else:
+            points.append((index, line))
+            in_paragraph = True
+    return points
+
+
+def point_times(points: Sequence[str], source: Sequence[Segment]) -> list[float | None]:
+    """The start time of each summary point's passage, or None when no stretch of the
+    transcript clearly holds it."""
+    spoken, weight = weighted_words(source)
+    count = len(source)
+    heard = []  # The words of each WINDOW-second stretch, by its first segment.
+    for first in range(count):
+        words: set[str] = set()
+        last = first
+        while last < count and source[last].start < source[first].start + WINDOW:
+            words |= spoken[last]
+            last += 1
+        heard.append(words)
+    times: list[float | None] = []
+    for point in points:
+        wanted = content_words(point)
+        total = sum(weight(word) for word in wanted)
+        if not total or not count:
+            times.append(None)
+            continue
+        cover = [round(sum(weight(word) for word in wanted & words) / total, 9) for words in heard]
+        best = max(range(count), key=lambda i: (cover[i], i))  # A tie goes to the later one.
+        elsewhere = max(
+            (cover[i] for i in range(count) if abs(source[i].start - source[best].start) >= WINDOW),
+            default=0.0,
+        )
+        if cover[best] < COVERAGE or cover[best] - elsewhere < LEAD:
+            times.append(None)
+            continue
+        first = best  # The first segment saying one of its words,
+        while first + 1 < count and not wanted & spoken[first]:
+            if source[first].start >= source[best].start + WINDOW:
+                break
+            first += 1
+        times.append(source[max(0, first - 1)].start)  # and one before it for the lead-in.
+    return times

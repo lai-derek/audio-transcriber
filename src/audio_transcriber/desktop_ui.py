@@ -113,7 +113,13 @@ from .editing import (
     save_segment_edit,
 )
 from .export import ExportError, write_export
-from .formatting import PLAY_LINK, linked_notes, linked_transcript, strip_play_links
+from .formatting import (
+    PLAY_LINK,
+    linked_notes,
+    linked_summary,
+    linked_transcript,
+    strip_play_links,
+)
 from .link_import import (
     DEFAULT_LINK_BROWSER,
     LINK_BROWSERS,
@@ -1695,7 +1701,7 @@ class LectureWindow(QMainWindow):
         Qt's own copy builds the clipboard data (a Python-made QMimeData handed to the
         clipboard crashed the app at exit)."""
         layer = self.rendered[1] if self.rendered else ""
-        if layer in ("AI", "Formatted"):
+        if layer in USER_COPIES:
             # Without the play links, which would be dead links in a document.
             box = self.copy_box
             box.clear()
@@ -1703,10 +1709,10 @@ class LectureWindow(QMainWindow):
             if layer == "AI":
                 box.setPlainText(strip_play_links(self.transcript.linked_text()))
             else:
-                notes = self.transcript.document().toMarkdown(
+                markdown = self.transcript.document().toMarkdown(
                     QTextDocument.MarkdownFeature.MarkdownNoHTML
                 )
-                style_markdown(box.document(), strip_play_links(notes), self.palette())
+                style_markdown(box.document(), strip_play_links(markdown), self.palette())
             box.selectAll()
             box.copy()
             self.status.setText("Copied. Paste it into your notes or a document.")
@@ -3062,20 +3068,18 @@ class LectureWindow(QMainWindow):
             try:
                 transcript = self.store.load_transcript(session.id, layer.lower())
                 if layer in USER_COPIES:
-                    # Notes headings and Transcript blocks start with a link that plays
-                    # their passage; headings are placed by the words they share with the
-                    # Original transcript.
-                    text = (
-                        linked_notes(
+                    # Notes headings, Summary points, and Transcript blocks start with a
+                    # link that plays their passage; headings and points are placed by the
+                    # words they share with the Original transcript.
+                    if layer == "AI":
+                        text = linked_transcript(transcript.segments, timestamp)
+                    else:
+                        linked = linked_notes if layer == "Formatted" else linked_summary
+                        text = linked(
                             transcript.segments,
                             timestamp,
                             self.store.load_transcript(session.id, "raw").segments,
                         )
-                        if layer == "Formatted"
-                        else linked_transcript(transcript.segments, timestamp)
-                        if layer == "AI"
-                        else "\n\n".join(s.text for s in transcript.segments)
-                    )
                     metadata = transcript.transformation or {}
                     records = metadata.get("blocks", [])
                     retained = sum(bool(record.get("used_source")) for record in records)

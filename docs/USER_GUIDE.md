@@ -56,11 +56,13 @@ brings back the AI's version, and **Revision history** shows earlier edits.
 
 On **Original** or **Edited**, click a line to move the recording there. On
 **Transcript**, each passage starts with a small **▶ 12:34** link; on **Notes**,
-each heading has one under it. Click it to play the recording from there. The
-app finds where each heading's topic starts by the words the notes and the
-recording share, so a heading the recording doesn't clearly match gets no link
-of its own; play from the heading above it. From the keyboard, **Ctrl+Enter**
-plays from the line, passage, or heading the text cursor is in, and
+each heading has one under it; on **Summary**, a point starts with one when the
+app can tell where it was said. Click it to play the recording from there. The
+app finds where each heading's topic or summary point starts by the words they
+share with the recording, so a heading or point the recording doesn't clearly
+match gets no link of its own. Summary points that combine several parts of the
+recording often have none. From the keyboard, **Ctrl+Enter** plays from the
+line, passage, heading, or point the text cursor is in, and
 **Ctrl+Space** plays or pauses. The links stay in your edited copy, but
 **Copy all** and exports leave them out. Subtitles need **Original** or
 **Edited** because those keep exact times.

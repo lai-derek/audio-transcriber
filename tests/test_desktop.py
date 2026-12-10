@@ -646,7 +646,10 @@ class Fixture:
     assert window.layer.currentText() == "Summary"
     # Summary is shown as rendered Markdown, so the list marker lives in the document format.
     shown = window.transcript.toPlainText()
-    assert shown == "Synthetic transcript.\nAnother point has 42 samples. ⚠ check this number"
+    # The point the recording says gets its time; the other never said its words.
+    assert shown == (
+        "▶ 0:00 Synthetic transcript.\nAnother point has 42 samples. ⚠ check this number"
+    )
     assert window.transcript.document().lastBlock().textList() is not None
     assert "Summary review needed." in window.details.text()
     assert window.status.text().startswith("Summary review needed.")
@@ -2152,6 +2155,72 @@ def test_each_notes_heading_of_a_saved_lecture_plays_from_its_own_time(
     assert window.transcript.textCursor().block().text() == "Valves"
     QTest.keyClick(window.transcript, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
     assert keyboard == [1.5]
+    window.hide()
+
+
+def test_a_summary_point_plays_from_its_passage(app, window, three_second_wav, monkeypatch):
+    import json
+
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtGui import QTextCursor
+    from PySide6.QtTest import QTest
+
+    from audio_transcriber.desktop_ui import play_links
+
+    window.player.audio.setMuted(True)
+    window.format_style.setCurrentIndex(window.format_style.findData("prose"))
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    wait_seekable(app, window.player)
+    # A summary saved before 0.5.0; the times come from the Original transcript.
+    directory = window.store.session_dir(window.selected_id())
+    spoken = ["Welcome everyone.", "Good to see you.", "Right then.", "Moving on."]
+    spoken += ["Next part.", "Valves control the pressure."]
+    raw = json.loads((directory / "raw-transcript.json").read_text(encoding="utf-8"))
+    raw["segments"] = [
+        {"start": i * 0.5, "end": i * 0.5 + 0.5, "text": line} for i, line in enumerate(spoken)
+    ]
+    (directory / "raw-transcript.json").write_text(json.dumps(raw), encoding="utf-8")
+    summary = json.loads((directory / "formatted-transcript.json").read_text(encoding="utf-8"))
+    summary["segments"] = [
+        {
+            "start": 0.0,
+            "end": 3.0,
+            "text": "- Valves control the pressure\n- Budget approval needs a vote",
+        }
+    ]
+    (directory / "summary-transcript.json").write_text(json.dumps(summary), encoding="utf-8")
+    window._show_layer("Summary")
+    window.rendered_key = None
+    window.show_selected()
+    assert window.layer.currentData() == "Summary"
+    document = window.transcript.document()
+    links = play_links(document)
+    assert [href for _, _, href in links] == ["seek:2.00"]  # The unsaid point has none.
+    played = []
+    window.transcript.play.connect(played.append)
+    window.show()
+    rect = window.transcript.cursorRect(QTextCursor(document.findBlock(links[0][0])))
+    QTest.mouseClick(
+        window.transcript.viewport(),
+        Qt.MouseButton.LeftButton,
+        pos=QPoint(rect.right() + 4, rect.center().y()),
+    )
+    assert played == [2.0]
+    assert wait_playing(app, window.player)
+    assert window.player.player.position() >= 1900
+    window.player.player.stop()
+    keyboard = []
+    monkeypatch.setattr(window, "play_from", keyboard.append)
+    cursor = QTextCursor(document)
+    cursor.movePosition(QTextCursor.MoveOperation.End)
+    window.transcript.setTextCursor(cursor)
+    QTest.keyClick(window.transcript, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+    assert keyboard == [2.0]  # The point before has the nearest time.
+    window.copy_all()
+    clipboard = QApplication.clipboard().mimeData()
+    assert "▶" not in clipboard.text() and "seek:" not in clipboard.html()
+    assert "Valves control the pressure" in clipboard.text()
     window.hide()
 
 
