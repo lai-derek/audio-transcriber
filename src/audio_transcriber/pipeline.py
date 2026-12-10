@@ -485,14 +485,20 @@ class BatchRunner:
         )
         raw_segments = tuple(Segment(**s) for s in checkpoint.segments)
         balanced_segments = []
+        words_applied = False
         for s in raw_segments:
-            text = deterministic_cleanup(s.text)
+            cleaned = text = deterministic_cleanup(s.text)
             if self.dictionary is not None:
                 text, _applied = self.dictionary.apply(text)
+                words_applied |= text != cleaned
             balanced_segments.append(Segment(s.start, s.end, text, s.confidence, s.uncertain))
         return {
             "raw": Transcript(raw_segments, provenance),
-            "balanced": Transcript(tuple(balanced_segments), provenance),
+            "balanced": Transcript(
+                tuple(balanced_segments),
+                provenance,
+                transformation={"custom_words_applied": True} if words_applied else None,
+            ),
         }
 
     def _unsaved_layers(
@@ -536,6 +542,9 @@ class BatchRunner:
         provenance = layers["raw"].provenance
         session.raw_transcript = "raw-transcript.json"
         session.cleaned_transcript = "balanced-transcript.json"
+        balanced = self.store.load_transcript(session.id, "balanced")
+        if (balanced.transformation or {}).get("custom_words_applied"):
+            session.diagnostics["custom_words_applied"] = True
         session.diagnostics["actual_device"] = provenance.actual_device
         session.diagnostics["requested_device"] = checkpoint.requested_device
         session.diagnostics["fallback_events"] = checkpoint.fallback_events

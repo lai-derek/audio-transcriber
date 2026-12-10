@@ -104,8 +104,10 @@ from .desktop_versions import (
     find_cleanup,
     find_derived,
 )
+from .desktop_words import WordSettingsDialog
 from .desktop_worker import ResidentWorker
 from .dictation import history_days, remove_takes
+from .dictionary import WordSettings
 from .editing import (
     EditRevision,
     current_revision,
@@ -173,10 +175,10 @@ def getting_started_page() -> Path | None:
     return None
 
 
-# Version tabs in display order (internal layer name -> tab label). Balanced stays
-# available to export code and the CLI but is not offered as a tab.
+# Version tabs in display order. Words appears when the Balanced layer has custom corrections.
 VERSION_TABS = {
     "Raw": "Original",
+    "Balanced": "Words",
     "Edited": "Edited",
     "AI": "Transcript",
     "Formatted": "Notes",
@@ -184,9 +186,9 @@ VERSION_TABS = {
 }
 # Versions with a whole-document user copy (layer -> versions.py name).
 USER_COPIES = {"AI": "ai", "Formatted": "formatted", "Summary": "summary"}
-BEST_VERSIONS = ("Formatted", "AI", "Edited", "Raw")
+BEST_VERSIONS = ("Formatted", "AI", "Edited", "Balanced", "Raw")
 FORMAT_NAMES = {"prose": "Mostly prose", "mixed": "Mixed", "structured": "Mostly structured"}
-SOURCE_NAMES = {"raw": "the original", "balanced": "the original", "ai": "the AI cleanup"}
+SOURCE_NAMES = {"raw": "the original", "balanced": "Words", "ai": "the AI cleanup"}
 
 
 MEDIA_SUFFIXES = (".wav", ".mp3", ".m4a", ".mp4")
@@ -736,7 +738,7 @@ class LectureWindow(QMainWindow):
             self.layer,
             (
                 ("Raw", "Raw", "Exactly what the speech model heard."),
-                ("Balanced", "Balanced", "Raw, tidied by simple rules without AI."),
+                ("Balanced", "Balanced", "Speech with custom words and basic cleanup."),
                 ("Edited", "Edited", "Your own corrections."),
                 ("AI", "AI cleanup", "The full text, tidied by the AI."),
                 ("Formatted", "Formatted", "Condensed study notes of the whole lecture."),
@@ -1008,6 +1010,7 @@ class LectureWindow(QMainWindow):
         self.models_action = settings_menu.addAction("Model folder…", self.choose_models)
         self.ffmpeg_action = settings_menu.addAction("FFmpeg program…", self.choose_ffmpeg)
         settings_menu.addAction("Storage…", self.show_storage)
+        settings_menu.addAction("Words and snippets…", lambda: self.open_word_settings())
         self.keep_video_action = settings_menu.addAction("Keep video when importing")
         self.keep_video_action.setCheckable(True)
         self.keep_video_action.setChecked(settings.get("keep_video") == "on")
@@ -1456,6 +1459,15 @@ class LectureWindow(QMainWindow):
         self.dictation_window.show()
         self.dictation_window.raise_()
         self.dictation_window.activateWindow()
+
+    def open_word_settings(self, parent: QWidget | None = None) -> None:
+        parent = parent or self
+        try:
+            settings = WordSettings.load(self.store.data_dir)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(parent, "Words and snippets", f"Could not open settings: {error}")
+            return
+        WordSettingsDialog(self.store.data_dir, settings, parent).exec()
 
     def _dictation_changed(self) -> None:
         self._buttons()
@@ -2183,7 +2195,7 @@ class LectureWindow(QMainWindow):
             source = (
                 "ai"
                 if (self.store.session_dir(session_id) / "ai-transcript.json").is_file()
-                else "raw"
+                else self.sessions[session_id].speech_layer
             )
         if self._save_edits():
             self._run_formatting(session_id, source, style)
@@ -2247,7 +2259,7 @@ class LectureWindow(QMainWindow):
         model = str(self.cleanup_model.currentData())
         jobs = []
         if "formatted" in missing:
-            source = "ai" if ai else "raw"
+            source = "ai" if ai else self.sessions[session_id].speech_layer
             jobs.append(
                 ["format", session_id, "--source", source, "--style", style, "--model", model]
             )
@@ -2744,7 +2756,9 @@ class LectureWindow(QMainWindow):
                         if self._job_active:
                             return
             else:
-                self._show_layer("Raw")
+                session = self.sessions.get(self.active_id) if self.active_id else None
+                source = session.speech_layer if session else "raw"
+                self._show_layer(source.capitalize())
                 if self.active_id:
                     for row in range(self.library.count()):
                         if self.library.item(row).data(Qt.ItemDataRole.UserRole) == self.active_id:
@@ -2762,7 +2776,7 @@ class LectureWindow(QMainWindow):
                     and self.format_style.currentData() != "off"
                     and self.active_id
                 ):
-                    self._run_formatting(self.active_id, "raw")
+                    self._run_formatting(self.active_id, source)
                     if self.processing:
                         return
                 self.status.setText("Transcript ready.")
@@ -3058,7 +3072,7 @@ class LectureWindow(QMainWindow):
                 version = (
                     self.restore_version
                     if exists.get(self.restore_version)
-                    else self._best_layer(exists)
+                    else self._best_layer(session, exists)
                 )
                 with QSignalBlocker(self.layer):
                     self._show_layer(version)
@@ -3393,8 +3407,15 @@ class LectureWindow(QMainWindow):
             for name in (str(self.layer.itemData(row)) for row in range(self.layer.count()))
         }
 
-    def _best_layer(self, exists: dict[str, bool]) -> str:
-        return next((name for name in BEST_VERSIONS if exists.get(name)), "Raw")
+    def _best_layer(self, session: Session, exists: dict[str, bool]) -> str:
+        return next(
+            (
+                name
+                for name in BEST_VERSIONS
+                if exists.get(name) and (name != "Balanced" or session.speech_layer == "balanced")
+            ),
+            "Raw",
+        )
 
     def _tab_chosen(self, index: int) -> None:
         name = self.version_tabs.tabData(index)
@@ -3409,8 +3430,12 @@ class LectureWindow(QMainWindow):
             items.item(row).setEnabled(exists[str(self.layer.itemData(row))])
         if not exists.get(self._layer()):
             with QSignalBlocker(self.layer):
-                self._show_layer(self._best_layer(exists))
-        wanted = [name for name in VERSION_TABS if exists.get(name)]
+                self._show_layer(self._best_layer(session, exists))
+        wanted = [
+            name
+            for name in VERSION_TABS
+            if exists.get(name) and (name != "Balanced" or session.speech_layer == "balanced")
+        ]
         shown = [self.version_tabs.tabData(i) for i in range(self.version_tabs.count())]
         with QSignalBlocker(self.version_tabs):
             if wanted != shown:

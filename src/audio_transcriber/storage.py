@@ -228,6 +228,8 @@ class SessionStore:
             "provenance": transcript.provenance.__dict__,
             "segments": [segment.__dict__ for segment in transcript.segments],
         }
+        if transcript.transformation is not None:
+            payload["transformation"] = transcript.transformation
         atomic_json(path, payload)
         return path
 

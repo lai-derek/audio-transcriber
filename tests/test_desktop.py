@@ -886,6 +886,74 @@ def test_dictation_pipeline_saves_history_before_insertion(
     assert window.import_button.isEnabled()
 
 
+def test_custom_words_in_lecture_and_dictation(app, window, dictation, three_second_wav):
+    from audio_transcriber.desktop_words import WordSettingsDialog
+    from audio_transcriber.dictionary import DictionaryEntry, WordSettings
+
+    library = window.store.data_dir
+    dialog = WordSettingsDialog(library, WordSettings(), window)
+    dialog.words.set_entry(0, DictionaryEntry("synthetic transcript", "PyTorch"))
+    dialog.words.set_entry(1, DictionaryEntry("Synthetic Transcript", "Duplicate"))
+    dialog.save()
+    assert "Duplicate word" in dialog.error.text()
+    assert WordSettings.load(library) == WordSettings()
+    dialog.words.table.removeRow(1)
+    dialog.snippets.set_entry(0, DictionaryEntry("synthetic", "Partial trigger"))
+    dialog.save()
+    assert dialog.result() == dialog.DialogCode.Accepted
+
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    session_id = window.selected_id()
+    original = window.store.load_transcript(session_id, "raw")
+    corrected = window.store.load_transcript(session_id, "balanced")
+    assert original.text == "synthetic transcript"
+    assert corrected.text == "PyTorch."
+    assert original.segments[0].start == corrected.segments[0].start
+    assert original.segments[0].end == corrected.segments[0].end
+    assert "Words" in [window.version_tabs.tabText(i) for i in range(window.version_tabs.count())]
+    assert "PyTorch" in window.transcript.toPlainText()
+
+    prepare_dictation(dictation, three_second_wav)
+    wait_finished(app, dictation)
+    take = dictation.history.records()[0]
+    assert take["raw"] == "synthetic transcript"
+    assert take["text"] == "PyTorch."
+
+
+@pytest.mark.parametrize("expansion", ["student@example.edu", "Best,\nDerek"])
+def test_dictation_snippet_uses_standalone_raw_phrase(
+    app, window, dictation, three_second_wav, expansion
+):
+    from audio_transcriber.dictionary import DictionaryEntry, WordSettings
+    from audio_transcriber.insertion import FocusTarget, InsertResult
+
+    class Native:
+        def insert(self, text, target, allowed):
+            assert allowed()
+            assert dictation.history.records()[0]["text"] == expansion
+            inserted.append(text)
+            return InsertResult(True, text)
+
+    inserted = []
+    WordSettings(
+        words=(DictionaryEntry("synthetic transcript", "Overridden"),),
+        snippets=(DictionaryEntry("Synthetic Transcript!", expansion),),
+    ).save(window.store.data_dir)
+    install_cleanup_placeholder(window)
+    select(dictation.cleanup, "medium")
+    dictation.native = Native()
+    dictation.intended = FocusTarget(1, 2, "Test", True)
+    prepare_dictation(dictation, three_second_wav)
+    wait_finished(app, dictation)
+    take = dictation.history.records()[0]
+    assert take["raw"] == "synthetic transcript"
+    assert take["text"] == expansion
+    assert (take["status"], take["cleanup"], take["cleanup_reason"]) == ("ready", "off", "snippet")
+    assert dictation.text.toPlainText() == expansion
+    assert inserted == ([] if "\n" in expansion else [expansion])
+
+
 def test_dictation_focus_change_recovers_without_insertion(app, dictation, three_second_wav):
     from audio_transcriber.insertion import FocusTarget, InsertResult
 

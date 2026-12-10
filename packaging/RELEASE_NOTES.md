@@ -1,4 +1,4 @@
-# Audio Transcriber 0.5.1 — Windows x64
+# Audio Transcriber 0.6.0 — Windows x64
 
 Audio Transcriber turns lecture recordings into text on your own computer. It
 can also tidy the text, write study notes and a summary, and type what you say
@@ -6,7 +6,7 @@ into other apps.
 
 ## Install
 
-Download `audio-transcriber-0.5.1-windows-x64.exe` and run it. The installer
+Download `audio-transcriber-0.6.0-windows-x64.exe` and run it. The installer
 isn't signed, so Windows may say **Windows protected your PC**; choose **More
 info → Run anyway**. Everything the app needs is included. On first launch it
 downloads its models (631 MB for speech, then 4.2 GB for AI cleanup);
@@ -15,8 +15,8 @@ downloads its models (631 MB for speech, then 4.2 GB for AI cleanup);
 ## Before you update: dictation history older than 30 days is deleted
 
 Dictation recordings and their recovered text are now deleted after 30 days.
-**The first time 0.5.1 opens, it deletes dictation takes older than 30 days**,
-before you can change the setting. To keep them, copy their text from
+If you are updating from 0.5.0 or earlier, **the first launch deletes dictation
+takes older than 30 days**, before you can change the setting. To keep them, copy their text from
 **Recovered text** in the dictation window before updating, or copy the
 `dictation` folder out of `%LOCALAPPDATA%\audio-transcriber` with the app closed.
 Lectures, notes, and summaries are not affected.
@@ -26,6 +26,15 @@ after** in the dictation window. **Clear dictation history now…** deletes ever
 take at once.
 
 ## New in this version
+
+- Under **Settings → Words and snippets…**, use **Words** to correct names,
+  acronyms, and technical terms in both lecture imports and dictation. When a
+  correction applies to a lecture, it appears in a timestamped **Words** tab.
+- Use **Snippets** to turn a standalone dictation into saved text, for example
+  saying “my email” to insert your email address. Multiline snippets are
+  available in **Recovered text** for copying.
+
+## Also included from 0.5.1
 
 - **Dictation cleanup by program:** Word, Outlook, Thunderbird, Slack, Discord,
   new Teams, and WhatsApp use **Medium** by default. Code editors and terminals
@@ -53,4 +62,4 @@ experimental, and the AI can get names and numbers wrong, so check important
 text against the recording.
 
 `SHA256SUMS.txt` contains attachment checksums. Third-party sources and rebuild
-instructions are in `audio-transcriber-0.5.1-library-sources.zip`.
+instructions are in `audio-transcriber-0.6.0-library-sources.zip`.

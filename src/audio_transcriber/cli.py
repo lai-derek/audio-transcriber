@@ -36,13 +36,14 @@ from .checkpoint import CheckpointError
 from .chunking import DEFAULT_CHUNK_SECONDS, DEFAULT_OVERLAP_SECONDS
 from .config import PROCESSING_DEFAULTS
 from .devices import Benchmark, cache_key, choose_device, load_cached, run_benchmark, save_cached
+from .dictionary import SNIPPET_RESULT, WordSettings
 from .engines import MockSpeechEngine, OpenVINOWhisperEngine, SherpaTransducerEngine
 from .export import ExportError, write_export
 from .formatting import STYLES as FORMAT_STYLES
 from .formatting import format_session
 from .media import MediaError, resolve_ffmpeg
 from .pipeline import BatchOptions, BatchRunner, PipelineError
-from .storage import SessionStore
+from .storage import SessionStore, atomic_write
 from .summary import summarize_session
 from .versions import read_saved
 
@@ -80,6 +81,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     transcribe = subparsers.add_parser("transcribe")
     transcribe.add_argument("input", type=Path)
+    transcribe.add_argument("--dictation-library", type=Path, help=argparse.SUPPRESS)
     transcribe.add_argument(
         "--audio-only",
         action="store_true",
@@ -496,6 +498,14 @@ def resolve_device(
     return "auto", benchmarks
 
 
+def load_word_settings(library: Path) -> WordSettings:
+    try:
+        return WordSettings.load(library)
+    except (OSError, ValueError) as error:
+        print(f"Could not read words and snippets settings: {error}", file=sys.stderr)
+        return WordSettings()
+
+
 def run_transcribe(args: argparse.Namespace, store: SessionStore, data_dir: Path) -> int:
     model_root = getattr(args, "model_root", None)
     provider = make_engine_provider(args.model, data_dir, model_root)
@@ -511,15 +521,25 @@ def run_transcribe(args: argparse.Namespace, store: SessionStore, data_dir: Path
         audio_only=args.audio_only,
     )
     stop_file = getattr(args, "stop_file", None)
+    dictation_library = getattr(args, "dictation_library", None)
+    settings = load_word_settings(dictation_library or data_dir)
     runner = BatchRunner(
         store,
         provider,
         benchmarks,
         options,
+        dictionary=settings.dictionary() if settings.words else None,
         cancel_requested=stop_file.exists if stop_file else None,
     )
     session = runner.run_new(args.input)
     report_session(session)
+    if dictation_library is not None and session.status == "ready" and settings.snippets:
+        if stop_file is not None and stop_file.exists():
+            return 130
+        raw = store.load_transcript(session.id, "raw").text
+        if (snippet := settings.expand_snippet(raw)) is not None:
+            atomic_write(store.session_dir(session.id) / SNIPPET_RESULT, snippet.encode("utf-8"))
+            return 0
     return finish_transcription(args, store, data_dir, session)
 
 
@@ -537,11 +557,13 @@ def run_resume(args: argparse.Namespace, store: SessionStore, data_dir: Path) ->
         chunk_strategy=chunk_strategy,
     )
     stop_file = getattr(args, "stop_file", None)
+    settings = load_word_settings(data_dir)
     runner = BatchRunner(
         store,
         provider,
         benchmarks,
         options,
+        dictionary=settings.dictionary() if settings.words else None,
         cancel_requested=stop_file.exists if stop_file else None,
     )
     session = runner.resume(args.session_id)
@@ -561,7 +583,7 @@ def finish_transcription(
         return run_format(
             argparse.Namespace(
                 session_id=session.id,
-                source="raw",
+                source=session.speech_layer,
                 style=args.formatting,
                 model=args.cleanup_model,
                 model_root=args.model_root,
