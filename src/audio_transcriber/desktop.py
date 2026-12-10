@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import sys
 from pathlib import Path
@@ -20,11 +21,17 @@ def main() -> int:
     parser.add_argument("--data-dir", type=Path, default=None)
     parser.add_argument("--model-root", type=Path, default=None)
     parser.add_argument("--ffmpeg", default=None)
+    parser.add_argument(
+        "--tray",
+        action="store_true",
+        help="start in the Windows notification area if tray dictation is already enabled",
+    )
     args = parser.parse_args()
     data_dir = (args.data_dir or default_data_dir()).expanduser().resolve()
     data_dir.mkdir(parents=True, exist_ok=True)
     try:
         from PySide6.QtCore import QLockFile, QTimer
+        from PySide6.QtNetwork import QLocalServer, QLocalSocket
         from PySide6.QtWidgets import QApplication, QMessageBox
 
         from .desktop_ui import LectureWindow
@@ -42,16 +49,31 @@ def main() -> int:
 
     app = QApplication(sys.argv)
     app.setApplicationName("Audio Transcriber")
+    endpoint = (
+        "audio-transcriber-"
+        + hashlib.sha256(os.fsencode(os.path.normcase(str(data_dir)))).hexdigest()[:32]
+    )
+
+    def reopen_running() -> bool:
+        socket = QLocalSocket()
+        socket.connectToServer(endpoint)
+        connected = socket.waitForConnected(350)
+        socket.disconnectFromServer()
+        return connected
+
     app_mutex = None
     if os.name == "nt" and getattr(sys, "frozen", False):
         from .update_helper import APP_MUTEX, UPDATE_MUTEX, WindowsMutex
 
         updating = WindowsMutex(UPDATE_MUTEX)
         app_mutex = WindowsMutex(APP_MUTEX)
-        allowed = updating.acquire() and app_mutex.acquire()
+        update_idle = updating.acquire()
+        allowed = update_idle and app_mutex.acquire()
         updating.close()
         if not allowed:
             app_mutex.close()
+            if args.tray or (update_idle and reopen_running()):
+                return 0
             QMessageBox.information(
                 None, "Audio Transcriber", "The app or its updater is already open."
             )
@@ -60,6 +82,8 @@ def main() -> int:
     if not lock.tryLock(0):
         if app_mutex:
             app_mutex.close()
+        if args.tray or reopen_running():
+            return 0
         message = QMessageBox()
         message.setWindowTitle("Audio Transcriber")
         message.setIcon(QMessageBox.Icon.Warning)
@@ -67,7 +91,21 @@ def main() -> int:
         message.exec()
         return 1
     window = LectureWindow(data_dir, args.model_root, args.ffmpeg)
-    window.show()
+    server = QLocalServer(window)
+    server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+
+    def reopen_window() -> None:
+        while server.hasPendingConnections():
+            connection = server.nextPendingConnection()
+            if connection is not None:
+                connection.close()
+                connection.deleteLater()
+        if not window.exiting:
+            window._bring_to_front()
+
+    server.newConnection.connect(reopen_window)
+    server.listen(endpoint)
+    window.open_desktop(args.tray)
     QTimer.singleShot(0, window.first_launch)
     result = app.exec()
     lock.unlock()

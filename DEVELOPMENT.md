@@ -40,8 +40,11 @@ instead choose any `ffmpeg.exe` under **Settings → FFmpeg program**. Start the
 
 It uses the same library and models as the installed app
 (`%LOCALAPPDATA%\audio-transcriber`). Only one window can open a library at a time.
+Add `--tray` to request a tray launch. It opens the main window unless
+**Settings → Keep dictation running in the tray** is already enabled.
 
-To update a checkout, close the app, commit or set aside local edits, then run
+To update a checkout, quit via **File → Exit** or **Quit Audio Transcriber** in
+the tray menu, commit or set aside local edits, then run
 `git pull --ff-only`. If Git reports divergent history, resolve it rather than
 discarding work. With an editable install (`-e`), code changes apply on the next
 launch; rerun the `pip install` line when `pyproject.toml` dependencies change.
@@ -119,6 +122,6 @@ outputs belong outside the repository.
   microphone dictation across many apps (including whether each per-program
   cleanup rule matches the app's real program file), and recovery of unsaved
   typing after a forced exit.
-- Not implemented: a tray icon, audible dictation cues, and a support bundle.
+- Audible dictation cues and a support bundle are still unimplemented.
 - AI cleanup, notes, and summaries are checked for concrete changes such as
   numbers, not for every change in meaning.

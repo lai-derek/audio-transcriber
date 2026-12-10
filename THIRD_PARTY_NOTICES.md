@@ -43,7 +43,7 @@ permits distributing the generated application under its own license.
 Inno Setup is a build tool, not an installed runtime dependency.
 
 Binary releases are accompanied by `audio-transcriber-VERSION-library-sources.zip`
-(for example `audio-transcriber-0.6.0-library-sources.zip`), with
+(for example `audio-transcriber-0.7.0-library-sources.zip`), with
 pinned Qt/PySide, FFmpeg and zlib sources, upstream build recipes, and
 [rebuild instructions](packaging/LIBRARY_BUILD.md). The installer includes those
 instructions, the source manifest, and upstream attribution/license files in

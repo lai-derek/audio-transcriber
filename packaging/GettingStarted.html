@@ -16,13 +16,15 @@ and Whisper Base are optional downloads in <strong>Manage models</strong>.</li>
 <h2>Reading and correcting</h2>
 <p>Each lecture opens on its most finished version. The tabs above the text switch between
 <strong>Original</strong> (speech recognition output), <strong>Transcript</strong> (tidied by the AI),
-<strong>Notes</strong>, and <strong>Summary</strong>. On Original, click a line to move the audio there.
+<strong>Notes</strong>, and <strong>Summary</strong>. The read-only <strong>Words</strong> tab appears
+when custom word corrections apply. On Original or Words, click a line to move the audio there.
 On Transcript, Notes, and Summary, click the <strong>▶ 12:34</strong> time at a passage, under a heading, or before a point to play it;
 <strong>Ctrl+Enter</strong> plays from the text cursor, and <strong>Ctrl+Space</strong> plays and pauses.
 <strong>Copy all</strong> and exports leave those times out.</p>
-<p>Type in any tab to correct it; changes save on their own. Corrections to Original are saved in
-an <strong>Edited</strong> tab. On AI versions, <strong>Undo my edits</strong> brings back
-the AI's version. <strong>Ctrl + mouse wheel</strong> changes the text size.</p>
+<p>Type in <strong>Original</strong> to save corrections in an <strong>Edited</strong> tab, then continue
+editing there. Transcript, Notes, and Summary also save changes as you type. On AI versions,
+<strong>Undo my edits</strong> brings back the AI's version. <strong>Ctrl + mouse wheel</strong>
+changes the text size.</p>
 <h2>AI cleanup</h2>
 <p>When the cleanup model finishes downloading, Medium cleanup and Mixed formatting
 turn on. The <strong>Lecture | Dictation</strong> switch next to Import audio sets how recordings are cleaned;
@@ -34,9 +36,34 @@ Transcription works without the cleanup model. Check AI text against the Origina
 <p>To work without AI, turn off <strong>Settings → AI features</strong>: the AI model is then neither
 loaded nor downloaded, and earlier AI results stay readable. <strong>Uninstall AI model</strong>, next to
 the same switch in <strong>Manage models</strong>, deletes the model to free space.</p>
-<p>Selected models stay loaded while the app is open, including when minimized. Closing the app
-releases their memory. AI cleanup needs several GiB of RAM. Choose what is prepared under
+<p>Selected models stay loaded while the app is open, including when minimized. AI cleanup needs
+several GiB of RAM. Choose what is prepared under
 <strong>Settings → Prepare in the background</strong>, or turn it all off to reduce background work.</p>
+<h2>Live dictation</h2>
+<ol>
+<li>Open <strong>Live dictation…</strong>, choose your microphone, select <strong>Toggle</strong>
+or <strong>Hold to talk</strong>, and tick <strong>Enable global shortcut</strong>.</li>
+<li>Click a text field in another app and press the default shortcut, <strong>Ctrl+Alt+Space</strong>.
+The speech-only shortcut, <strong>Ctrl+Alt+Shift+Space</strong>, skips AI cleanup and still applies
+custom words and snippets.</li>
+<li>Speak when <strong>Recording</strong> appears. In Toggle mode, press the same shortcut again to
+stop. In Hold to talk, release to stop, or double-tap to keep recording and press again to stop.
+Press <strong>Esc</strong> to cancel a take. Audio Transcriber receives Esc even in another app
+while the global cancel shortcut is active.</li>
+</ol>
+<p>Use <strong>Record a copy</strong> in the dictation window or tray menu to save a take in
+<strong>Recovered text</strong> for manual copying. Dictation history is kept for 30 days by default.</p>
+<h2>Dictate from the tray</h2>
+<p>With tray dictation off, closing the dictation window turns off its shortcuts. Turn on
+<strong>Settings → Keep dictation running in the tray</strong> or choose
+<strong>Keep running in tray</strong> when prompted the first time you close the main window with
+<strong>X</strong>. With it on, <strong>X</strong> keeps dictation and the speech model running in the
+background. The microphone stays closed between recordings.</p>
+<p>Use <strong>File → Exit</strong> or right-click the tray icon and choose
+<strong>Quit Audio Transcriber</strong> to quit and release model memory.</p>
+<p><strong>Settings → Start with Windows</strong> is off by default. When enabled, the app
+starts at Windows sign-in. It starts in the tray with shortcuts enabled if tray dictation is
+already on. If tray dictation is off or unset, the main window opens with dictation shortcuts off.</p>
 <h2>Managing lectures</h2>
 <p>Right-click a lecture to rename, export, or delete it. Deleted lectures stay in
 <strong>File → Trash</strong> for 30 days, where they can be restored.</p>

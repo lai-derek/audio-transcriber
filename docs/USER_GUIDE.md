@@ -46,7 +46,7 @@ The available versions of each lecture appear as tabs:
 | Tab | What it is |
 |---|---|
 | **Original** | What the speech model heard, with times. |
-| **Words** | The transcript with custom word corrections, with times. Appears when a correction applies. |
+| **Words** | The read-only transcript with custom word corrections and times. Appears when a correction applies. |
 | **Edited** | Your corrections to Original. |
 | **Transcript** | The AI-cleaned text. |
 | **Notes** | Study notes with headings. |
@@ -105,8 +105,8 @@ recording are marked "⚠ check this number". Check anything important against
 
 - New recordings get no AI cleanup, notes with headings, or summary, and
   dictation isn't cleaned up. **Mostly prose** notes still work.
-- The AI model isn't loaded, which frees most of its memory at once (closing
-  and reopening the app frees the rest), and it isn't downloaded.
+- The app unloads the AI model, which frees most of its memory at once, and
+  skips downloading it. Quitting the app frees the rest.
 - Cleanups, notes, and summaries you already have stay readable and editable.
 
 Turning AI back on loads the model again. If it isn't downloaded, the app
@@ -140,19 +140,44 @@ nothing appears in the list, use the player's own download button if it has one.
 
 ## Live dictation
 
-Dictation types what you say into any app.
+Dictation types what you say into a text field in another app.
 
 1. Click **Live dictation…** and choose your microphone.
-2. Pick a shortcut (the default is **Ctrl+Alt+Space**), choose **Toggle** or
-   **Hold to talk**, and tick **Enable global shortcut**.
-3. Click into a text box in another app, press the shortcut, wait for
-   **Recording**, and speak. Stop by pressing again (Toggle) or letting go (Hold
-   to talk). Recordings stop after two minutes.
+2. Choose **Toggle** or **Hold to talk**, and tick **Enable global shortcut**.
+   By default, the regular shortcut is **Ctrl+Alt+Space**. The speech-only
+   shortcut is **Ctrl+Alt+Shift+Space**. It skips AI cleanup and still applies
+   custom words and snippets.
+3. Click into a text box in another app, press either shortcut, wait for
+   **Recording**, and speak. In **Toggle** mode, press again to stop. In
+   **Hold to talk**, release to stop or double-tap to keep recording, then
+   press again to stop. Recordings stop after ten minutes.
 
 The text appears in that box once you stop. If it doesn't, copy it from
-**Recovered text** in the dictation window. The shortcut only works while the
-dictation window is open. Password boxes and apps running as administrator
-won't accept the text.
+**Recovered text** in the dictation window. Automatic insertion skips password
+fields and elevated apps. Use **Record a copy** to save a take to **Recovered
+text** for manual copying.
+
+Press **Esc** to cancel a take. While the global cancel shortcut is active,
+Audio Transcriber receives **Esc** even when you're in another app. With tray
+dictation off, closing the dictation window turns off the dictation shortcuts.
+
+### Dictate from the tray
+
+Turn on **Settings → Keep dictation running in the tray**. You can also choose
+**Keep running in tray** when prompted the first time you close the main window
+with **X**. With this setting on, the shortcuts turn on when Audio Transcriber
+starts. Closing the main window with **X** keeps background dictation and its
+speech model running. The microphone is closed between recordings, and a small
+indicator shows when a take is recording or processing.
+
+Right-click the tray icon for **Open Audio Transcriber**, **Dictation and
+recovered text…**, and **Record a copy**. To quit and release model memory,
+choose **File → Exit** or **Quit Audio Transcriber** in the tray menu.
+
+**Settings → Start with Windows** is off by default. When you turn it on, the
+app starts at Windows sign-in. If **Keep dictation running in the tray** is
+already enabled, it starts in the tray with the dictation shortcuts on. If
+the tray setting is off or unset, the main window opens with the shortcuts off.
 
 ### Words and snippets
 
@@ -204,8 +229,8 @@ dictation history now…** deletes every take. Deleted takes can't be restored.
 
 When you update from 0.5.0 or earlier, takes older than 30 days are deleted the first time the
 app opens, before you can change the setting. To keep them, copy their text from
-**Recovered text** before updating, or copy the `dictation` folder out of
-`%LOCALAPPDATA%\audio-transcriber` with the app closed.
+**Recovered text** before updating, or quit the app and copy the `dictation`
+folder out of `%LOCALAPPDATA%\audio-transcriber`.
 
 ## Library, Trash, and storage
 
@@ -233,7 +258,9 @@ this folder. See [Privacy](../PRIVACY.md) for what is stored.
 ## Speed and memory
 
 The app keeps its models in memory while it's open, even when minimized.
-Closing it frees that memory. The AI model needs several GB of RAM.
+With tray dictation enabled, closing the main window with **X** keeps the
+dictation speech model ready. Use **File → Exit** or **Quit Audio Transcriber**
+in the tray menu to release model memory. The AI model needs several GB of RAM.
 
 AI cleanup runs on your computer's graphics chip when it can, and otherwise on
 the CPU, which is slower. If the AI is slow or your computer runs short of
@@ -258,12 +285,12 @@ above. It uses the same library.
 | Problem | What to do |
 |---|---|
 | **Windows protected your PC** | The installer isn't signed. Choose **More info → Run anyway**. |
-| An early test version can't update itself | Close the app and run the new installer. Your lectures and models are kept. |
+| An early test version can't update itself | Quit the app and run the new installer. Your lectures and models are kept. |
 | A model is not installed | Open **Manage models** and download it. |
 | **Clean up** and summaries are greyed out | Check that **Settings → AI features** is on. |
 | AI cleanup is very slow | The status line says if the AI is using the CPU. Try **Settings → Storage… → Clear AI cache…**, then run it again. |
 | "Google Chrome was not found" | Install Chrome, or switch to Edge under **Settings → Browser for link imports**. |
-| "This lecture library is already open in another window" | Close the other Audio Transcriber window. |
+| "This lecture library is already open in another window" | Quit the other Audio Transcriber instance via **File → Exit** or **Quit Audio Transcriber** in the tray menu. |
 | Dictation doesn't type anything | Copy the text from **Recovered text**. Check the microphone in Windows settings if the level meter doesn't move. |
 | Dictation text has "um"s left in it | The AI's change was rejected (for example a number it changed), or the program's level is **Off** (see **Cleanup by program**). The status line shows the level used. |
 | Transcript misses or mishears words | Correct it by typing, or check the recording. |

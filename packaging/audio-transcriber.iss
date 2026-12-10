@@ -2,7 +2,7 @@
   #define AppName "Audio Transcriber"
 #endif
 #ifndef AppVersion
-  #define AppVersion "0.6.0"
+  #define AppVersion "0.7.0"
 #endif
 #ifndef BundleCompression
   #define BundleCompression "lzma2"
@@ -46,7 +46,6 @@ SolidCompression=yes
 
 [Tasks]
 Name: desktopicon; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
-Name: startup; Description: "Launch Audio Transcriber when I sign in"; Flags: unchecked
 
 [Files]
 Source: "{#BundleDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs
@@ -55,7 +54,6 @@ Source: "{#BundleDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdi
 Name: "{#DesktopDir}\{#AppName}"; Filename: "{app}\Audio Transcriber.exe"; Tasks: desktopicon
 Name: "{group}\{#AppName}"; Filename: "{app}\Audio Transcriber.exe"
 Name: "{group}\Getting started"; Filename: "{app}\_internal\help\GettingStarted.html"
-Name: "{userstartup}\{#AppName}"; Filename: "{app}\Audio Transcriber.exe"; Tasks: startup
 
 ; Replace executables and shortcuts belonging to the previous product name.
 #if AppName == "Audio Transcriber"
@@ -65,6 +63,7 @@ Type: files; Name: "{app}\npu-scribe-worker.exe"
 Type: files; Name: "{userprograms}\NPU Scribe\NPU Scribe.lnk"
 Type: files; Name: "{userprograms}\NPU Scribe\Getting started.lnk"
 Type: files; Name: "{userstartup}\NPU Scribe.lnk"
+Type: files; Name: "{userstartup}\{#AppName}.lnk"
 #endif
 
 ; Installing over 0.3.0 would otherwise keep PySide6 6.11's FFmpeg 7.1 DLLs beside
@@ -85,3 +84,29 @@ Filename: "{app}\Audio Transcriber.exe"; Description: "Launch Audio Transcriber"
 
 ; Uninstall removes tracked installation files only. Do not recursively delete
 ; {app}: a user may have placed a library or other personal files there.
+
+#if AppName == "Audio Transcriber"
+[Code]
+const
+  RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  RunEntry = 'AudioTranscriber';
+
+var
+  MigrateStartup: Boolean;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+    MigrateStartup := FileExists(ExpandConstant('{userstartup}\{#AppName}.lnk'));
+  if (CurStep = ssPostInstall) and MigrateStartup and
+     not RegValueExists(HKCU, RunKey, RunEntry) then
+    RegWriteStringValue(HKCU, RunKey, RunEntry,
+      '"' + ExpandConstant('{app}\Audio Transcriber.exe') + '" --tray');
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+    RegDeleteValue(HKCU, RunKey, RunEntry);
+end;
+#endif

@@ -29,9 +29,11 @@ Transcription alone works on any 64-bit Windows PC.
   MP4 file. Read the result, fix anything by typing, and click **Export**.
 - **Import from a link:** click **Import from link…** and paste a recording's
   address, such as a Canvas lecture page.
-- **Dictate:** open **Live dictation…**, turn on the shortcut, and speak into
-  a text box. Word, email, and chat use Medium cleanup by default. Code editors
-  and terminals use Off. Dictation history is kept for 30 days.
+- **Dictate:** open **Live dictation…**, tick **Enable global shortcut**, and
+  dictate into a text box. Turn on **Settings → Keep dictation running in the tray**
+  to use the shortcut with both Audio Transcriber windows closed. Word, email, and
+  chat use Medium cleanup by default. Code editors and terminals use Off.
+  Dictation history is kept for 30 days.
 - **Customize wording:** in **Settings → Words and snippets…**, fix recurring
   transcription errors or give a phrase a saved dictation expansion.
 
@@ -65,7 +67,8 @@ The [user guide](docs/USER_GUIDE.md) covers each step, settings, updates, and
 - **Desktop and packaging:** Python 3.14 with a Qt (PySide6) interface. Models
   stay loaded in a background worker process. PyInstaller and Inno Setup build
   the installer, CI compiles a bundled FFmpeg, and in-app updates check each
-  download's SHA-256 checksum. About 680 automated tests run on Windows in CI.
+  download's SHA-256 checksum. [CI](.github/workflows/ci.yml) runs the automated
+  test suite on Windows.
 
 [Architecture](ARCHITECTURE.md) explains the design, and
 [tested decisions](docs/TESTED_DECISIONS.md) has the measurements behind each

@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 import ctypes
-import json
 import os
-import shutil
-import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -16,27 +13,7 @@ from typing import Any
 
 from .dictation import Hotkey
 from .insertion import FocusTarget, InsertResult
-
-# Only metadata is queried: no target text, name, clipboard, or surrounding content.
-FOCUS_SCRIPT = r"""
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName UIAutomationClient
-Add-Type -AssemblyName UIAutomationTypes
-$e = [System.Windows.Automation.AutomationElement]::FocusedElement
-$c = $e.Current
-$editable = $false
-$p = $null
-if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$p)) {
-    $editable = -not $p.Current.IsReadOnly
-} elseif ($e.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern,[ref]$p)) {
-    $attribute = [System.Windows.Automation.TextPattern]::IsReadOnlyAttribute
-    $v = $p.DocumentRange.GetAttributeValue($attribute)
-    $editable = ($v -is [bool]) -and (-not $v)
-}
-@{pid=$c.ProcessId;password=$c.IsPassword;
-  editable=($editable -and $c.IsEnabled -and $c.HasKeyboardFocus);
-  identity=($e.GetRuntimeId() -join '.')} | ConvertTo-Json -Compress
-"""
+from .windows_focus import focused_field
 
 
 def process_name(pid: int) -> str:
@@ -68,17 +45,59 @@ def process_name(pid: int) -> str:
         kernel.CloseHandle(handle)
 
 
-def window_process_name(handle: int) -> str:
-    """The program file name of the process that owns window `handle`, or ""."""
+def window_process_id(handle: int) -> int:
     if sys.platform != "win32" or not handle:
-        return ""
+        return 0
     user: Any = ctypes.WinDLL("user32", use_last_error=True)
     user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
     user.GetWindowThreadProcessId.restype = wintypes.DWORD
     pid = wintypes.DWORD()
     if not user.GetWindowThreadProcessId(handle, ctypes.byref(pid)):
-        return ""
-    return process_name(pid.value)
+        return 0
+    return pid.value
+
+
+def window_process_name(handle: int) -> str:
+    return process_name(window_process_id(handle))
+
+
+def process_elevated(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    security = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    security.OpenProcessToken.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.HANDLE),
+    ]
+    security.GetTokenInformation.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    handle = kernel.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return False
+    try:
+        token = wintypes.HANDLE()
+        if not security.OpenProcessToken(handle, 0x0008, ctypes.byref(token)):
+            return False
+        try:
+            elevated, size = wintypes.DWORD(), wintypes.DWORD()
+            found = security.GetTokenInformation(
+                token, 20, ctypes.byref(elevated), ctypes.sizeof(elevated), ctypes.byref(size)
+            )
+            return bool(found and elevated.value)
+        finally:
+            kernel.CloseHandle(token)
+    finally:
+        kernel.CloseHandle(handle)
 
 
 class KeyboardInput(ctypes.Structure):
@@ -140,27 +159,20 @@ class WindowsInput:
 
     def current(self) -> FocusTarget:
         before = int(self.api.GetForegroundWindow() or 0)
-        executable = shutil.which("powershell.exe")
-        if not executable:
-            raise OSError("Windows PowerShell is unavailable; use the recovered copy.")
-        result = subprocess.run(  # noqa: S603 -- fixed script; executable resolved locally
-            [executable, "-NoProfile", "-NonInteractive", "-Command", FOCUS_SCRIPT],
-            capture_output=True,
-            timeout=5,
-            check=True,
-            creationflags=0x08000000,
-        )  # noqa: S603
-        value = json.loads(result.stdout.decode("utf-8-sig"))
+        pid = window_process_id(before)
+        if process_elevated(pid):
+            return FocusTarget(before, pid, process_name(pid), False, elevated=True)
+        field = focused_field()
         after = int(self.api.GetForegroundWindow() or 0)
-        editable = before == after and bool(value["editable"]) and int(value["pid"]) != os.getpid()
+        editable = bool(before and before == after and field.editable and field.pid != os.getpid())
         return FocusTarget(
             after,
-            int(value["pid"]),
-            window_process_name(after),
+            field.pid,
+            process_name(pid),
             editable,
-            bool(value["password"]),
-            identity=str(value["identity"]),
-            focus_application=process_name(int(value["pid"])),
+            field.password,
+            identity=field.identity,
+            focus_application=process_name(field.pid),
         )
 
     def insert(
@@ -170,13 +182,14 @@ class WindowsInput:
             return InsertResult(False, text, "Target is not a supported editable field.")
         try:
             current = self.current()
-        except OSError, ValueError, subprocess.SubprocessError:
+        except OSError, ValueError:
             return InsertResult(False, text, "Could not verify the target field.")
         if (
             (current.handle, current.process_id, current.identity)
             != (intended.handle, intended.process_id, intended.identity)
             or not current.editable
             or current.password
+            or current.elevated
         ):
             return InsertResult(False, text, "Focus changed; text was saved instead.")
         if any(self.held(key) for key in (16, 17, 18, 91, 92)):

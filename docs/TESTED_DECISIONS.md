@@ -706,6 +706,25 @@ The release checks also accept equivalent percentages such as "12 percent"
 and "12%" and detect units that change amounts. The measurements above predate
 these changes. Automated tests cover both cleanup modes.
 
+## Tray dictation standby
+
+On December 10, 2026, the resident model loader was tested on one Windows
+machine with CPU Parakeet and Qwen2.5 7B cleanup. Each device used a separate
+temporary compilation cache. The measurements describe the model process
+working set, which can include mapped files. They exclude the desktop UI.
+
+| Cleanup device | Fresh speech only | Both models loaded | After dropping cleanup | First cleanup load | Reload with compiled cache |
+|---|---:|---:|---:|---:|---:|
+| CPU | 720 MiB | 5,400 MiB | 785 MiB | 13.51 s | — |
+| Intel GPU | 718 MiB | 5,349 MiB | 1,601 MiB | 13.68 s | 6.93 s |
+
+The loader retained the speech model and removed the cleanup model in both
+runs. The GPU process kept additional memory after dropping cleanup, which can
+include runtime and driver allocations. While idle in the tray the app uses the
+speech-only selection. A take that needs cleanup starts loading it during
+recording. The load times above are model-load measurements. They do not
+measure hotkey-to-text latency.
+
 ## Workflow defaults
 
 The October 4 installer used Light cleanup and Mostly structured formatting for

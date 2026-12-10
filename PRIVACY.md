@@ -16,7 +16,9 @@ Custom words and dictation snippets live in `words-and-snippets.json` in the
 library. Expanded snippets are also kept in the corresponding dictation take.
 Cleanup compilation caches are stored under `cache/cleanup` in the library.
 Selected models remain loaded in memory while the app is open, including when
-minimized. Exiting stops the model worker and releases that memory.
+minimized. With tray dictation enabled, closing the main window with **X** keeps
+the dictation speech model loaded. **File → Exit** and **Quit Audio Transcriber**
+in the tray menu stop the app and its model worker, releasing that memory.
 **Settings → AI features** turned off keeps the AI model from loading or downloading;
 **Uninstall AI model** deletes the model and its compilation caches.
 
@@ -28,10 +30,19 @@ permissions; the application does not encrypt them.
 
 ## Dictation
 
-The microphone is opened only when recording starts through its button or an
-enabled shortcut, and stops when you stop, release a hold shortcut, cancel, or
-reach the two-minute limit. Closing the dictation window disables its shortcut.
-The app does not listen while idle.
+The microphone opens only when recording starts through **Record a copy** or an
+enabled shortcut. It closes when the take stops, reaches the ten-minute limit,
+or is cancelled. It stays closed while the app is idle, including in the tray.
+With **Settings → Keep dictation running in the tray** enabled, Audio Transcriber
+continues running with both windows closed and the dictation shortcuts active.
+With that setting off, closing the dictation window turns off its shortcuts.
+
+**Settings → Start with Windows** is off by default. Enabling it adds the
+`AudioTranscriber` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+with the command Windows runs at sign-in. Turning it off removes the value.
+At sign-in, a saved tray opt-in starts the app in the background with dictation
+shortcuts enabled. If the tray setting is off or unset, the app shows its main
+window with shortcuts off.
 
 Each dictation take keeps its recording in `dictation/jobs/<take>`, the model
 process's session (a copy of the recording and its transcripts) in
@@ -48,7 +59,7 @@ window; **Clear dictation history now…** deletes every take at once. Deleted t
 do not go to the Trash and cannot be restored. The AI model's compilation cache in
 `dictation/engine/cache` is not part of the history and is kept.
 
-Windows UI Automation checks the focused field's process, editability, password
+The desktop app calls Windows UI Automation to check the focused field's process, editability, password
 flag, and field identifier. It does not read that app's text. To choose the
 cleanup level, the app reads the program file names (such as `WINWORD.EXE`) of
 the focused field's process and of the foreground window's process; it does not
@@ -108,7 +119,7 @@ edits, and internal exports into **File → Trash**. It can be restored for 30 d
 expired items are removed when the app starts. **Empty Trash** permanently
 removes the deleted lectures immediately. Exported copies elsewhere remain separate.
 
-Close the desktop and ensure its worker has stopped before manually managing or
-backing up library files. Uninstalling keeps the library, including recordings,
+Quit the desktop app and ensure its worker has stopped before manually managing
+or backing up library files. Uninstalling keeps the library, including recordings,
 models, dictation history (still subject to its automatic deletion the next time
 the app runs), and Trash.
