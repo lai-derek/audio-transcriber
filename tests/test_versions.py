@@ -247,3 +247,26 @@ def test_one_unreadable_file_does_not_hide_the_other_results(ready, monkeypatch)
     monkeypatch.setattr("audio_transcriber.versions.sha256_file", unreadable)
     [result] = saved_results(store, session.id, "formatted")
     assert result.source_revision_id == heavy and result.source_available
+
+
+@pytest.mark.parametrize("layer", ["formatted", "ai"])
+def test_exported_typed_copies_drop_the_play_links(ready, layer):
+    store, session = ready
+    if layer == "ai":
+        cleanup_session(store, session.id, Fixture(), style="light")
+    else:
+        format_session(store, session.id, "prose", "raw")
+    based_on = store.load_transcript(session.id, layer).transformation["revision_id"]
+    typed = (
+        "[▶ 0:00](seek:0.00)\n\nSynthetic transcript, with my fix.\n"
+        if layer == "formatted"
+        else "[▶ 0:00](seek:0.00) Synthetic transcript, with my fix.\n"
+    )
+    save_user_text(store, session.id, layer, typed, None, based_on_revision=based_on)
+    text = write_export(store, session.id, layer, "text").read_text("utf-8")
+    assert text == "Synthetic transcript, with my fix.\n"
+    exported = write_export(store, session.id, layer, "markdown").read_text("utf-8")
+    assert "seek:" not in exported and "Synthetic transcript, with my fix." in exported
+    data = json.loads(write_export(store, session.id, layer, "json").read_text("utf-8"))
+    assert data["text"] == "Synthetic transcript, with my fix.\n"
+    assert load_user_text(store, session.id, layer).text == typed  # Kept in the app.

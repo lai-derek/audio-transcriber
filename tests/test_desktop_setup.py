@@ -371,3 +371,286 @@ def test_stopped_migration_does_not_switch_later(tmp_path):
     finally:
         owner.setup_dialog.close()
         owner.close()
+
+
+def record_loads(owner):
+    """The model selections the window asks the model process for, without a process."""
+    loads = []
+    owner.worker.load = loads.append
+    owner.worker.restart = lambda between=None: pytest.fail("the worker was restarted")
+    return loads
+
+
+def text_models(selection) -> list[str]:
+    return [item["model"] for item in selection if item["kind"] == "cleanup"]
+
+
+def test_ai_off_skips_downloading_and_loading_and_survives_a_restart(window, monkeypatch):
+    import json
+
+    from audio_transcriber.ai_cleanup import DEFAULT_MODEL
+
+    app, owner = window
+    loads = record_loads(owner)
+    owner.ai_action.trigger()  # Off: the AI model is not installed, so nothing to ask.
+    assert not owner.ai_enabled
+    assert json.loads(owner.settings_path.read_text())["ai_features"] == "off"
+    calls = []
+    fake_downloads(monkeypatch, calls)
+    owner.first_launch()
+    wait(app, lambda: owner.setup_dialog.task is None)
+    assert calls == [PARAKEET]  # Setup downloads speech only.
+    assert owner.model_setup_done
+    install(owner.model_root, DEFAULT_MODEL)  # Even with the AI model here.
+    owner._buttons()
+    assert not owner.cleanup_available and choice(owner.cleanup_style) == "off"
+    assert not owner.cleanup_hint.isVisibleTo(owner)  # Off by choice: no nagging.
+    owner._preload_now()
+    assert loads and not text_models(loads[-1])
+    owner.setup_dialog.close()
+    owner.close()
+    reopened = LectureWindow(owner.store.data_dir)
+    try:
+        assert not reopened.ai_enabled and not reopened.ai_action.isChecked()
+        reopened.manage_models()
+        assert not reopened.setup_dialog.ai_switch.isChecked()
+        assert not reopened.setup_dialog.checked()  # Nothing queued for download.
+        assert not text_models(reopened.model_selection())
+        assert not reopened.summary_action.isEnabled()
+    finally:
+        reopened.close()
+
+
+def test_startup_without_the_ai_model_loads_no_ai(window):
+    from audio_transcriber.ai_cleanup import DEFAULT_MODEL
+
+    _, owner = window
+    install(owner.model_root, PARAKEET)
+    owner.model.setCurrentIndex(owner.model.findData(PARAKEET))
+    assert owner.ai_enabled and not owner.cleanup_available
+    assert [item["model"] for item in owner.model_selection()] == [PARAKEET]
+    install(owner.model_root, DEFAULT_MODEL)
+    owner.enable_ai_defaults()
+    assert text_models(owner.model_selection()) == [DEFAULT_MODEL]  # The check works.
+
+
+def test_turning_ai_off_releases_the_model_without_restarting(window):
+    from audio_transcriber.ai_cleanup import DEFAULT_MODEL
+
+    _, owner = window
+    install(owner.model_root, PARAKEET, DEFAULT_MODEL)
+    owner.enable_ai_defaults()
+    loads = record_loads(owner)
+    owner._preload_now()
+    assert text_models(loads[-1]) == [DEFAULT_MODEL]
+    owner.set_ai_enabled(False)
+    owner._preload_now()
+    assert not text_models(loads[-1])  # Released in the same process (no restart).
+    assert "stay readable" in owner.status.text()
+
+
+def test_turning_ai_on_without_the_model_offers_its_download(window, monkeypatch):
+    from audio_transcriber.ai_cleanup import DEFAULT_MODEL
+
+    app, owner = window
+    install(owner.model_root, PARAKEET)
+    owner.set_ai_enabled(False)
+    asked = []
+    monkeypatch.setattr(owner, "confirm_ai_download", lambda: asked.append(1) or False)
+    owner.ai_action.trigger()
+    assert asked and not owner.ai_enabled and not owner.ai_action.isChecked()
+    assert "4.2 GB" in owner.ai_model_size()
+    calls = []
+    fake_downloads(monkeypatch, calls)
+    monkeypatch.setattr(owner, "confirm_ai_download", lambda: True)
+    owner.ai_action.trigger()
+    wait(app, lambda: owner.setup_dialog.task is None)
+    assert calls == [DEFAULT_MODEL]
+    assert owner.ai_enabled and owner.cleanup_available
+    assert choice(owner.cleanup_style) == "medium"
+    owner.setup_dialog.close()
+
+
+def test_an_explicit_off_is_kept_when_the_ai_model_finishes_downloading(window, monkeypatch):
+    import threading
+
+    from audio_transcriber.acquisition import MANIFEST, DownloadInterrupted
+    from audio_transcriber.ai_cleanup import DEFAULT_MODEL
+
+    app, owner = window
+    record_loads(owner)
+    started, release = threading.Event(), threading.Event()
+    calls = []
+
+    def download(model_id, root, *, progress, cancelled, checking=None):
+        calls.append(model_id)
+        started.set()
+        while not release.is_set():
+            if cancelled():
+                raise DownloadInterrupted("stopped")
+            time.sleep(0.01)
+        folder = root / model_id
+        folder.mkdir(parents=True, exist_ok=True)
+        for entry in MANIFEST[model_id].files:
+            (folder / entry.name).touch()
+        return folder
+
+    monkeypatch.setattr("audio_transcriber.desktop_setup.download_model", download)
+    owner.first_launch()  # Parakeet, then the AI model.
+    dialog = owner.setup_dialog
+    assert dialog.downloading(DEFAULT_MODEL)
+    started.wait(5)
+    owner.set_ai_enabled(False)  # While Parakeet downloads: the AI model is skipped.
+    assert not dialog.downloading(DEFAULT_MODEL)
+    release.set()
+    wait(app, lambda: dialog.task is None)
+    assert calls == [PARAKEET]
+    assert not owner.model_installed(DEFAULT_MODEL)
+    # Downloading it by hand while AI is off installs it but leaves AI off.
+    dialog.download_now(DEFAULT_MODEL)
+    wait(app, lambda: dialog.task is None)
+    assert owner.model_installed(DEFAULT_MODEL)
+    assert not owner.ai_enabled and not owner.cleanup_available
+    assert choice(owner.cleanup_style) == "off"
+    assert owner.format_style.currentData() == "off"
+    dialog.close()
+
+
+def test_stopping_the_ai_model_mid_download_when_ai_is_turned_off(window, monkeypatch):
+    import threading
+
+    from audio_transcriber.acquisition import DownloadInterrupted
+
+    app, owner = window
+    install(owner.model_root, PARAKEET)
+    record_loads(owner)
+    started = threading.Event()
+
+    def download(model_id, root, *, progress, cancelled, checking=None):
+        started.set()
+        deadline = time.monotonic() + 10
+        while not cancelled() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        raise DownloadInterrupted("stopped")
+
+    monkeypatch.setattr("audio_transcriber.desktop_setup.download_model", download)
+    owner.first_launch()
+    started.wait(5)
+    owner.set_ai_enabled(False)
+    dialog = owner.setup_dialog
+    wait(app, lambda: dialog.task is None)
+    assert "AI features are off" in dialog.status.text()
+    assert "did not finish" not in owner.status.text()
+    dialog.close()
+
+
+def test_uninstall_removes_the_model_and_its_cache_and_waits_for_work(window, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from audio_transcriber.ai_cleanup import DEFAULT_MODEL
+    from audio_transcriber.desktop_storage import ai_cache_locations
+
+    app, owner = window
+    install(owner.model_root, PARAKEET, DEFAULT_MODEL)
+    owner.enable_ai_defaults()
+    (owner.model_root / DEFAULT_MODEL / "openvino_model.bin").write_bytes(b"x" * 4096)
+    partial = owner.model_root / f".partial-{DEFAULT_MODEL}-0123456789abcdef"
+    partial.mkdir()
+    (partial / "piece").write_bytes(b"y" * 100)
+    for cache in ai_cache_locations(owner.store):
+        cache.mkdir(parents=True)
+        blob = cache / "model.blob"
+        blob.write_bytes(b"cache")
+        blob.chmod(0o444)  # OpenVINO writes read-only files.
+    told = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a: told.append(a[2]))
+    asked = []
+
+    def question(*args):
+        asked.append(args[2])
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(QMessageBox, "question", question)
+    restarts = []
+    owner.worker.restart = lambda between=None: restarts.append(between) or True
+    # Refused while a job runs or a model downloads.
+    owner._job_active = True
+    owner.uninstall_ai_model()
+    owner._job_active = False
+    owner.manage_models()
+    dialog = owner.setup_dialog
+
+    class Running:
+        pass
+
+    dialog.task = Running()
+    owner.uninstall_ai_model()
+    dialog.refresh_ai()
+    assert not dialog.uninstall_ai.isEnabled()
+    dialog.task = None
+    assert len(told) == 2 and not asked and not restarts
+    assert owner.model_installed(DEFAULT_MODEL)
+    # Parakeet can never be removed here.
+    dialog.models.setCurrentItem(dialog.model_item(PARAKEET))
+    assert not dialog.remove.isEnabled()
+    dialog.models.setCurrentItem(dialog.model_item(DEFAULT_MODEL))
+    assert dialog.remove.isEnabled() and dialog.uninstall_ai.isEnabled()
+    dialog.uninstall_ai.click()
+    assert asked and "frees" in asked[0]
+    assert not owner.ai_enabled and not dialog.ai_switch.isChecked()
+    # The model process restarts; the files go once the old one has exited.
+    [between] = restarts
+    assert owner.model_installed(DEFAULT_MODEL)
+    assert not text_models(owner.worker.selection)
+    between()
+    assert not (owner.model_root / DEFAULT_MODEL).exists() and not partial.exists()
+    assert not any(cache.exists() for cache in ai_cache_locations(owner.store))
+    assert owner.model_installed(PARAKEET)
+    assert "Uninstalled the AI model and freed" in owner.status.text()
+    assert not dialog.uninstall_ai.isEnabled()
+    dialog.close()
+
+
+def test_optional_speech_models_can_be_removed_unless_selected(window, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    _, owner = window
+    install(owner.model_root, PARAKEET, SMALL)
+    owner.model.setCurrentIndex(owner.model.findData(SMALL))
+    told = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a: told.append(a[2]))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.StandardButton.Yes)
+    owner.manage_models()
+    dialog = owner.setup_dialog
+    dialog.models.setCurrentItem(dialog.model_item(SMALL))
+    dialog.remove.click()
+    assert told and "selected" in told[0]
+    assert owner.model_installed(SMALL)
+    owner.model.setCurrentIndex(owner.model.findData(PARAKEET))
+    dialog.remove.click()
+    assert not (owner.model_root / SMALL).exists()
+    assert "freed" in dialog.status.text()
+    assert not dialog.remove.isEnabled()  # Nothing left to remove for Small.
+    dialog.close()
+
+
+def test_uninstall_waits_for_a_background_step_to_stop(window, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from audio_transcriber.ai_cleanup import DEFAULT_MODEL
+
+    _, owner = window
+    install(owner.model_root, PARAKEET, DEFAULT_MODEL)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a: pytest.fail(a[2]))
+    restarts = []
+    owner.worker.restart = lambda between=None: restarts.append(between) or True
+    owner.bg_job = ("lecture", ["format", "lecture", "--style", "mixed"])
+    owner.uninstall_ai_model()
+    assert not owner.ai_enabled and not restarts
+    assert "background work stops" in owner.status.text()
+    owner.bg_job = None  # As when the paused step reports back (_bg_done).
+    owner._remove_ai_model()
+    [between] = restarts
+    between()
+    assert not owner.model_installed(DEFAULT_MODEL)

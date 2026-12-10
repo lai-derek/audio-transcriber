@@ -509,7 +509,8 @@ class Fixture:
     assert window.busy
     wait_finished(app, window)
     assert window.layer.currentText() == "AI cleanup"
-    assert window.transcript.toPlainText() == "Synthetic transcript."
+    # Each block starts with a link that plays its passage.
+    assert window.transcript.toPlainText() == "▶ 0:00 Synthetic transcript."
     assert not window.edit_button.isEnabled()
     assert not window.player.seek_button.isEnabled()
     assert window.export_button.isEnabled()
@@ -529,7 +530,7 @@ class Fixture:
     assert choice(reopened.cleanup_device) == "NPU"
     reopened.library.setCurrentRow(0)
     reopened.layer.setCurrentText("AI cleanup")
-    assert reopened.transcript.toPlainText() == "Synthetic transcript."
+    assert reopened.transcript.toPlainText() == "▶ 0:00 Synthetic transcript."
     reopened.close()
 
 
@@ -645,7 +646,10 @@ class Fixture:
     assert window.layer.currentText() == "Summary"
     # Summary is shown as rendered Markdown, so the list marker lives in the document format.
     shown = window.transcript.toPlainText()
-    assert shown == "Synthetic transcript.\nAnother point has 42 samples. ⚠ check this number"
+    # The point the recording says gets its time; the other never said its words.
+    assert shown == (
+        "▶ 0:00 Synthetic transcript.\nAnother point has 42 samples. ⚠ check this number"
+    )
     assert window.transcript.document().lastBlock().textList() is not None
     assert "Summary review needed." in window.details.text()
     assert window.status.text().startswith("Summary review needed.")
@@ -679,7 +683,7 @@ class Fixture:
     wait_finished(app, window)
     session = next(iter(window.sessions.values()))
     assert window.layer.currentText() == "AI cleanup"
-    assert window.transcript.toPlainText() == "Synthetic transcript."
+    assert window.transcript.toPlainText() == "▶ 0:00 Synthetic transcript."
     assert window.store.load_transcript(session.id, "ai").transformation["style"] == "medium"
     assert window.store.load_transcript(session.id, "raw").text == "synthetic transcript"
     # Turning cleanup off for new imports does not stop rerunning it on this lecture.
@@ -777,7 +781,8 @@ def test_automatic_prose_formatting_with_cleanup_off(app, window, three_second_w
     wait_finished(app, window)
     session = next(iter(window.sessions.values()))
     assert window.layer.currentText() == "Formatted"
-    assert window.transcript.toPlainText() == "synthetic transcript"
+    # Each notes block starts with a link that plays its passage.
+    assert window.transcript.toPlainText() == "▶ 0:00\nsynthetic transcript"
     assert (
         window.store.load_transcript(session.id, "formatted").transformation["source_layer"]
         == "raw"
@@ -2007,3 +2012,310 @@ def test_damaged_history_record_does_not_break_the_cleanup_and_format_menus(
     wait_finished(app, window)
     layers = window._existing_layers(window.sessions[session_id])
     assert layers["AI"] and layers["Formatted"], window.status.text()
+
+
+def wait_playing(app, player):
+    from PySide6.QtMultimedia import QMediaPlayer
+
+    deadline = time.monotonic() + 5
+    while (
+        player.player.playbackState() != QMediaPlayer.PlaybackState.PlayingState
+        and time.monotonic() < deadline
+    ):
+        app.processEvents()
+        time.sleep(0.01)
+    return player.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+
+
+def test_clicking_a_notes_time_plays_its_passage_and_typed_copies_keep_it(
+    app, window, three_second_wav, monkeypatch
+):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtGui import QTextCursor
+    from PySide6.QtTest import QTest
+
+    from audio_transcriber.versions import load_user_text
+
+    window.player.audio.setMuted(True)
+    window.format_style.setCurrentIndex(window.format_style.findData("prose"))
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    assert window.layer.currentText() == "Formatted"
+    wait_seekable(app, window.player)
+    document = window.transcript.document()
+    link = document.firstBlock()
+    assert link.text() == "▶ 0:00"
+    assert link.begin().fragment().charFormat().anchorHref() == "seek:0.00"
+    played = []
+    window.transcript.play.connect(played.append)
+    window.show()
+    # Clicking plain text only moves the cursor.
+    text_rect = window.transcript.cursorRect(QTextCursor(document.lastBlock()))
+    QTest.mouseClick(
+        window.transcript.viewport(), Qt.MouseButton.LeftButton, pos=text_rect.center()
+    )
+    app.processEvents()
+    assert played == []
+    assert not window.player.player.isPlaying()
+    rect = window.transcript.cursorRect(QTextCursor(link))
+    point = QPoint(rect.right() + 4, rect.center().y())
+    QTest.mouseClick(window.transcript.viewport(), Qt.MouseButton.LeftButton, pos=point)
+    assert played == [0.0]
+    assert wait_playing(app, window.player)
+    window.player.player.stop()
+    # Ctrl+Enter plays from the time before the text cursor.
+    keyboard = []
+    monkeypatch.setattr(window, "play_from", keyboard.append)
+    cursor = QTextCursor(document)
+    cursor.movePosition(QTextCursor.MoveOperation.End)
+    window.transcript.setTextCursor(cursor)
+    QTest.keyClick(window.transcript, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+    assert keyboard == [0.0]
+    assert window.transcript.toPlainText() == "▶ 0:00\nsynthetic transcript"  # No new line.
+    # A typed copy keeps the link, so the time still plays after an edit.
+    window.transcript.insertPlainText(" My addition.")
+    assert window._save_edits()
+    assert (
+        "[▶ 0:00](seek:0.00)"
+        in load_user_text(window.store, window.selected_id(), "formatted").text
+    )
+    window.rendered_key = None
+    window.show_selected()
+    first = window.transcript.document().firstBlock()
+    assert first.begin().fragment().charFormat().anchorHref() == "seek:0.00"
+    # Copy all leaves the links out, so a pasted copy has no dead links.
+    window.copy_all()
+    clipboard = QApplication.clipboard().mimeData()
+    assert "▶" not in clipboard.text() and "synthetic transcript My addition." in clipboard.text()
+    assert "seek:" not in clipboard.html()
+    window.hide()
+
+
+def test_each_notes_heading_of_a_saved_lecture_plays_from_its_own_time(
+    app, window, three_second_wav, monkeypatch
+):
+    import json
+
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtGui import QTextCursor
+    from PySide6.QtTest import QTest
+
+    from audio_transcriber.desktop_ui import play_links
+
+    window.player.audio.setMuted(True)
+    window.format_style.setCurrentIndex(window.format_style.findData("prose"))
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    wait_seekable(app, window.player)
+    # A lecture saved before 0.5.0: one notes block with two headings, nothing else saved.
+    directory = window.store.session_dir(window.selected_id())
+    spoken = ["Welcome everyone.", "Good to see you.", "Right then.", "Moving on."]
+    spoken += ["Next part.", "Valves control the pressure."]
+    for layer, segments in (
+        ("raw", [(i * 0.5, i * 0.5 + 0.5, line) for i, line in enumerate(spoken)]),
+        (
+            "formatted",
+            [
+                (
+                    0.0,
+                    3.0,
+                    "## Introduction\n\n- Welcome everyone\n\n"
+                    "## Valves\n\n- Valves control the pressure",
+                )
+            ],
+        ),
+    ):
+        path = directory / f"{layer}-transcript.json"
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        saved["segments"] = [{"start": s, "end": e, "text": t} for s, e, t in segments]
+        path.write_text(json.dumps(saved), encoding="utf-8")
+    window.rendered_key = None
+    window.show_selected()
+    document = window.transcript.document()
+    links = play_links(document)
+    assert [href for _, _, href in links] == ["seek:0.00", "seek:1.50"]
+    played = []
+    window.transcript.play.connect(played.append)
+    window.show()
+    second = document.findBlock(links[1][0])
+    rect = window.transcript.cursorRect(QTextCursor(second))
+    QTest.mouseClick(
+        window.transcript.viewport(),
+        Qt.MouseButton.LeftButton,
+        pos=QPoint(rect.right() + 4, rect.center().y()),
+    )
+    assert played == [1.5]
+    assert wait_playing(app, window.player)
+    assert window.player.player.position() >= 1400
+    window.player.player.stop()
+    # Ctrl+Enter on a heading plays from that heading's own time, below it.
+    keyboard = []
+    monkeypatch.setattr(window, "play_from", keyboard.append)
+    window.transcript.setTextCursor(QTextCursor(second.previous()))
+    assert window.transcript.textCursor().block().text() == "Valves"
+    QTest.keyClick(window.transcript, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+    assert keyboard == [1.5]
+    window.hide()
+
+
+def test_a_summary_point_plays_from_its_passage(app, window, three_second_wav, monkeypatch):
+    import json
+
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtGui import QTextCursor
+    from PySide6.QtTest import QTest
+
+    from audio_transcriber.desktop_ui import play_links
+
+    window.player.audio.setMuted(True)
+    window.format_style.setCurrentIndex(window.format_style.findData("prose"))
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    wait_seekable(app, window.player)
+    # A summary saved before 0.5.0; the times come from the Original transcript.
+    directory = window.store.session_dir(window.selected_id())
+    spoken = ["Welcome everyone.", "Good to see you.", "Right then.", "Moving on."]
+    spoken += ["Next part.", "Valves control the pressure."]
+    raw = json.loads((directory / "raw-transcript.json").read_text(encoding="utf-8"))
+    raw["segments"] = [
+        {"start": i * 0.5, "end": i * 0.5 + 0.5, "text": line} for i, line in enumerate(spoken)
+    ]
+    (directory / "raw-transcript.json").write_text(json.dumps(raw), encoding="utf-8")
+    summary = json.loads((directory / "formatted-transcript.json").read_text(encoding="utf-8"))
+    summary["segments"] = [
+        {
+            "start": 0.0,
+            "end": 3.0,
+            "text": "- Valves control the pressure\n- Budget approval needs a vote",
+        }
+    ]
+    (directory / "summary-transcript.json").write_text(json.dumps(summary), encoding="utf-8")
+    window._show_layer("Summary")
+    window.rendered_key = None
+    window.show_selected()
+    assert window.layer.currentData() == "Summary"
+    document = window.transcript.document()
+    links = play_links(document)
+    assert [href for _, _, href in links] == ["seek:2.00"]  # The unsaid point has none.
+    played = []
+    window.transcript.play.connect(played.append)
+    window.show()
+    rect = window.transcript.cursorRect(QTextCursor(document.findBlock(links[0][0])))
+    QTest.mouseClick(
+        window.transcript.viewport(),
+        Qt.MouseButton.LeftButton,
+        pos=QPoint(rect.right() + 4, rect.center().y()),
+    )
+    assert played == [2.0]
+    assert wait_playing(app, window.player)
+    assert window.player.player.position() >= 1900
+    window.player.player.stop()
+    keyboard = []
+    monkeypatch.setattr(window, "play_from", keyboard.append)
+    cursor = QTextCursor(document)
+    cursor.movePosition(QTextCursor.MoveOperation.End)
+    window.transcript.setTextCursor(cursor)
+    QTest.keyClick(window.transcript, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+    assert keyboard == [2.0]  # The point before has the nearest time.
+    window.copy_all()
+    clipboard = QApplication.clipboard().mimeData()
+    assert "▶" not in clipboard.text() and "seek:" not in clipboard.html()
+    assert "Valves control the pressure" in clipboard.text()
+    window.hide()
+
+
+def test_transcript_tab_times_play_copy_and_survive_typing(
+    app, window, three_second_wav, tmp_path, monkeypatch
+):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QTextCursor
+    from PySide6.QtTest import QTest
+
+    from audio_transcriber.versions import load_user_text
+
+    use_fixture_model(monkeypatch, window, tmp_path, NOTES_FIXTURE)
+    install_cleanup_placeholder(window)
+    select(window.cleanup_style, "light")
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    window._show_layer("AI")
+    assert window.transcript.toPlainText() == "▶ 0:00 Synthetic transcript."
+    window.copy_all()
+    clipboard = QApplication.clipboard().mimeData()
+    assert clipboard.text() == "Synthetic transcript." and "seek:" not in clipboard.html()
+    keyboard = []
+    monkeypatch.setattr(window, "play_from", keyboard.append)
+    window.transcript.setFocus()
+    cursor = QTextCursor(window.transcript.document())
+    cursor.movePosition(QTextCursor.MoveOperation.End)
+    window.transcript.setTextCursor(cursor)
+    QTest.keyClick(window.transcript, Qt.Key.Key_Enter, Qt.KeyboardModifier.ControlModifier)
+    assert keyboard == [0.0]
+    QTest.keyClicks(window.transcript, " Mine.")
+    assert window._save_edits()
+    typed = load_user_text(window.store, window.selected_id(), "ai").text
+    assert typed == "[▶ 0:00](seek:0.00) Synthetic transcript. Mine."
+    window.rendered_key = None
+    window.show_selected()
+    assert window.transcript.toPlainText() == "▶ 0:00 Synthetic transcript. Mine."
+    assert window.transcript.linked_text() == typed
+    destination = tmp_path / "typed.txt"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (str(destination), ""))
+    window.export_as("text")
+    assert destination.read_text(encoding="utf-8") == "Synthetic transcript. Mine.\n"
+
+
+@pytest.mark.parametrize("markdown", [False, True])
+def test_typing_right_after_a_time_does_not_extend_it(app, markdown):
+    from PySide6.QtGui import QTextCursor, QTextDocument
+    from PySide6.QtTest import QTest
+
+    from audio_transcriber.desktop_ui import TranscriptBox, style_markdown
+
+    box = TranscriptBox()
+    if markdown:
+        style_markdown(box.document(), "[▶ 0:00](seek:0.00)\n\nNotes.", box.palette())
+    else:
+        box.show_linked_text("[▶ 0:00](seek:0.00) Words.")
+    for position, typed in ((len("▶ 0:00"), "X"), (0, "Y")):
+        cursor = QTextCursor(box.document())
+        cursor.setPosition(position)
+        box.setTextCursor(cursor)
+        QTest.keyClicks(box, typed)
+    if markdown:
+        saved = box.document().toMarkdown(QTextDocument.MarkdownFeature.MarkdownNoHTML)
+        assert saved.startswith("Y[▶ 0:00](seek:0.00)X\n")
+    else:
+        assert box.linked_text() == "Y[▶ 0:00](seek:0.00)X Words."
+    box.deleteLater()
+
+
+def test_older_typed_copies_and_plain_text_without_times_still_load(app, window, three_second_wav):
+    from audio_transcriber.versions import save_user_text
+
+    window.format_style.setCurrentIndex(window.format_style.findData("prose"))
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    session_id = window.selected_id()
+    save_user_text(window.store, session_id, "formatted", "My notes, typed before 0.5.0.\n", None)
+    window.rendered_key = None
+    window.show_selected()
+    assert window.transcript.toPlainText() == "My notes, typed before 0.5.0."
+    assert window.transcript.link_before_cursor() is None
+    window.play_from_cursor()  # Nothing to play from: says so instead of failing.
+    assert "no time" in window.status.text()
+
+
+def test_quitting_ends_the_model_process(app, tmp_path):
+    (tmp_path / "models").mkdir()
+    window = LectureWindow(tmp_path / "library", tmp_path / "models")
+    window.worker.load([])
+    deadline = time.monotonic() + 15
+    while not window.worker.running and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    assert window.worker.running
+    process = window.worker.process
+    window.close()
+    assert not window.worker.running
+    assert process.exitStatus() == process.ExitStatus.NormalExit  # It exited; not killed.

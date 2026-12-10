@@ -5,10 +5,10 @@
 <h1>Getting started</h1>
 <ol>
 <li>Open <strong>Audio Transcriber</strong> from its desktop shortcut or the Start menu.</li>
-<li>On first launch the app downloads every model: the English speech models first
-(Parakeet v2, the recommended one, then Whisper Small and Whisper Base), then the AI
-cleanup model (about 4.5 GB). <strong>Manage models</strong> shows progress; you can close it
-and downloads continue. An interrupted download continues where it left off.</li>
+<li>On first launch the app downloads its models: the Parakeet v2 speech model (631 MB)
+first, then the AI cleanup model (4.2 GB). <strong>Manage models</strong> shows progress; you can close it
+and downloads continue. An interrupted download continues where it left off. Whisper Small
+and Whisper Base are optional downloads in <strong>Manage models</strong>.</li>
 <li>Once a speech model is ready, choose <strong>Import audio</strong>, or drag audio files onto the window.</li>
 <li>Read the result, then use <strong>Copy all</strong> or <strong>Export</strong> to save text, Markdown, subtitles, or data.</li>
 </ol>
@@ -16,8 +16,10 @@ and downloads continue. An interrupted download continues where it left off.</li
 <h2>Reading and correcting</h2>
 <p>Each lecture opens on its most finished version. The tabs above the text switch between
 <strong>Original</strong> (speech recognition output), <strong>Transcript</strong> (tidied by the AI),
-<strong>Notes</strong>, and <strong>Summary</strong>. On Original, click a line to move the audio there;
-<strong>Ctrl+Space</strong> plays and pauses.</p>
+<strong>Notes</strong>, and <strong>Summary</strong>. On Original, click a line to move the audio there.
+On Transcript, Notes, and Summary, click the <strong>▶ 12:34</strong> time at a passage, under a heading, or before a point to play it;
+<strong>Ctrl+Enter</strong> plays from the text cursor, and <strong>Ctrl+Space</strong> plays and pauses.
+<strong>Copy all</strong> and exports leave those times out.</p>
 <p>Type in any tab to correct it; changes save on their own. Corrections to Original are saved in
 an <strong>Edited</strong> tab. On AI versions, <strong>Undo my edits</strong> brings back
 the AI's version. <strong>Ctrl + mouse wheel</strong> changes the text size.</p>
@@ -29,6 +31,9 @@ to another level or style (the style applies to Notes and Summary);
 the other note and summary styles are prepared in the background, so those switches are instant.
 Settings for new imports, models, and devices are under <strong>Settings</strong>.
 Transcription works without the cleanup model. Check AI text against the Original tab and the audio.</p>
+<p>To work without AI, turn off <strong>Settings → AI features</strong>: the AI model is then neither
+loaded nor downloaded, and earlier AI results stay readable. <strong>Uninstall AI model</strong>, next to
+the same switch in <strong>Manage models</strong>, deletes the model to free space.</p>
 <p>Selected models stay loaded while the app is open, including when minimized. Closing the app
 releases their memory. AI cleanup needs several GiB of RAM. Choose what is prepared under
 <strong>Settings → Prepare in the background</strong>, or turn it all off to reduce background work.</p>

@@ -266,3 +266,30 @@ def test_output_before_start_and_a_wrong_completion_leave_the_job_pending(worker
     worker._read()
     assert seen == ["ready é\n", (-1, False)]
     assert not worker.pending
+
+
+def test_a_restart_frees_the_process_and_runs_what_was_asked_meanwhile(app, worker, tmp_path):
+    worker.load(SELECTION)
+    assert until(app, lambda: worker.statuses and not worker.pending)
+    old = worker.process.processId()
+    between = []
+    assert worker.restart(lambda: between.append(worker.running))
+    queued = Job(worker, tmp_path, "queued")  # Asked for while the old process exits.
+    assert worker.waiting
+    speech_only = [{**SELECTION[0], "kind": "speech"}]
+    worker.load(speech_only)  # The new process loads the latest selection.
+    queued.go.touch()
+    assert until(app, lambda: queued.results)
+    assert between == [False]  # Ran once the old process had exited.
+    assert queued.results == [(0, False)] and queued.output.strip() == "ran queued"
+    assert worker.process.processId() != old
+    assert worker.statuses == [f"Loaded {SELECTION}.", f"Loaded {speech_only}."]
+
+
+def test_a_restart_waits_for_running_jobs(app, worker, tmp_path):
+    running = Job(worker, tmp_path, "running")
+    assert not worker.restart()
+    running.go.touch()
+    assert until(app, lambda: running.results)
+    assert worker.restart()
+    assert until(app, lambda: not worker.restarting and worker.running)

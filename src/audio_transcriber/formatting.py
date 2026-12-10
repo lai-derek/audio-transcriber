@@ -31,6 +31,85 @@ PROMPT_VERSION = "format-v6"
 NOTES_CHARS = 3000  # Source characters per notes request (about 750 tokens).
 FLAG = " ⚠ check this number"  # Appended to a line whose number the recording never gave.
 FALLBACK = {"empty-output", "runaway-output", "large-addition"}  # These keep the source.
+# The app starts each Notes heading and Transcript block with a link to its passage
+# ("[▶ 12:34](seek:754.20)") that the player follows. Typed copies keep the links;
+# exports and Copy all drop them.
+PLAY_LINK = re.compile(r'\[[^\]\n]*\]\(seek:\d+(?:\.\d+)?(?:[ \t]+"[^"\n]*")?\)')
+PLAY_LINE = re.compile(rf"(?m)^[ \t]*{PLAY_LINK.pattern}[ \t]*(?:\n[ \t]*(?:\n|$)|\n|$)")
+
+
+def play_link(segment: Segment, clock: Callable[[float], str]) -> str:
+    """The block's play link, or "" when it has no real time range (end after start)."""
+    if not (0 <= segment.start < segment.end) or segment.end == float("inf"):
+        return ""
+    return seek_link(segment.start, clock)
+
+
+def seek_link(start: float, clock: Callable[[float], str]) -> str:
+    return f"[▶ {clock(start)}](seek:{start:.2f})"
+
+
+def linked_notes(
+    segments: tuple[Segment, ...],
+    clock: Callable[[float], str],
+    source: tuple[Segment, ...] = (),
+) -> str:
+    """Notes Markdown with a play link on its own line under each heading the transcript
+    (source) places, and at the top of a block that opens without a heading."""
+    from .alignment import HEADINGS, heading_times
+
+    parts = []
+    for segment, starts in zip(segments, heading_times(segments, source), strict=True):
+        text = segment.text.strip()
+        link = play_link(segment, clock)
+        if not text or not link:
+            parts.append(text)
+            continue
+        headings = list(HEADINGS.finditer(text))
+        ends = [*(heading.start() for heading in headings), len(text)]
+        pieces = [] if ends[0] == 0 else [link, text[: ends[0]]]
+        for heading, start, end in zip(headings, starts, ends[1:], strict=True):
+            line = "" if start is None else seek_link(start, clock)
+            pieces += [heading[0], line, text[heading.end() : end]]
+        parts.append("\n\n".join(filter(None, (piece.strip("\n") for piece in pieces))))
+    return "\n\n".join(parts)
+
+
+def linked_summary(
+    segments: tuple[Segment, ...],
+    clock: Callable[[float], str],
+    source: tuple[Segment, ...] = (),
+) -> str:
+    """Summary Markdown with a play link at the start of each point the transcript
+    (source) clearly holds."""
+    from .alignment import POINT_START, point_times, summary_points
+
+    lines = "\n\n".join(segment.text for segment in segments).splitlines()
+    points = summary_points("\n".join(lines))
+    for (index, _), start in zip(
+        points, point_times([text for _, text in points], source), strict=True
+    ):
+        if start is not None:
+            marker = POINT_START.match(lines[index])
+            cut = marker.end() if marker else 0
+            lines[index] = f"{lines[index][:cut]}{seek_link(start, clock)} {lines[index][cut:]}"
+    return "\n".join(lines)
+
+
+def linked_transcript(segments: tuple[Segment, ...], clock: Callable[[float], str]) -> str:
+    """Cleaned-up paragraphs, each starting with its block's play link."""
+    parts = []
+    for segment in segments:
+        link = play_link(segment, clock)
+        text = segment.text.strip()
+        parts.append(f"{link} {text}" if link and text else text)
+    return "\n\n".join(parts)
+
+
+def strip_play_links(text: str) -> str:
+    """The text without the app's play links (a link alone on its line goes with its
+    line), for exports and copying."""
+    return re.sub(rf"{PLAY_LINK.pattern}[ \t]?", "", PLAY_LINE.sub("", text))
 
 
 def formatting_prompt(style: str) -> str:

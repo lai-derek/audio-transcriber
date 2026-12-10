@@ -166,7 +166,7 @@ on every silence or noise input.
 
 An initial 1.5B model lost a corrected date without triggering the checks. The
 chosen Qwen2.5 7B INT4 model handled targeted pilot examples better, at about
-4.5 GB of downloads and several GiB of RAM. The model-size choice rests on this
+4.2 GB of downloads (4,482,719,434 bytes) and several GiB of RAM. The model-size choice rests on this
 small pilot. [Pilot](../host-validation/evidence/2026-10-02/ai-cleanup/README.md).
 
 The 7B model ran 25 matched configurations twice per device with the cleanup-v2
@@ -332,6 +332,88 @@ contradicted, and the TED questions stayed questions; one remark in recording 15
 still read backwards. The range
 false mark ("5,000 to 72,000" for "five to seven thousand") was fixed after this run.
 Headings remain frequent (TED structured: 34 for 755 words).
+
+## Notes: a play time for each heading (December 9, 2026)
+
+A notes block covers 2–3 minutes and often several headings, but only the block start
+is saved. Each heading's time is now estimated when the notes are shown, with no AI
+and nothing new saved, so older lectures get the times too
+(`alignment.heading_times`). A block's heading sections are matched in order to the
+Original transcript segments inside the block, by content words (stopwords dropped,
+plural and tense endings trimmed) and numbers by value ("2,400" matches "two thousand
+four hundred"), each weighted by how rare it is in the recording. The best in-order
+split is found by dynamic programming. A segment also counts the next segment's
+match, and the link goes one segment before the matched words to catch a lead-in
+such as "Moving on to…". A block's opening heading keeps the block start. A heading
+whose first four segments match with a support below **0.3** gets no link. The
+**Ctrl+Enter** key then plays from the heading above.
+
+**Fallback.** A weak heading gets no link, rather than the previous heading's or the
+block's time. A borrowed time would look like the heading's own time, and Ctrl+Enter
+already falls back to the link above.
+
+**Test set.** All 10 lectures in the owner's library that have notes (read-only
+copies), 87 headings in all, 19 of them opening a block. For each heading, its true
+start in the transcript was marked by hand. A link counts as **correct** if it lands
+at that start or up to 15 s before it. It is **early** if more than 15 s before,
+**late** if after the start, and **wrong** if it lands in a different passage. The
+cutoff was chosen on the same set, so these figures are optimistic.
+
+| Support cutoff | Headings with a link | Correct among links | Early | Late | Wrong |
+|---|---:|---:|---:|---:|---:|
+| none | 87/87 | 80 (92.0%) | 3 | 3 | 1 |
+| 0.2 | 80/87 | 76 (95.0%) | 1 | 2 | 1 |
+| **0.3 (chosen)** | **79/87** | **76 (96.2%)** | 0 | 2 | 1 |
+| 0.4 | 76/87 | 74 (97.4%) | 0 | 2 | 0 |
+
+At 0.3, 57 of the 60 placed (not opening) headings with a link are correct. Of the 8
+headings left without a link, 4 would have been correct. Failures:
+
+- **Wrong:** "Types of multiple sclerosis" was written under a block that never
+  discusses it. The topic came minutes earlier, partly in a stretch the speech model
+  missed, and the link went to a treatment passage.
+- **Late:** "Therapy Options" landed on the answer, 13 s after the listener question
+  that starts it. "Interventions" repeats a point made just before and landed 7 s
+  late.
+- **Hidden by the cutoff:** "Complexity of Schizophrenia", which the notes put after
+  "Societal Stigma" although it was said before. Two headings would have been 18–23 s
+  early. Sentence-fragment headings in format-v3 notes, such as "But how the", share
+  no words with the transcript.
+
+Time to lay out the notes with heading times: 8 ms for the longest lecture (17
+minutes, 315 segments), so nothing is cached.
+
+**Summary points.** Each summary point (a list item with its sub-items, or a
+paragraph) is matched against every 20-second stretch of the whole transcript
+(`alignment.point_times`). A point gets a link only when its best stretch holds at
+least **0.4** of its weighted words and at least **0.2** more than the best stretch 20 s
+or more away. Below that, a point gets no link, as does one said in two places. The
+link goes one segment before the first matched words. All 194 points in the 9
+lectures with a summary were marked by hand and scored with the same rules as the
+headings:
+
+| Coverage, lead over runner-up | Points with a link | Correct among links |
+|---|---:|---:|
+| 0.3, 0.1 | 128 (66%) | 86.7% |
+| **0.4, 0.2 (shipped)** | **110 (57%)** | **90.9%** (4 early, 6 late) |
+| 0.5, 0.2 | 96 (49%) | 90.6% |
+| 0.7, 0.3 | 67 (35%) | 92.5% |
+
+**Decision.** The owner shipped summary links at 0.4 and 0.2, accepting a narrow pass
+on the same data the cutoffs were tuned on. Two caveats remain:
+
+- When the cutoff was chosen with each lecture left out and then applied to that
+  lecture, 88.9% of links were correct and 56% of points were linked, below the 90%
+  bar.
+- Every scored summary came from older prompts that wrote long outlines. The current
+  prompt (summary-v9) writes up to three takeaways that merge passages, and is barely
+  represented. On the one lecture that has such a summary, neither point reached the
+  cutoff, so these summaries will often have few or no links.
+
+Typical misses were a short point matching an earlier mention of the same words
+(single-word points such as "Delusions" are usually stopped by the runner-up rule),
+and "Recent events often forgotten" matching a different question that used the same
+words. Matching takes about 11 ms for the longest lecture.
 
 ## Audio cuts: fixed 30 seconds, zero overlap
 

@@ -15,6 +15,8 @@ manual-edit revisions, AI cleanup history, settings, checkpoints, and exports th
 Cleanup compilation caches are stored under `cache/cleanup` in the library.
 Selected models remain loaded in memory while the app is open, including when
 minimized. Exiting stops the model worker and releases that memory.
+**Settings → AI features** turned off keeps the AI model from loading or downloading;
+**Uninstall AI model** deletes the model and its compilation caches.
 
 Choose a folder outside the repository. The app does not prevent an override
 from pointing into Git or a synced directory, and it does not yet warn about
@@ -76,7 +78,8 @@ contain transcript text and local paths; review them before sharing.
 These actions request downloads; they do not intentionally upload your lecture
 recordings or transcripts. Remote services receive the normal request metadata,
 including the requesting IP address. Ordinary transcription and cleanup do not download
-missing models automatically.
+missing models automatically. The desktop app's first launch downloads the speech
+model and, unless **Settings → AI features** is off, the AI model.
 
 ## Sharing diagnostics and deleting data
 

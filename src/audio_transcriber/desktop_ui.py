@@ -30,7 +30,9 @@ from PySide6.QtGui import (
     QDesktopServices,
     QDragEnterEvent,
     QDropEvent,
+    QKeyEvent,
     QKeySequence,
+    QMouseEvent,
     QPalette,
     QShortcut,
     QStandardItemModel,
@@ -91,6 +93,7 @@ from .desktop_setup import (
     choice,
     model_choice,
     select,
+    size_text,
 )
 from .desktop_storage import StorageDialog, ai_cache_locations
 from .desktop_trash import TrashDialog
@@ -110,6 +113,13 @@ from .editing import (
     save_segment_edit,
 )
 from .export import ExportError, write_export
+from .formatting import (
+    PLAY_LINK,
+    linked_notes,
+    linked_summary,
+    linked_transcript,
+    strip_play_links,
+)
 from .link_import import (
     DEFAULT_LINK_BROWSER,
     LINK_BROWSERS,
@@ -124,6 +134,7 @@ from .link_import import (
 from .media import resolve_ffmpeg
 from .models import Segment, Session
 from .pipeline import RESUMABLE_STATUSES
+from .reclaim import folder_bytes, model_folders, remove_model
 from .storage import SessionStore, atomic_json
 from .summary import summary_review_message
 from .trash import BUSY_STATUSES, TRASH_DAYS, TrashError, empty_trash, trash_lecture
@@ -203,10 +214,203 @@ def timestamp(seconds: float) -> str:
     return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
 
 
+def play_link_format(link: QTextCharFormat, palette: QPalette, href: str = "") -> None:
+    """A play link: link-coloured, small, not underlined. (No tooltip: a typed copy
+    would save it as the link's Markdown title.)"""
+    link.setAnchor(True)
+    if href:
+        link.setAnchorHref(href)
+    link.setForeground(palette.color(QPalette.ColorRole.Link))
+    link.setFontUnderline(False)
+    link.setProperty(QTextFormat.Property.FontSizeAdjustment, -1)
+
+
+def style_markdown(document: QTextDocument, text: str, palette: QPalette) -> None:
+    """Notes and summaries; headings a modest step above the text instead of Qt's
+    default, which made top headings about twice the body size."""
+    document.setMarkdown(text, QTextDocument.MarkdownFeature.MarkdownNoHTML)
+    document.setIndentWidth(22)  # Qt's 40 px per level pushed bullets far right.
+    links: list[tuple[int, int]] = []  # (position, length) of each play link
+    block = document.begin()
+    while block.isValid():
+        listed = block.textList()
+        if listed is not None:
+            # Every list is styled by its depth. (Skipping lists already seen by id()
+            # failed: Qt hands out fresh wrappers whose ids get reused.)
+            marker = listed.format()
+            if marker.style() in (
+                QTextListFormat.Style.ListDisc,
+                QTextListFormat.Style.ListCircle,
+                QTextListFormat.Style.ListSquare,
+            ):
+                marker.setStyle(
+                    (
+                        QTextListFormat.Style.ListDisc,
+                        QTextListFormat.Style.ListCircle,
+                        QTextListFormat.Style.ListSquare,
+                    )[min(2, max(0, marker.indent() - 1))]
+                )
+                listed.setFormat(marker)
+        fragments = block.begin()
+        while not fragments.atEnd():
+            fragment = fragments.fragment()
+            if fragment.charFormat().anchorHref().startswith("seek:"):
+                links.append((fragment.position(), fragment.length()))
+            fragments += 1
+        level = block.blockFormat().headingLevel()
+        if level:
+            heading = QTextCharFormat()
+            # Size steps: 1 = large, 0 = normal (bold still marks lower levels).
+            heading.setProperty(QTextFormat.Property.FontSizeAdjustment, 1 if level <= 2 else 0)
+            cursor = QTextCursor(block)
+            cursor.movePosition(
+                QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor
+            )
+            cursor.mergeCharFormat(heading)
+        block = block.next()
+    for position, length in links:
+        cursor = QTextCursor(document)
+        cursor.setPosition(position)
+        cursor.setPosition(position + length, QTextCursor.MoveMode.KeepAnchor)
+        quiet = QTextCharFormat()
+        play_link_format(quiet, palette)
+        cursor.mergeCharFormat(quiet)
+
+
+def play_links(document: QTextDocument) -> list[tuple[int, int, str]]:
+    """(position, length, href) of each play link, in document order."""
+    found = []
+    block = document.begin()
+    while block.isValid():
+        fragments = block.begin()
+        while not fragments.atEnd():
+            fragment = fragments.fragment()
+            href = fragment.charFormat().anchorHref()
+            if fragment.charFormat().isAnchor() and href.startswith("seek:"):
+                found.append((fragment.position(), fragment.length(), href))
+            fragments += 1
+        block = block.next()
+    return found
+
+
+def seek_seconds(href: str) -> float | None:
+    try:
+        seconds = float(href.removeprefix("seek:"))
+    except ValueError:
+        return None
+    return seconds if href.startswith("seek:") and 0 <= seconds < float("inf") else None
+
+
 class TranscriptBox(QTextEdit):
-    """The transcript text; Ctrl + mouse wheel asks for bigger or smaller text."""
+    """The transcript text. Ctrl + mouse wheel asks for bigger or smaller text; clicking
+    a play link ("seek:<seconds>") asks to play from there, and Ctrl+Enter asks to play
+    from the text cursor."""
 
     zoom = Signal(int)
+    play = Signal(float)
+    play_here = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.viewport().setMouseTracking(True)  # The hand cursor over play links.
+        self.pressed_link = ""
+        self.over_link = False
+        self.text_cursor_shape = Qt.CursorShape.IBeamCursor
+        self.currentCharFormatChanged.connect(self._leave_link)
+
+    def play_link(self, position: QPoint) -> str:
+        link = self.anchorAt(position)
+        return link if seek_seconds(link) is not None else ""
+
+    def _leave_link(self, current: QTextCharFormat) -> None:
+        """Typing next to a play link must not become part of it."""
+        if (
+            current.isAnchor()
+            and current.anchorHref().startswith("seek:")
+            and not self.textCursor().hasSelection()  # Would reformat the selection.
+        ):
+            plain = QTextCharFormat(current)
+            for link_property in (
+                QTextFormat.Property.IsAnchor,
+                QTextFormat.Property.AnchorHref,
+                QTextFormat.Property.AnchorName,
+            ):
+                plain.clearProperty(link_property)  # An empty link is still saved as one.
+            plain.clearForeground()
+            plain.setFontUnderline(False)
+            plain.clearProperty(QTextFormat.Property.FontSizeAdjustment)
+            self.setCurrentCharFormat(plain)
+
+    def linked_text(self) -> str:
+        """The plain text with each play link written as "[▶ 0:00](seek:0.00)"."""
+        text = self.document().toPlainText()
+        for position, length, href in reversed(play_links(self.document())):
+            end = position + length
+            text = f"{text[:position]}[{text[position:end]}]({href}){text[end:]}"
+        return text
+
+    def show_linked_text(self, text: str) -> None:
+        """Plain text whose "[▶ 0:00](seek:0.00)" links become play links."""
+        cursor = QTextCursor(self.document())
+        plain = QTextCharFormat()
+        start = 0
+        for match in PLAY_LINK.finditer(text):
+            cursor.insertText(text[start : match.start()], plain)
+            label, _, href = match[0][1:-1].partition("](")
+            link = QTextCharFormat()
+            play_link_format(link, self.palette(), href.split()[0])
+            cursor.insertText(label, link)
+            start = match.end()
+        cursor.insertText(text[start:], plain)
+
+    def link_before_cursor(self) -> float | None:
+        """The time of the last play link at or before the text cursor; on a heading, its
+        own link (on the line below it)."""
+        block = self.textCursor().block()
+        position = self.textCursor().position()
+        if block.blockFormat().headingLevel() and block.next().isValid():
+            position = block.next().position()
+        before = [href for at, _, href in play_links(self.document()) if at <= position]
+        return seek_seconds(before[-1]) if before else None
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        self.pressed_link = self.play_link(event.position().toPoint())
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        super().mouseReleaseEvent(event)
+        link, self.pressed_link = self.pressed_link, ""
+        seconds = seek_seconds(link)
+        if (
+            event.button() == Qt.MouseButton.LeftButton
+            and seconds is not None
+            and link == self.play_link(event.position().toPoint())
+            and not self.textCursor().hasSelection()  # A drag selects instead.
+        ):
+            self.play.emit(seconds)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        super().mouseMoveEvent(event)
+        over = bool(self.play_link(event.position().toPoint()))
+        if over != self.over_link:
+            self.over_link = over
+            if over:
+                self.text_cursor_shape = self.viewport().cursor().shape()
+                self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
+                self.viewport().setToolTip("Play from here (Ctrl+Enter from the keyboard)")
+            else:
+                self.viewport().setCursor(self.text_cursor_shape)
+                self.viewport().setToolTip("")
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and (
+            event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+            == Qt.KeyboardModifier.ControlModifier
+        ):
+            self.play_here.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def wheelEvent(self, event: QWheelEvent) -> None:
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
@@ -272,6 +476,10 @@ class LectureWindow(QMainWindow):
         self.dictation_window: DictationWindow | None = None
         self.closing = False
         self.setup_dialog: ModelDialog | None = None
+        # Settings → AI features. Off: no AI steps, the AI model is neither loaded nor
+        # downloaded, and earlier AI results stay readable.
+        self.ai_enabled = settings.get("ai_features") != "off"
+        self.pending_uninstall = ""  # The AI model to remove once background work stops.
         self.job_kind = "transcription"
         self.cleanup_written = False
         self.ai_step = ""
@@ -586,7 +794,9 @@ class LectureWindow(QMainWindow):
         self.player = LecturePlayer()
         self.player.seek_button.clicked.connect(self.seek_selected_segment)
         self.player.seek_button.hide()  # Clicking a line in Original or Edited seeks there.
-        self.player.play_button.setToolTip("Play or pause the recording (Ctrl+Space).")
+        self.player.play_button.setToolTip(
+            "Play or pause the recording (Ctrl+Space). Ctrl+Enter plays from the text cursor."
+        )
         self.player.player.positionChanged.connect(self._highlight_playing)
         self.segment_starts: list[float] = []
         self.cursor_segment = -1
@@ -681,6 +891,11 @@ class LectureWindow(QMainWindow):
         self.transcript.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.transcript.customContextMenuRequested.connect(self._transcript_menu)
         self.transcript.zoom.connect(lambda step: self.set_text_size(self.text_size + step))
+        self.transcript.play.connect(self.play_from)
+        self.transcript.play_here.connect(self.play_from_cursor)
+        # Copy all builds its clipboard text here, without the play links.
+        self.copy_box = QTextEdit(self)
+        self.copy_box.hide()
         # Version tabs sit on the top edge of the text they switch.
         page = QVBoxLayout()
         page.setSpacing(0)
@@ -762,6 +977,20 @@ class LectureWindow(QMainWindow):
             self._choice_menu(settings_menu, "Speech device", self.device),
         ]
         settings_menu.addSeparator()
+        self.ai_action = settings_menu.addAction("AI features")
+        self.ai_action.setCheckable(True)
+        self.ai_action.setChecked(self.ai_enabled)
+        self.ai_action.setToolTip(
+            "AI cleanup, notes with headings, summaries, and dictation cleanup. Off: the AI "
+            "model is not loaded or downloaded; earlier AI results stay readable."
+        )
+        self.ai_action.toggled.connect(self.set_ai_enabled)
+        self.uninstall_ai_action = settings_menu.addAction(
+            "Uninstall AI model…", self.uninstall_ai_model
+        )
+        self.uninstall_ai_action.setToolTip(
+            "Delete the AI model and its compiled cache to free space, and turn AI features off."
+        )
         self.choice_menus += [
             self._choice_menu(settings_menu, "AI model", self.cleanup_model),
             self._choice_menu(settings_menu, "AI device", self.cleanup_device),
@@ -882,7 +1111,188 @@ class LectureWindow(QMainWindow):
 
     @property
     def cleanup_available(self) -> bool:
-        return self.model_installed(str(self.cleanup_model.currentData()))
+        """AI features are on and the AI model is installed."""
+        return self.ai_enabled and self.model_installed(str(self.cleanup_model.currentData()))
+
+    def ai_ready(self, model_id: str) -> bool:
+        """Whether AI steps may use this text model (AI features on, model installed)."""
+        return self.ai_enabled and self.model_installed(model_id)
+
+    def setup_models(self) -> tuple[str, ...]:
+        """What automatic setup downloads; not the AI model while AI features are off."""
+        return tuple(m for m in SETUP_MODELS if self.ai_enabled or m != DEFAULT_MODEL)
+
+    @property
+    def ai_model_downloading(self) -> bool:
+        dialog = self.setup_dialog
+        return dialog is not None and dialog.downloading(str(self.cleanup_model.currentData()))
+
+    def ai_model_size(self) -> str:
+        spec = MANIFEST.get(str(self.cleanup_model.currentData()))
+        return size_text(spec.download_bytes) if spec else "several GB"
+
+    def set_ai_enabled(self, enabled: bool) -> None:
+        """Settings → AI features. Turning it on without the AI model offers its download."""
+        model = str(self.cleanup_model.currentData())
+        if enabled and not self.ai_enabled:
+            downloading = self.ai_model_downloading
+            if not self.model_installed(model) and not downloading:
+                if not self.confirm_ai_download():
+                    self._sync_ai_controls()
+                    self.status.setText("AI features stay off.")
+                    return
+                self.ai_enabled = True
+                self._save_ai_setting()
+                self.manage_models()
+                if self.setup_dialog is not None:
+                    self.setup_dialog.download_now(model)
+                self.status.setText(
+                    "Downloading the AI model. You can keep working; Manage models shows "
+                    "progress. AI features start once it is ready."
+                )
+            else:
+                self.ai_enabled = True
+                self._save_ai_setting()
+                self.enable_ai_defaults()
+                self.status.setText(
+                    "AI features are on. They start once the AI model finishes downloading."
+                    if downloading
+                    else "AI features are on."
+                )
+        elif not enabled and self.ai_enabled:
+            self.ai_enabled = False
+            self._save_ai_setting()
+            # Nothing more is prepared in the background; a running step stops after its
+            # current block and is not tried again.
+            self.background.clear()
+            self.pause_background()
+            self._update_background_label()
+            if self.setup_dialog is not None:
+                self.setup_dialog.skip(model)  # Setup no longer downloads it.
+            self.status.setText(
+                "AI features are off. Earlier cleanups, notes, and summaries stay readable."
+            )
+        self._sync_ai_controls()
+        self._buttons()
+        self.preload_models()  # Loads or unloads the AI model.
+
+    def _save_ai_setting(self) -> None:
+        try:
+            self._save_settings()
+        except OSError as error:
+            self.status.setText(f"Could not save settings: {error}")
+
+    def _sync_ai_controls(self) -> None:
+        with QSignalBlocker(self.ai_action):
+            self.ai_action.setChecked(self.ai_enabled)
+        if self.setup_dialog is not None:
+            self.setup_dialog.refresh_ai()
+
+    def confirm_ai_download(self) -> bool:
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Turn on AI features?")
+        box.setText("AI features need the AI model, which isn't downloaded.")
+        box.setInformativeText(
+            f"It is a {self.ai_model_size()} download. You can keep working while it "
+            "downloads, and afterwards it runs offline. It needs several GB of memory."
+        )
+        download = box.addButton(
+            f"Download ({self.ai_model_size()})", QMessageBox.ButtonRole.AcceptRole
+        )
+        box.addButton("Not now", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(download)
+        box.exec()
+        return box.clickedButton() is download
+
+    def ai_files(self) -> list[Path]:
+        """The AI model's folders and compiled caches: what Uninstall AI model removes."""
+        return [
+            *model_folders(self.model_root, str(self.cleanup_model.currentData())),
+            *ai_cache_locations(self.store),
+        ]
+
+    def ai_removal_blocked(self) -> str:
+        """Why the AI model cannot be removed now, or ""."""
+        if self.setup_dialog is not None and self.setup_dialog.task:
+            return "Wait for the model download to finish or stop it first."
+        if self.processing:
+            return "Pause or finish the current work first."
+        if self.pending_uninstall:
+            return "The AI model is already being removed."
+        return ""
+
+    def uninstall_ai_model(self, parent: QWidget | None = None) -> None:
+        """Delete the AI model and its compiled cache, and turn AI features off."""
+        parent = parent or self
+        reason = self.ai_removal_blocked()
+        if reason:
+            QMessageBox.information(parent, "Uninstall AI model", reason)
+            return
+        try:
+            present = [path for path in self.ai_files() if path.exists()]
+            size = sum(map(folder_bytes, present))
+        except OSError as error:
+            QMessageBox.warning(parent, "Uninstall AI model", str(error))
+            return
+        if not present:
+            QMessageBox.information(parent, "Uninstall AI model", "The AI model is not installed.")
+            return
+        answer = QMessageBox.question(
+            parent,
+            "Uninstall AI model",
+            f"Delete the AI model and its compiled cache? This frees {size_text(size)}.\n\n"
+            "AI features turn off. Your cleanups, notes, and summaries stay readable, and "
+            f"turning AI features on again downloads the model ({self.ai_model_size()}).",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.set_ai_enabled(False)
+        self.pending_uninstall = str(self.cleanup_model.currentData())
+        if self.bg_job is not None:
+            self.status.setText("Removing the AI model once its background work stops…")
+            return  # _bg_done continues.
+        self._remove_ai_model()
+
+    def _remove_ai_model(self) -> None:
+        """Restart the model process without the AI model (unloading alone leaves much of
+        its memory held), and delete the files between the two processes, once nothing
+        has them open. Work started meanwhile waits for the new process."""
+        model = self.pending_uninstall
+        if not model:
+            return
+        if self.busy or self.bg_job is not None:
+            self.pending_uninstall = ""
+            self.status.setText(
+                "The AI model was not uninstalled: pause or finish the current work, then try "
+                "again."
+            )
+            self._buttons()
+            return
+
+        def remove() -> None:
+            self.pending_uninstall = ""
+            try:
+                size = sum(map(folder_bytes, self.ai_files()))
+                for cache in ai_cache_locations(self.store):
+                    if cache.resolve() != cache:
+                        raise OSError(f"Cache location redirects to another folder: {cache}")
+                    remove_cache_tree(cache)
+                remove_model(self.model_root, model)
+                self.status.setText(f"Uninstalled the AI model and freed {size_text(size)}.")
+            except OSError as error:
+                self.status.setText(f"Could not uninstall the AI model: {error}")
+            self._sync_ai_controls()
+            self._buttons()
+
+        self.preload_timer.stop()
+        self.worker.selection = self.model_selection()  # Without the AI model (AI is off).
+        if self.worker.restart(remove):
+            self.status.setText("Uninstalling the AI model…")
+        else:
+            self.pending_uninstall = ""
+            self.status.setText("The AI model was not uninstalled: the model process is busy.")
+        self._buttons()
 
     def manage_models(self) -> None:
         if self.setup_dialog is None:
@@ -913,7 +1323,7 @@ class LectureWindow(QMainWindow):
         installed = [m for m in SPEECH_MODELS if self.model_installed(m)]
         if installed and not self.model_installed(str(self.model.currentData() or "")):
             self.model.setCurrentIndex(self.model.findData(installed[0]))
-        missing = [m for m in SETUP_MODELS if not self.model_installed(m)]
+        missing = [m for m in self.setup_models() if not self.model_installed(m)]
         if missing and not self.model_setup_done:
             # Setup downloads the models every feature needs until it finishes or the
             # user stops it; an interrupted setup continues on the next launch.
@@ -934,8 +1344,11 @@ class LectureWindow(QMainWindow):
             self.preload_timer.start()
 
     def _preload_now(self) -> None:
-        if self.closing:
-            return
+        if not self.closing:
+            self.worker.load(self.model_selection())
+
+    def model_selection(self) -> list[dict[str, str]]:
+        """The models the model process should keep loaded now."""
         selection: list[dict[str, str]] = []
 
         def add(kind: str, model: object, device: str, data_dir: Path) -> None:
@@ -951,9 +1364,9 @@ class LectureWindow(QMainWindow):
 
         add("speech", self.model.currentData(), choice(self.device), self.store.data_dir)
         # The AI model is large; load it only when cleanup or AI formatting will use it.
-        if choice(self.cleanup_style) != "off" or self.format_style.currentData() in (
-            "mixed",
-            "structured",
+        if self.ai_enabled and (
+            choice(self.cleanup_style) != "off"
+            or self.format_style.currentData() in ("mixed", "structured")
         ):
             add(
                 "cleanup",
@@ -969,14 +1382,14 @@ class LectureWindow(QMainWindow):
                 choice(dictation.device),
                 dictation.store.data_dir,
             )
-            if choice(dictation.cleanup) != "off":
+            if self.ai_enabled and choice(dictation.cleanup) != "off":
                 add(
                     "cleanup",
                     dictation.cleanup_model.currentData(),
                     choice(dictation.cleanup_device),
                     dictation.store.data_dir,
                 )
-        self.worker.load(selection)
+        return selection
 
     def _model_status(self, message: str) -> None:
         # A finished job's result stays on screen; a late background load message
@@ -1287,6 +1700,23 @@ class LectureWindow(QMainWindow):
         """Copy the version shown; documents get the formatting, plain editors the text.
         Qt's own copy builds the clipboard data (a Python-made QMimeData handed to the
         clipboard crashed the app at exit)."""
+        layer = self.rendered[1] if self.rendered else ""
+        if layer in USER_COPIES:
+            # Without the play links, which would be dead links in a document.
+            box = self.copy_box
+            box.clear()
+            box.setCurrentCharFormat(QTextCharFormat())
+            if layer == "AI":
+                box.setPlainText(strip_play_links(self.transcript.linked_text()))
+            else:
+                markdown = self.transcript.document().toMarkdown(
+                    QTextDocument.MarkdownFeature.MarkdownNoHTML
+                )
+                style_markdown(box.document(), strip_play_links(markdown), self.palette())
+            box.selectAll()
+            box.copy()
+            self.status.setText("Copied. Paste it into your notes or a document.")
+            return
         cursor = self.transcript.textCursor()
         scroll = self.transcript.verticalScrollBar().value()
         self.rendering = True  # Selecting everything must not move the audio.
@@ -1429,6 +1859,7 @@ class LectureWindow(QMainWindow):
             self.settings_path,
             {
                 **locations,
+                "ai_features": "on" if self.ai_enabled else "off",
                 "cleanup_model": str(self.cleanup_model.currentData()),
                 "cleanup_mode": str(self.cleanup_mode.currentData()),
                 "cleanup_style": choice(self.cleanup_style),
@@ -2013,7 +2444,11 @@ class LectureWindow(QMainWindow):
                 if arguments[0] == "cleanup":
                     self.schedule_background(session_id)  # Note styles for the new level.
             elif paused and not crashed:
-                if session_id != self.pending_trash and self._wanted(arguments):
+                if (
+                    session_id != self.pending_trash
+                    and self._wanted(arguments)
+                    and self.cleanup_available
+                ):
                     self.background.insert(0, job)  # Something else ran first; try again.
             else:
                 # Usually the AI model cannot run; stop rather than fail every step.
@@ -2026,6 +2461,8 @@ class LectureWindow(QMainWindow):
         self._update_background_label()
         if self.pending_trash:
             QTimer.singleShot(0, lambda sid=self.pending_trash: self._trash_now(sid))
+        if self.pending_uninstall:
+            QTimer.singleShot(0, self._remove_ai_model)
         QTimer.singleShot(0, self._run_background_next)
 
     def _update_background_label(self) -> None:
@@ -2482,9 +2919,13 @@ class LectureWindow(QMainWindow):
         self.device.setToolTip(CPU_ONLY_HINT if cpu_model else DEVICE_HINT)
         # Downloads write into the model folder, so it cannot change during one.
         self.models_action.setEnabled(not self.busy)
+        # The AI switch waits for running work; uninstalling also waits for downloads.
+        self.ai_action.setEnabled(not self.processing)
+        self.uninstall_ai_action.setEnabled(not self.busy and not self.pending_uninstall)
         # AI stages need the separately downloaded text model; settle choices before use.
+        # With AI features off by choice there is nothing to point out.
         cleanup_ready = self.cleanup_available
-        self.cleanup_hint.setVisible(not cleanup_ready)
+        self.cleanup_hint.setVisible(self.ai_enabled and not cleanup_ready)
         self.cleanup_style.setEnabled(not self.processing and cleanup_ready)
         format_items = cast(QStandardItemModel, self.format_style.model())
         for value in ("mixed", "structured"):
@@ -2627,7 +3068,18 @@ class LectureWindow(QMainWindow):
             try:
                 transcript = self.store.load_transcript(session.id, layer.lower())
                 if layer in USER_COPIES:
-                    text = "\n\n".join(s.text for s in transcript.segments)
+                    # Notes headings, Summary points, and Transcript blocks start with a
+                    # link that plays their passage; headings and points are placed by the
+                    # words they share with the Original transcript.
+                    if layer == "AI":
+                        text = linked_transcript(transcript.segments, timestamp)
+                    else:
+                        linked = linked_notes if layer == "Formatted" else linked_summary
+                        text = linked(
+                            transcript.segments,
+                            timestamp,
+                            self.store.load_transcript(session.id, "raw").segments,
+                        )
                     metadata = transcript.transformation or {}
                     records = metadata.get("blocks", [])
                     retained = sum(bool(record.get("used_source")) for record in records)
@@ -2671,7 +3123,9 @@ class LectureWindow(QMainWindow):
                         and (review := summary_review_message(transcript))
                     ):
                         lines.append(review)
-                    fill = self.transcript.setPlainText if layer == "AI" else self._show_markdown
+                    fill = (
+                        self.transcript.show_linked_text if layer == "AI" else self._show_markdown
+                    )
                     self._render(
                         session,
                         layer,
@@ -2772,7 +3226,7 @@ class LectureWindow(QMainWindow):
         try:
             if layer in USER_COPIES:
                 text = (
-                    document.toPlainText()
+                    self.transcript.linked_text()  # Plain text that keeps its play links.
                     if layer == "AI"
                     else document.toMarkdown(QTextDocument.MarkdownFeature.MarkdownNoHTML)
                 )
@@ -2873,42 +3327,8 @@ class LectureWindow(QMainWindow):
         self.status.setText("Showing the AI version again. Your edits are kept in history.")
 
     def _show_markdown(self, text: str) -> None:
-        """Notes and summaries; headings a modest step above the text instead of Qt's
-        default, which made top headings about twice the body size."""
-        document = self.transcript.document()
-        document.setMarkdown(text, QTextDocument.MarkdownFeature.MarkdownNoHTML)
-        document.setIndentWidth(22)  # Qt's 40 px per level pushed bullets far right.
-        block = document.begin()
-        while block.isValid():
-            listed = block.textList()
-            if listed is not None:
-                # Every list is styled by its depth. (Skipping lists already seen by id()
-                # failed: Qt hands out fresh wrappers whose ids get reused.)
-                marker = listed.format()
-                if marker.style() in (
-                    QTextListFormat.Style.ListDisc,
-                    QTextListFormat.Style.ListCircle,
-                    QTextListFormat.Style.ListSquare,
-                ):
-                    marker.setStyle(
-                        (
-                            QTextListFormat.Style.ListDisc,
-                            QTextListFormat.Style.ListCircle,
-                            QTextListFormat.Style.ListSquare,
-                        )[min(2, max(0, marker.indent() - 1))]
-                    )
-                    listed.setFormat(marker)
-            level = block.blockFormat().headingLevel()
-            if level:
-                heading = QTextCharFormat()
-                # Size steps: 1 = large, 0 = normal (bold still marks lower levels).
-                heading.setProperty(QTextFormat.Property.FontSizeAdjustment, 1 if level <= 2 else 0)
-                cursor = QTextCursor(block)
-                cursor.movePosition(
-                    QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor
-                )
-                cursor.mergeCharFormat(heading)
-            block = block.next()
+        """Notes and summaries (see style_markdown)."""
+        style_markdown(self.transcript.document(), text, self.palette())
 
     def _show_segments(self, segments: Iterable[Segment]) -> None:
         """One paragraph per segment with a light start time; the blank line between
@@ -2983,6 +3403,30 @@ class LectureWindow(QMainWindow):
             if self._layer() in wanted:
                 self.version_tabs.setCurrentIndex(wanted.index(self._layer()))
         self.version_tabs.setVisible(len(wanted) > 1)
+
+    def play_from(self, seconds: float) -> None:
+        """A play link: hear the passage its block came from."""
+        if not self.player.play_button.isEnabled():
+            self.status.setText(
+                self.player.message.text() or "The recording is not ready to play yet."
+            )
+            return
+        self.player.seek(seconds)
+        self.player.player.play()
+
+    def play_from_cursor(self) -> None:
+        """Ctrl+Enter: play from the line (Original, Edited) or the play link before the
+        text cursor (Notes, Transcript)."""
+        if self.segment_starts:
+            index = self.transcript.textCursor().blockNumber() // 2
+            if 0 <= index < len(self.segment_starts):
+                self.play_from(self.segment_starts[index])
+            return
+        seconds = self.transcript.link_before_cursor()
+        if seconds is None:
+            self.status.setText("This text has no time to play from.")
+        else:
+            self.play_from(seconds)
 
     def seek_selected_segment(self) -> None:
         index = self.transcript.textCursor().blockNumber() // 2

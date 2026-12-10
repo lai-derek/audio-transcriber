@@ -17,10 +17,11 @@ Everything the app needs is included. It runs on 64-bit Windows.
 
 ## First launch
 
-The app downloads its speech and AI models the first time it opens: about
-660 MB for speech, then about 4.5 GB for AI cleanup. Leave several more GB of
-disk space free. **Manage models** shows progress. You can close that window;
-downloads keep going.
+The app downloads its speech and AI models the first time it opens: 631 MB for
+speech, then 4.2 GB for AI cleanup. Leave several more GB of disk space free.
+**Manage models** shows progress. You can close that window; downloads keep
+going. If you don't want the AI features, turn off **Settings → AI features**;
+the AI model then isn't downloaded (see [Turn AI off](#turn-ai-off-or-remove-models)).
 
 You can start transcribing as soon as the speech model is ready. If a download
 is interrupted, it continues the next time the app opens. If a model seems
@@ -53,9 +54,18 @@ Each lecture has up to five versions, shown as tabs:
 Type in any tab to correct it. Changes save automatically. **Undo my edits**
 brings back the AI's version, and **Revision history** shows earlier edits.
 
-On **Original** or **Edited**, click a line to play the recording from there.
-**Ctrl+Space** plays or pauses. Subtitles need **Original** or **Edited**
-because those keep exact times.
+On **Original** or **Edited**, click a line to move the recording there. On
+**Transcript**, each passage starts with a small **▶ 12:34** link; on **Notes**,
+each heading has one under it; on **Summary**, a point starts with one when the
+app can tell where it was said. Click it to play the recording from there. The
+app finds where each heading's topic or summary point starts by the words they
+share with the recording, so a heading or point the recording doesn't clearly
+match gets no link of its own. Summary points that combine several parts of the
+recording often have none. From the keyboard, **Ctrl+Enter** plays from the
+line, passage, heading, or point the text cursor is in, and
+**Ctrl+Space** plays or pauses. The links stay in your edited copy, but
+**Copy all** and exports leave them out. Subtitles need **Original** or
+**Edited** because those keep exact times.
 
 ## AI cleanup, notes, and summaries
 
@@ -85,6 +95,26 @@ background**. Anything you start yourself goes first.
 The AI can get names, numbers, or meaning wrong. Numbers it can't find in the
 recording are marked "⚠ check this number". Check anything important against
 **Original** or the recording.
+
+## Turn AI off or remove models
+
+**Settings → AI features** turns all AI work on or off. The same switch is in
+**Manage models**, next to **Uninstall AI model…**. With AI off:
+
+- New recordings get no AI cleanup, notes with headings, or summary, and
+  dictation isn't cleaned up. **Mostly prose** notes still work.
+- The AI model isn't loaded, which frees most of its memory at once (closing
+  and reopening the app frees the rest), and it isn't downloaded.
+- Cleanups, notes, and summaries you already have stay readable and editable.
+
+Turning AI back on loads the model again. If it isn't downloaded, the app
+offers to download it (4.2 GB).
+
+**Uninstall AI model…** deletes the AI model and its AI cache to free space,
+and turns AI off. It waits until nothing is using the model and no download is
+running. To remove an optional Whisper speech model, select it in **Manage
+models** and click **Remove…**. Parakeet can't be removed, because
+transcription needs it.
 
 ## Import from a link
 
@@ -130,6 +160,7 @@ won't accept the text.
 - **Settings → Storage…** shows how much space recordings, models, and caches
   use, and frees what the app does not need:
   - **Clear AI cache…**: the next AI run takes a few extra minutes to rebuild it.
+    To remove the AI model itself, use **Uninstall AI model…** (see above).
   - **Keep audio only…**: removes the video from finished lectures. The app
     plays audio only, and the audio is kept unchanged. The video cannot be
     restored.
@@ -151,8 +182,8 @@ Closing it frees that memory. The AI model needs several GB of RAM.
 
 AI cleanup runs on your computer's graphics chip when it can, and otherwise on
 the CPU, which is slower. If the AI is slow or your computer runs short of
-memory, set **Cleanup for new imports** to **Off**, or turn off **Prepare in the
-background**.
+memory, set **Cleanup for new imports** to **Off**, turn off **Prepare in the
+background**, or turn off **Settings → AI features**.
 
 **Settings → Speech model** and **AI device** offer other choices; download the
 optional Whisper speech models from **Manage models** first. The default speech
@@ -174,6 +205,7 @@ above. It uses the same library.
 | **Windows protected your PC** | The installer isn't signed. Choose **More info → Run anyway**. |
 | An early test version can't update itself | Close the app and run the new installer. Your lectures and models are kept. |
 | A model is not installed | Open **Manage models** and download it. |
+| **Clean up** and summaries are greyed out | Check that **Settings → AI features** is on. |
 | AI cleanup is very slow | The status line says if the AI is using the CPU. Try **Settings → Storage… → Clear AI cache…**, then run it again. |
 | "Google Chrome was not found" | Install Chrome, or switch to Edge under **Settings → Browser for link imports**. |
 | "This lecture library is already open in another window" | Close the other Audio Transcriber window. |

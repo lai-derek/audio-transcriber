@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from platformdirs import user_cache_path
-from PySide6.QtCore import QProcess, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import QProcess, QSignalBlocker, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QCloseEvent, QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QTextEdit,
@@ -34,10 +35,12 @@ from .acquisition import (
     DEFAULT_SPEECH_MODEL,
     MANIFEST,
     PARAKEET_V2,
+    DownloadInterrupted,
     download_model,
     partial_download,
 )
 from .ai_cleanup import DEFAULT_MODEL, STYLES
+from .reclaim import folder_bytes, model_folders, remove_model
 from .storage import atomic_json
 from .updates import RELEASES_URL, Release, download_installer, latest_release
 
@@ -167,18 +170,32 @@ def model_name(model_id: str) -> str:
     return "the AI cleanup model"
 
 
+def saved_dictation_model(root: Path) -> str:
+    """The dictation window's saved speech model, or "" (see set_saved_model)."""
+    try:
+        value = json.loads((root / "settings.json").read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return ""
+    return str(value.get("model", "")) if isinstance(value, dict) else ""
+
+
 def size_text(count: int) -> str:
     return f"{count / 1024**3:.1f} GB" if count >= 1024**3 else f"{count / 1024**2:,.0f} MB"
 
 
 class ModelDialog(QDialog):
-    """Checked models download one after another; missing setup models start checked."""
+    """Checked models download one after another; missing setup models start checked.
+    Also holds the AI features switch, and removes optional models."""
 
     def __init__(self, owner: LectureWindow) -> None:
         super().__init__(owner)
         self.owner = owner
         self.task: DownloadTask | None = None
         self.current = ""
+        # The running download's models in order (download_now may add one), and those
+        # no longer wanted (AI features turned off): skipped, or stopped if under way.
+        self.queue: list[str] = []
+        self.skipped: set[str] = set()
         self.setWindowTitle("Manage models")
         self.resize(560, 340)
         layout = QVBoxLayout(self)
@@ -197,7 +214,7 @@ class ModelDialog(QDialog):
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(
                 Qt.CheckState.Checked
-                if model_id in SETUP_MODELS and not owner.model_installed(model_id)
+                if model_id in owner.setup_models() and not owner.model_installed(model_id)
                 else Qt.CheckState.Unchecked
             )
             self.models.addItem(item)
@@ -214,10 +231,25 @@ class ModelDialog(QDialog):
         self.status = QLabel()
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
+        # The AI switch and the button that frees its space, side by side.
+        ai_row = QHBoxLayout()
+        self.ai_switch = QCheckBox("AI features (cleanup, notes with headings, summaries)")
+        self.ai_switch.setToolTip(owner.ai_action.toolTip())
+        self.ai_switch.toggled.connect(owner.set_ai_enabled)
+        ai_row.addWidget(self.ai_switch, 1)
+        self.uninstall_ai = QPushButton("Uninstall AI model…")
+        self.uninstall_ai.setToolTip(owner.uninstall_ai_action.toolTip())
+        self.uninstall_ai.clicked.connect(lambda: owner.uninstall_ai_model(self))
+        ai_row.addWidget(self.uninstall_ai)
+        layout.addLayout(ai_row)
         buttons = QHBoxLayout()
         self.download = QPushButton("Download")
         self.download.clicked.connect(self.start)
         buttons.addWidget(self.download)
+        self.remove = QPushButton("Remove…")
+        self.remove.setToolTip("Delete the selected optional model to free space.")
+        self.remove.clicked.connect(self.remove_selected)
+        buttons.addWidget(self.remove)
         self.cancel = QPushButton("Stop download")
         self.cancel.setEnabled(False)
         self.cancel.clicked.connect(self.cancel_download)
@@ -262,8 +294,112 @@ class ModelDialog(QDialog):
             item.setText(f"{model_label(model_id)} · {size}{state}")
         self.models.blockSignals(False)
         self.describe()
+        self.refresh_ai()
         if not keep_status:
             self.selection_changed()
+
+    def refresh_ai(self) -> None:
+        """The AI switch, Uninstall AI model, and Remove follow the app's state."""
+        with QSignalBlocker(self.ai_switch):
+            self.ai_switch.setChecked(self.owner.ai_enabled)
+        self.ai_switch.setEnabled(not self.owner.processing)
+        try:
+            ai_files = any(path.exists() for path in self.owner.ai_files())
+        except OSError:
+            ai_files = True  # Let the button say what went wrong.
+        idle = not self.owner.busy and not self.owner.pending_uninstall
+        self.uninstall_ai.setEnabled(idle and ai_files)
+        item = self.models.currentItem()
+        model_id = str(item.data(Qt.ItemDataRole.UserRole)) if item else ""
+        required = model_id == DEFAULT_SPEECH_MODEL
+        self.remove.setToolTip(
+            "Transcription needs this model, so it cannot be removed."
+            if required
+            else "Delete the selected optional model to free space."
+        )
+        try:
+            present = bool(model_id) and bool(model_folders(self.owner.model_root, model_id))
+        except OSError:
+            present = True
+        self.remove.setEnabled(idle and not required and present)
+
+    def downloading(self, model_id: str) -> bool:
+        """Whether the running download will still fetch (or is fetching) this model."""
+        if not self.task or model_id in self.skipped:
+            return False
+        queue = self.queue
+        return model_id in queue[queue.index(self.current) if self.current in queue else 0 :]
+
+    def download_now(self, model_id: str) -> None:
+        """Download one model now, or after the running download if there is one."""
+        self.skipped.discard(model_id)
+        if self.task:
+            if model_id not in self.queue:
+                self.queue.append(model_id)  # The running loop reaches it.
+            return
+        for row in range(self.models.count()):
+            item = self.models.item(row)
+            item.setCheckState(
+                Qt.CheckState.Checked
+                if item.data(Qt.ItemDataRole.UserRole) == model_id
+                else Qt.CheckState.Unchecked
+            )
+        self.start()
+
+    def skip(self, model_id: str) -> None:
+        """Do not download this model after all; stop it if it is downloading now."""
+        if self.task and model_id in self.queue:
+            self.skipped.add(model_id)
+            if self.current == model_id:
+                self.status.setText(f"Stopping the download of {model_name(model_id)}…")
+        else:
+            self.model_item(model_id).setCheckState(Qt.CheckState.Unchecked)
+
+    def remove_selected(self) -> None:
+        item = self.models.currentItem()
+        if item is None:
+            return
+        model_id = str(item.data(Qt.ItemDataRole.UserRole))
+        if MANIFEST[model_id].task == "text-cleanup":
+            self.owner.uninstall_ai_model(self)
+            return
+        reason = self.owner.ai_removal_blocked()
+        dictation = self.owner.dictation_window
+        dictation_model = (
+            str(dictation.model.currentData() or "")
+            if dictation is not None
+            else saved_dictation_model(self.owner.store.data_dir / "dictation")
+        )
+        if model_id == DEFAULT_SPEECH_MODEL:
+            reason = "Transcription needs this model, so it cannot be removed."
+        elif model_id in (str(self.owner.model.currentData() or ""), dictation_model):
+            reason = (
+                "This speech model is selected for lectures or dictation. Choose another "
+                "one first (Settings → Speech model, or the dictation window)."
+            )
+        if reason:
+            QMessageBox.information(self, "Remove model", reason)
+            return
+        try:
+            size = sum(map(folder_bytes, model_folders(self.owner.model_root, model_id)))
+        except OSError as error:
+            QMessageBox.warning(self, "Remove model", str(error))
+            return
+        answer = QMessageBox.question(
+            self,
+            "Remove model",
+            f"Delete {model_name(model_id)}? This frees {size_text(size)}. You can download "
+            "it again here.",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            remove_model(self.owner.model_root, model_id)
+            self.status.setText(f"Removed {model_name(model_id)} and freed {size_text(size)}.")
+        except OSError as error:
+            self.status.setText(f"Could not remove {model_name(model_id)}: {error}")
+        self.refresh(keep_status=True)
+        self.owner._buttons()
 
     def selection_changed(self, *_: object) -> None:
         if self.task:
@@ -281,6 +417,7 @@ class ModelDialog(QDialog):
         item = self.models.currentItem()
         if item is None:
             return
+        self.refresh_ai()
         spec = MANIFEST[str(item.data(Qt.ItemDataRole.UserRole))]
         self.detail.setText(
             f"{spec.id}\nLicense: {spec.license}. "
@@ -310,26 +447,44 @@ class ModelDialog(QDialog):
             self.status.setText("Check the models to download.")
             return
         root = self.owner.model_root
+        self.queue, self.skipped = queue, set()
+        skipped = self.skipped
 
         def run(task: DownloadTask) -> list[str]:
-            for index, model_id in enumerate(queue):
-                task.step.emit(index, model_id)
-                download_model(
-                    model_id,
-                    root,
-                    progress=task.progress.emit,
-                    cancelled=task.cancelled.is_set,
-                    checking=task.checking.emit,
-                )
+            done = []
+            index = 0
+            while index < len(queue):  # download_now may add a model while this runs.
+                model_id = queue[index]
+                index += 1
+                if model_id in skipped:
+                    continue
+                task.step.emit(index - 1, model_id)
+
+                def stopped(model_id: str = model_id) -> bool:
+                    return task.cancelled.is_set() or model_id in skipped
+
+                try:
+                    download_model(
+                        model_id,
+                        root,
+                        progress=task.progress.emit,
+                        cancelled=stopped,
+                        checking=task.checking.emit,
+                    )
+                except DownloadInterrupted:
+                    if task.cancelled.is_set() or model_id not in skipped:
+                        raise
+                    continue  # No longer wanted; what it downloaded is kept.
+                done.append(model_id)
                 task.downloaded.emit(model_id)
-            return queue
+            return done
 
         self.models.setEnabled(False)
         self.download.setEnabled(False)
         self.cancel.setEnabled(True)
         task = DownloadTask(run, self)
         self.task = task
-        task.step.connect(lambda index, model_id: self.started(index, len(queue), model_id))
+        task.step.connect(lambda index, model_id: self.started(index, len(self.queue), model_id))
         task.progress.connect(lambda n, total: self.progress.setValue(int(100 * n / total)))
         task.downloaded.connect(self.installed)
         task.checking.connect(self.checking)
@@ -361,7 +516,7 @@ class ModelDialog(QDialog):
                 self.owner.model.setCurrentIndex(self.owner.model.findData(model_id))
             self.owner.adopt_default_speech()
         else:
-            self.owner.enable_ai_defaults()
+            self.owner.enable_ai_defaults()  # Nothing changes while AI features are off.
         self.owner._save_settings()
         self.owner.preload_models()  # A newly installed selected model loads right away.
         self.progress.setValue(100)
@@ -373,7 +528,9 @@ class ModelDialog(QDialog):
 
     def all_installed(self, done: list[str]) -> None:
         self.status.setText(
-            ("Models" if len(done) > 1 else "Model")
+            "Download stopped; AI features are off."
+            if not done
+            else ("Models" if len(done) > 1 else "Model")
             + " ready. You can close this window and transcribe."
         )
         self.owner.status.setText("Models ready.")

@@ -15,7 +15,8 @@ downloaded, it works offline.
    isn't signed. Choose **More info → Run anyway**.
 
 Everything the app needs is included. On first launch it downloads its models
-(about 660 MB for speech, then about 4.5 GB for AI cleanup).
+(631 MB for speech, then 4.2 GB for AI cleanup). The AI features can be turned
+off under **Settings → AI features**, which skips that download.
 
 **Requirements:** 64-bit Windows and about 6 GB of free disk space. The AI
 features need about 16 GB of RAM and run fastest on Intel integrated graphics;
@@ -32,8 +33,10 @@ Transcription alone works on any 64-bit Windows PC.
   any text box.
 
 Each recording has tabs for the **Original** transcript, the AI-cleaned
-**Transcript**, study **Notes**, and a **Summary**. The AI can make mistakes, so
-check anything important against the recording.
+**Transcript**, study **Notes**, and a **Summary**. Each Transcript passage, Notes
+heading, and Summary point the app can place has a time you can click to hear that
+part of the recording.
+The AI can make mistakes, so check anything important against the recording.
 
 The [user guide](docs/USER_GUIDE.md) covers each step, settings, updates, and
 [common problems](docs/USER_GUIDE.md#common-problems).
