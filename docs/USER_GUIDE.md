@@ -152,6 +152,41 @@ The text appears in that box once you stop. If it doesn't, copy it from
 dictation window is open. Password boxes and apps running as administrator
 won't accept the text.
 
+### Cleanup by program
+
+How much the AI tidies dictation depends on the program you're typing into. The
+level is chosen when you start speaking, from the program that has the text box:
+
+| Programs | Cleanup |
+|---|---|
+| Word, Outlook (classic and new), Thunderbird | **Medium** |
+| Slack, Discord, new Teams, WhatsApp | **Medium** |
+| VS Code, Visual Studio, IntelliJ IDEA, PyCharm, Windows Terminal, Command Prompt, PowerShell | **Off** |
+| Everything else, including web browsers | The **Cleanup** setting above |
+
+The status line says which level was used and why, such as **Medium (Word)**, and
+so does each take under **Recovered text**. Change the list under **Cleanup by
+program**: **Add program…** asks for the program's file name (Task Manager →
+**Details** lists them, such as `WINWORD.EXE`), the drop-down next to a program
+sets its level, double-clicking a name changes it, and **Restore defaults…** brings
+back the list above. Browsers have no rule because the app can't tell which website
+is open. With **Settings → AI features** off, every program gets **Off** and the
+list does nothing until AI is on again.
+
+Heavy rewrites the most. Check dictated email and documents before sending them.
+
+### Dictation history
+
+Recordings and their recovered text are kept for **30 days**, then deleted when
+the app starts or during its hourly check. To change that, choose 7, 30, or 90
+days or **Never** under **Delete after** in the dictation window. **Clear
+dictation history now…** deletes every take. Deleted takes can't be restored.
+
+When you update to 0.5.1, takes older than 30 days are deleted the first time the
+app opens, before you can change the setting. To keep them, copy their text from
+**Recovered text** before updating, or copy the `dictation` folder out of
+`%LOCALAPPDATA%\audio-transcriber` with the app closed.
+
 ## Library, Trash, and storage
 
 - Right-click a lecture to rename, export, or delete it.
@@ -210,6 +245,7 @@ above. It uses the same library.
 | "Google Chrome was not found" | Install Chrome, or switch to Edge under **Settings → Browser for link imports**. |
 | "This lecture library is already open in another window" | Close the other Audio Transcriber window. |
 | Dictation doesn't type anything | Copy the text from **Recovered text**. Check the microphone in Windows settings if the level meter doesn't move. |
+| Dictation text has "um"s left in it | The AI's change was rejected (for example a number it changed), or the program's level is **Off** (see **Cleanup by program**). The status line shows the level used. |
 | Transcript misses or mishears words | Correct it by typing, or check the recording. |
 
 Command-line use is covered in the [command-line guide](CLI_GUIDE.md).

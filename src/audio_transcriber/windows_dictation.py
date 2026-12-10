@@ -11,6 +11,7 @@ import sys
 import time
 from collections.abc import Callable
 from ctypes import wintypes
+from pathlib import Path
 from typing import Any
 
 from .dictation import Hotkey
@@ -36,6 +37,48 @@ if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[r
   editable=($editable -and $c.IsEnabled -and $c.HasKeyboardFocus);
   identity=($e.GetRuntimeId() -join '.')} | ConvertTo-Json -Compress
 """
+
+
+def process_name(pid: int) -> str:
+    """The program file name of process `pid` ("WINWORD.EXE"), or "" if unavailable.
+
+    Limited query access works for other users' and most elevated processes too."""
+    if sys.platform != "win32" or pid <= 0:
+        return ""
+    kernel: Any = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ""
+    try:
+        size = wintypes.DWORD(32768)
+        buffer = ctypes.create_unicode_buffer(size.value)
+        if not kernel.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
+            return ""
+        return Path(buffer.value).name
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def window_process_name(handle: int) -> str:
+    """The program file name of the process that owns window `handle`, or ""."""
+    if sys.platform != "win32" or not handle:
+        return ""
+    user: Any = ctypes.WinDLL("user32", use_last_error=True)
+    user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user.GetWindowThreadProcessId.restype = wintypes.DWORD
+    pid = wintypes.DWORD()
+    if not user.GetWindowThreadProcessId(handle, ctypes.byref(pid)):
+        return ""
+    return process_name(pid.value)
 
 
 class KeyboardInput(ctypes.Structure):
@@ -113,10 +156,11 @@ class WindowsInput:
         return FocusTarget(
             after,
             int(value["pid"]),
-            "Windows application",
+            window_process_name(after),
             editable,
             bool(value["password"]),
             identity=str(value["identity"]),
+            focus_application=process_name(int(value["pid"])),
         )
 
     def insert(

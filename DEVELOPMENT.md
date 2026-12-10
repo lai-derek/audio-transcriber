@@ -116,8 +116,9 @@ outputs belong outside the repository.
 
 - Real-device results come from one Windows x64 computer.
 - Not yet checked: the installer wizard visually, a second computer, real
-  microphone dictation across many apps, and recovery of unsaved typing after a
-  forced exit.
+  microphone dictation across many apps (including whether each per-program
+  cleanup rule matches the app's real program file), and recovery of unsaved
+  typing after a forced exit.
 - Not implemented: a tray icon, audible dictation cues, and a support bundle.
 - AI cleanup, notes, and summaries are checked for concrete changes such as
   numbers, not for every change in meaning.

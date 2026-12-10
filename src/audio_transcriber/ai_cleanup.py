@@ -668,11 +668,84 @@ def source_blocks(segments: tuple[Segment, ...]) -> list[Segment]:
     return groups
 
 
+_PERCENT_SUFFIX = re.compile(r"(?<=\d)(?:[ \t]*%|[ \t]+per ?cent\b)", re.I)
+
+
 def numeric_values(text: str) -> Counter[str]:
     # List indices are formatting, not factual quantities.
     text = re.sub(r"(?m)^\s*\d+[.)]\s+", "", text)
     text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)  # 1,000 and 1000 are one quantity.
-    return Counter(re.findall(r"(?<!\w)[+-]?\d+(?:[.,]\d+)*(?:%|\b)", text))
+    return Counter(re.findall(r"(?<!\w)(?:\d{1,2}:\d{2}\b|[+-]?\d+(?:[.,]\d+)*(?:%|\b))", text))
+
+
+# Clock times. Parakeet writes "ten thirty" as 10.30, 1030 or 10 30 and cleanup writes
+# 10:30; am/pm may be attached (10.30am). Each becomes one H:MM value, so a reformatted
+# time is the same quantity and a different time (10:35, 22:30) is not. Only hours 0-23
+# and minutes 00-59 count; amounts ($10.30) and parts of longer numbers are left alone.
+_CLOCK_EDGE = r"(?<![\w$£€.,:])"
+_CLOCK_END = r"(?![\w%°]|[.,:]\d)"
+_CLOCK = re.compile(_CLOCK_EDGE + r"(\d{1,2})(?:[:.](\d{2})|(\d{2}))" + _CLOCK_END)
+_CLOCK_SPACED = re.compile(_CLOCK_EDGE + r"(\d{1,2}) (\d{2})" + _CLOCK_END)
+_CLOCK_HOUR = re.compile(_CLOCK_EDGE + r"(\d{1,2})(?=\s?(?:[ap]\.?m\b|o['’]clock\b))", re.I)
+
+
+def _clock(match: re.Match[str]) -> str:
+    hour, minute = int(match.group(1)), next((g for g in match.groups()[1:] if g), "00")
+    if hour > 23 or int(minute) > 59:
+        return match.group(0)
+    return f"{hour}:{minute}"
+
+
+def clock_times(text: str, spaced: frozenset[str] = frozenset()) -> str:
+    """`text` with each clock time written as H:MM. "10 30" counts only when its H:MM
+    is in `spaced`, the times the other text wrote out, so lists of numbers stay apart."""
+    text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)  # 1,030 is 1030, as in numeric_values.
+    text = re.sub(r"(?<=\d)(?=[ap]\.?m\b)", " ", text, flags=re.I)  # 10.30am -> 10.30 am
+    text = _CLOCK_HOUR.sub(_clock, text)
+    text = _CLOCK.sub(_clock, text)
+    if spaced:
+        text = _CLOCK_SPACED.sub(lambda m: c if (c := _clock(m)) in spaced else m.group(0), text)
+    return text
+
+
+# A unit or currency the cleanup adds is a claim the speaker did not make ("62,500, I
+# think" became "$62,500"). Each kind counts its symbol and its spoken word alike,
+# because Parakeet already writes "forty dollars" as "$40".
+UNIT_KINDS = {
+    "dollar": r"\$|\bdollars?\b|\bbucks\b|\bUSD\b",
+    "pound": r"£|\bpounds?\b|\blbs?\b|\bGBP\b",
+    "euro": r"€|\beuros?\b|\bEUR\b",
+    "cent": r"¢|(?<!per )\bcents?\b",
+    "percent": r"%|\bper\s?cent\b|\bpercentage points?\b",
+    "degree": r"°|\bdegrees?\b",
+    "celsius": r"°\s?C\b|\bcelsius\b|\bcentigrade\b",
+    "fahrenheit": r"°\s?F\b|\bfahrenheit\b",
+    "kilometer": r"\bkm\b|\bkilomet(?:er|re)s?\b",
+    "meter": r"(?<=\d)\s?m\b|\bmet(?:er|re)s?\b",
+    "centimeter": r"\bcm\b|\bcentimet(?:er|re)s?\b",
+    "millimeter": r"\bmm\b|\bmillimet(?:er|re)s?\b",
+    "mile": r"\bmiles?\b|\bmph\b",
+    "foot": r"\bfeet\b|\bfoot\b|\bft\b",
+    "inch": r"\binch(?:es)?\b",
+    "kilogram": r"\bkg\b|\bkilos?\b|\bkilograms?\b",
+    "gram": r"(?<=\d)\s?g\b|\bgrams?\b",
+    "liter": r"\blit(?:er|re)s?\b|(?<=\d)\s?[lL]\b|\bml\b|\bmillilit(?:er|re)s?\b",
+    "byte": r"\b[KMGT]B\b|\b(?:kilo|mega|giga|tera)bytes?\b",
+    "hour": r"\bhours?\b|\bhrs?\b",
+    "minute": r"\bminutes?\b|\bmins?\b",
+    "second": r"\bseconds\b|\bsecs?\b|(?<=\d )second\b",  # Not the ordinal "second".
+    "volt": r"\bvolts?\b|(?<=\d)\s?V\b",
+    "watt": r"\b(?:kilo)?watts?\b|(?<=\d)\s?k?W\b",
+}
+
+
+def added_units(source: str, candidate: str) -> list[str]:
+    """Units or currencies the candidate names more often than the source does."""
+    return [
+        kind
+        for kind, pattern in UNIT_KINDS.items()
+        if len(re.findall(pattern, candidate, re.I)) > len(re.findall(pattern, source, re.I))
+    ]
 
 
 def check_candidate(source: str, candidate: str, mode: str) -> list[str]:
@@ -680,9 +753,15 @@ def check_candidate(source: str, candidate: str, mode: str) -> list[str]:
     reasons: list[str] = []
     if not candidate.strip():
         reasons.append("empty-output")
-    before, after = numeric_values(source), numeric_values(candidate)
+    # Normalize percentages before detecting clock times so 10.30 percent stays a decimal.
+    timed = clock_times(_PERCENT_SUFFIX.sub("%", candidate))
+    written = frozenset(re.findall(r"(?<![\d:])\d{1,2}:\d{2}(?![\d:])", timed))
+    before = numeric_values(clock_times(_PERCENT_SUFFIX.sub("%", source), written))
+    after = numeric_values(timed)
     if after - before or (mode == "lecture" and before != after):
         reasons.append("quantity-change")
+    if added_units(source, candidate):
+        reasons.append("unit-added")
     if mode == "dictation":
         # Explicit correction marker is not a factual negation.
         source = re.sub(r"\bno[,.]?\s+sorry\b", "sorry", source, flags=re.I)

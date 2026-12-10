@@ -2319,3 +2319,157 @@ def test_quitting_ends_the_model_process(app, tmp_path):
     window.close()
     assert not window.worker.running
     assert process.exitStatus() == process.ExitStatus.NormalExit  # It exited; not killed.
+
+
+def test_dictation_level_comes_from_the_receiving_program(app, window, dictation):
+    from audio_transcriber.insertion import FocusTarget
+
+    install_cleanup_placeholder(window)
+    select(dictation.cleanup, "medium")
+    dictation.intended = FocusTarget(1, 2, "WINWORD.EXE", True)
+    assert dictation.take_cleanup() == ("medium", "Word")
+    dictation.intended = FocusTarget(1, 2, "olk.exe", True, focus_application="msedgewebview2.exe")
+    assert dictation.take_cleanup() == ("medium", "Outlook")
+    dictation.intended = FocusTarget(1, 2, "chrome.exe", True)
+    assert dictation.take_cleanup() == ("medium", "no rule for chrome.exe")
+    dictation.intended = None  # Record a copy: no receiving program.
+    assert dictation.take_cleanup() == ("medium", "dictation setting")
+    assert dictation.rules.isEnabled() and dictation.rules_note.isHidden()
+    assert dictation.uses_cleanup()
+    # With AI features off every program gets Off; the rules stay but do nothing.
+    window.set_ai_enabled(False)
+    dictation.intended = FocusTarget(1, 2, "WINWORD.EXE", True)
+    assert dictation.take_cleanup() == ("off", "AI features are off")
+    assert not dictation.rules.isEnabled() and not dictation.add_rule.isEnabled()
+    assert not dictation.rules_note.isHidden()
+    assert "AI features are off" in dictation.rules_note.text()
+    assert dictation.rules.rowCount() == len(dictation.app_rules) > 0
+    assert not any(item["kind"] == "cleanup" for item in window.model_selection())
+
+
+def test_dictation_program_rules_edit_save_and_restore(app, window, dictation, monkeypatch):
+    from audio_transcriber.desktop_dictation import DictationWindow
+    from audio_transcriber.dictation import DEFAULT_APP_RULES
+
+    install_cleanup_placeholder(window)
+    select(dictation.cleanup, "medium")
+    monkeypatch.setattr(
+        "audio_transcriber.desktop_dictation.QInputDialog.getText",
+        lambda *args: ("Notion.exe", True),
+    )
+    dictation.add_program()
+    row = dictation.rules.rowCount() - 1
+    assert dictation.app_rules[row] == ("Notion.exe", "medium")
+    select(dictation.rules.cellWidget(row, 1), "heavy")
+    dictation.add_program()  # The same program again selects its row, not a second rule.
+    assert dictation.rules.rowCount() == row + 1
+    dictation.rules.item(0, 0).setText("winword")  # Edit the first program's name.
+    assert dictation.app_rules[0] == ("winword", "medium")
+    dictation.rules.item(1, 0).setText("WINWORD.EXE")  # A duplicate is refused.
+    assert dictation.app_rules[1] == ("OUTLOOK.EXE", "medium")
+    dictation.rules.selectRow(1)
+    dictation.remove_program()
+    assert all(p != "OUTLOOK.EXE" for p, _ in dictation.app_rules)
+    saved = json.loads(dictation.settings_path.read_text(encoding="utf-8"))
+    assert {"program": "Notion.exe", "level": "heavy"} in saved["app_rules"]
+    assert saved["app_rules"][0] == {"program": "winword", "level": "medium"}
+    reopened = DictationWindow(window)
+    assert reopened.app_rules == dictation.app_rules
+    assert reopened.rules.rowCount() == len(dictation.app_rules)
+    reopened.close()
+    monkeypatch.setattr(
+        "audio_transcriber.desktop_dictation.QMessageBox.question",
+        lambda *args: QMessageBox.StandardButton.Yes,
+    )
+    dictation.restore_default_rules()
+    assert dictation.app_rules == list(DEFAULT_APP_RULES)
+    saved = json.loads(dictation.settings_path.read_text(encoding="utf-8"))
+    assert len(saved["app_rules"]) == len(DEFAULT_APP_RULES)
+
+
+def test_dictation_rule_sets_the_jobs_cleanup_level(app, window, dictation, three_second_wav):
+    from audio_transcriber.insertion import FocusTarget, InsertResult
+
+    class Native:
+        def insert(self, text, target, allowed):
+            return InsertResult(True, text)
+
+    # Light would fail with the placeholder model; the VS Code rule (Off) is what runs.
+    install_cleanup_placeholder(window)
+    select(dictation.cleanup, "light")
+    dictation.native = Native()
+    dictation.intended = FocusTarget(1, 2, "Code.exe", True)
+    prepare_dictation(dictation, three_second_wav)
+    wait_finished(app, dictation)
+    assert "input sent" in dictation.status.text()
+    assert "Cleanup: Off (VS Code)" in dictation.status.text()
+    record = dictation.history.records()[0]
+    assert (record["status"], record["cleanup"], record["cleanup_reason"]) == (
+        "ready",
+        "off",
+        "VS Code",
+    )
+    assert "Off (VS Code)" in dictation.results.item(0).text()
+
+
+def write_take(root, ident, created):
+    from audio_transcriber.storage import atomic_json
+
+    (root / "jobs" / ident).mkdir(parents=True)
+    (root / "jobs" / ident / "recording.wav").write_bytes(b"RIFF")
+    atomic_json(
+        root / "history" / f"{ident}.json",
+        {"id": ident, "created_at": created.isoformat(), "text": ident, "session_id": ""},
+    )
+
+
+def test_old_dictation_takes_are_deleted_at_startup(app, tmp_path, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from audio_transcriber.desktop_ui import DICTATION_PRUNE_MS
+
+    now = datetime(2027, 3, 1, tzinfo=UTC)
+    monkeypatch.setattr("audio_transcriber.dictation._now", lambda: now)
+    root = tmp_path / "library" / "dictation"
+    write_take(root, "old", now - timedelta(days=31))
+    write_take(root, "new", now - timedelta(days=2))
+    window = LectureWindow(tmp_path / "library", tmp_path / "models")
+    try:
+        # 30 days applies without a saved setting, as for libraries from 0.5.0.
+        assert [p.stem for p in (root / "history").glob("*.json")] == ["new"]
+        assert [p.name for p in (root / "jobs").iterdir()] == ["new"]
+        assert window.dictation_prune_timer.isActive()
+        assert window.dictation_prune_timer.interval() == DICTATION_PRUNE_MS == 3_600_000
+        # Later checks (hourly) use the same rule.
+        monkeypatch.setattr("audio_transcriber.dictation._now", lambda: now + timedelta(days=29))
+        assert window.prune_dictation() == 1
+        assert not list((root / "history").glob("*.json"))
+    finally:
+        window.close()
+
+
+def test_dictation_history_setting_and_clear_now(app, window, dictation, monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC)
+    write_take(dictation.root, "week-old", now - timedelta(days=8))
+    write_take(dictation.root, "today", now)
+    dictation._refresh_history()
+    assert dictation.keep_days.currentData() == 30
+    dictation.keep_days.setCurrentIndex(dictation.keep_days.findData(7))
+    saved = json.loads(dictation.settings_path.read_text(encoding="utf-8"))
+    assert saved["history_days"] == 7
+    assert [r["id"] for r in dictation.history.records()] == ["today"]
+    assert dictation.results.count() == 1
+    answers = [QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]
+    monkeypatch.setattr(
+        "audio_transcriber.desktop_dictation.QMessageBox.question", lambda *args: answers.pop(0)
+    )
+    dictation.clear_history()
+    assert dictation.history.records()
+    dictation.clear_history()
+    assert not dictation.history.records() and dictation.results.count() == 0
+    assert "Deleted 1 dictation take" in dictation.status.text()
+    dictation.keep_days.setCurrentIndex(dictation.keep_days.findData(0))
+    write_take(dictation.root, "ancient", now - timedelta(days=4000))
+    assert window.prune_dictation() == 0  # Never.
