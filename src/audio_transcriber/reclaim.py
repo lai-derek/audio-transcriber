@@ -5,13 +5,16 @@
 - Temporary audio of transcriptions that are not running: a resume decodes the
   recording again, and the saved progress stays.
 - Browser caches in the app's own browser profiles: sign-ins and site data stay.
+- Optional models: their install, an unfinished download, and replaced copies.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from .acquisition import get_spec
 from .ai_cleanup import remove_cache_tree
 from .link_import import LINK_BROWSERS
 from .media import VIDEO_SUFFIXES, FFmpegDecoder, MediaError, adopt_normalized, copy_audio_track
@@ -54,6 +57,30 @@ def folder_bytes(root: Path) -> int:
         except FileNotFoundError:
             continue  # A pending download or model file was renamed while measuring.
     return total
+
+
+def model_folders(models_root: Path, model_id: str) -> list[Path]:
+    """A model's install, unfinished download (.partial-), and replaced copies (.previous-)."""
+    spec = get_spec(model_id)
+    if not models_root.is_dir():
+        return []
+    named = re.compile(rf"\.(?:partial|previous)-{re.escape(spec.id)}-[0-9a-f]+")
+    return sorted(
+        child
+        for child in models_root.iterdir()
+        if child.name == spec.id or named.fullmatch(child.name)
+    )
+
+
+def remove_model(models_root: Path, model_id: str) -> int:
+    """Delete a model's folders (see model_folders); returns the bytes freed. A folder
+    that redirects elsewhere is refused rather than followed."""
+    freed = 0
+    for folder in model_folders(models_root, model_id):
+        size = folder_bytes(folder)
+        remove_cache_tree(folder)
+        freed += size
+    return freed
 
 
 def _stores(store: SessionStore) -> list[SessionStore]:

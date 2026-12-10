@@ -301,3 +301,75 @@ def test_runaway_notes_fall_back_to_source_without_failing_the_job(ready):
     output = store.load_transcript(session.id, "formatted")
     assert output.text == store.load_transcript(session.id, "raw").text
     assert output.transformation["blocks"][0]["warnings"] == ["runaway-output"]
+
+
+def clock(seconds):
+    return f"{int(seconds) // 60}:{int(seconds) % 60:02}"
+
+
+def test_linked_notes_put_a_play_link_at_each_block_start():
+    from audio_transcriber.formatting import linked_notes, strip_play_links
+
+    segments = (
+        Segment(0.0, 60.0, "## Pumps\n\n- First pump: 5 liters per minute"),
+        Segment(60.0, 125.5, "- The second pump is louder"),
+        Segment(125.5, 125.5, "## Saved without a time range"),  # Older or odd data.
+    )
+    notes = linked_notes(segments, clock)
+    assert notes == (
+        "## Pumps\n\n[▶ 0:00](seek:0.00)\n\n- First pump: 5 liters per minute\n\n"
+        "[▶ 1:00](seek:60.00)\n\n- The second pump is louder\n\n"
+        "## Saved without a time range"
+    )
+    assert strip_play_links(notes) == "\n\n".join(segment.text for segment in segments)
+    # A typed copy may join text to a link, or change the link's text; only the link goes.
+    assert strip_play_links("[▶ 2:05](seek:125.50) Typed after it.") == "Typed after it."
+    assert strip_play_links("[ 2:0](seek:125.50)Typed") == "Typed"
+    assert strip_play_links('[▶ 2:05](seek:125.50 "a title")\n\nText') == "Text"
+    assert strip_play_links("[a web link](https://example.com)") == (
+        "[a web link](https://example.com)"
+    )
+
+
+def test_linked_transcript_starts_each_paragraph_with_its_time():
+    from audio_transcriber.formatting import linked_transcript, strip_play_links
+
+    segments = (
+        Segment(0.0, 30.0, "First paragraph."),
+        Segment(30.0, 30.0, "No time range."),
+        Segment(754.2, 790.0, "Later paragraph."),
+    )
+    text = linked_transcript(segments, clock)
+    assert text == (
+        "[▶ 0:00](seek:0.00) First paragraph.\n\nNo time range.\n\n"
+        "[▶ 12:34](seek:754.20) Later paragraph."
+    )
+    assert strip_play_links(text) == "First paragraph.\n\nNo time range.\n\nLater paragraph."
+    assert linked_transcript((), clock) == ""
+
+
+def test_saved_notes_keep_each_block_time_range(ready):
+    store, session = ready
+    format_session(store, session.id, "prose", "raw")
+    notes = store.load_transcript(session.id, "formatted")
+    raw = store.load_transcript(session.id, "raw")
+    assert [(s.start, s.end) for s in notes.segments] == [
+        (raw.segments[0].start, raw.segments[-1].end)
+    ]
+    assert notes.segments[0].end > notes.segments[0].start
+
+
+def test_exports_of_notes_have_no_times_but_json_keeps_them(ready):
+    import json
+
+    store, session = ready
+    format_session(store, session.id, "prose", "raw")
+    for fmt in ("text", "markdown"):
+        exported = write_export(store, session.id, "formatted", fmt).read_text("utf-8")
+        assert "seek:" not in exported and "▶" not in exported
+        assert "synthetic transcript" in exported.lower()
+    data = json.loads(write_export(store, session.id, "formatted", "json").read_text("utf-8"))
+    notes = store.load_transcript(session.id, "formatted")
+    assert [(s["start"], s["end"]) for s in data["segments"]] == [
+        (s.start, s.end) for s in notes.segments
+    ]

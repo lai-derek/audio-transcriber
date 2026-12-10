@@ -505,11 +505,13 @@ class DictationWindow(QDialog):
         cpu_model = cpu_only(choice(self.model))
         self.device.setEnabled(not self.busy and not cpu_model)
         self.device.setToolTip(CPU_ONLY_HINT if cpu_model else DEVICE_HINT)
-        cleanup_ready = self.owner.model_installed(str(self.cleanup_model.currentData()))
+        cleanup_ready = self.owner.ai_ready(str(self.cleanup_model.currentData()))
         self.cleanup.setEnabled(not self.busy and cleanup_ready)
         self.cleanup.setToolTip(
             "How much the AI tidies the wording before it is typed."
             if cleanup_ready
+            else "AI features are off (Settings → AI features)."
+            if not self.owner.ai_enabled
             else "Download the AI cleanup model from Manage models first."
         )
         if not cleanup_ready and not self.busy:
@@ -534,7 +536,7 @@ class DictationWindow(QDialog):
         if model in MANIFEST and not self.owner.model_installed(model):
             self.status.setText("Download the selected speech model from Manage models first.")
             return
-        if choice(self.cleanup) != "off" and not self.owner.model_installed(
+        if choice(self.cleanup) != "off" and not self.owner.ai_ready(
             str(self.cleanup_model.currentData())
         ):
             self.status.setText("Download the cleanup model first, or set Cleanup to Off.")

@@ -49,6 +49,17 @@ earlier one:
   and notes style are saved, so switching between them is instant.
 - Typing in Transcript, Notes, or Summary saves the user's own copy, tied to the
   AI result it was typed on.
+- Transcript and Notes blocks keep their source start and end times. The window
+  starts each Transcript block, and puts under each Notes heading, a
+  `[▶ 12:34](seek:754.20)` link the player follows. A heading's time is worked
+  out when the notes are shown, from the saved notes and the Original
+  transcript (`alignment.heading_times`): the heading sections of a block are
+  matched in order to its transcript segments by shared rare words and
+  numbers, and a heading with weak support gets no link. Nothing extra is
+  saved, so older notes get the links too. Typed copies keep the links, while
+  Copy all and text and Markdown exports drop them
+  (`formatting.strip_play_links`). JSON exports keep the block times, not the
+  estimated heading times.
 - Deleting a lecture moves its whole folder to the Trash for 30 days.
 
 ## AI text steps
@@ -79,7 +90,10 @@ The desktop window starts one **model process** (`resident.py`, driven by
 opens and keeps them loaded while the app runs or is minimized; jobs and dictation
 run in it one at a time. Closing the app stops the process and releases its
 memory. If the window process dies, the model process sees its input close and
-exits. Jobs check a stop file between cuts or text blocks, so **Pause** stops
+exits. With **AI features** off, the text model is never loaded or downloaded;
+turning AI off mid-session unloads it in the same process, which keeps part of its
+memory until the app closes, while uninstalling the AI model restarts the process
+(requests made meanwhile wait for the new one) and deletes the files in between. Jobs check a stop file between cuts or text blocks, so **Pause** stops
 safely and **Resume** continues from the last checkpoint.
 
 Live dictation (`desktop_dictation.py`) records the microphone with Qt, converts

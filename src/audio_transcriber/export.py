@@ -7,6 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from .formatting import strip_play_links
 from .models import SCHEMA_VERSION, Transcript
 from .storage import atomic_write
 from .summary import summary_review_message
@@ -172,7 +173,8 @@ def render_user_copy(store: Any, session_id: str, layer: str, fmt: str, user: An
         )
     if fmt not in FORMATS:
         raise ExportError(f"unknown export format '{fmt}'")
-    text = str(user.text).strip() + "\n"
+    # Exports match exports of the AI version: the app's play links are dropped.
+    text = strip_play_links(str(user.text)).strip() + "\n"
     if fmt == "text":
         return text
     if fmt == "markdown":
@@ -187,7 +189,7 @@ def render_user_copy(store: Any, session_id: str, layer: str, fmt: str, user: An
         "schema_version": SCHEMA_VERSION,
         "layer": layer,
         "created_at": user.created_at,
-        "text": user.text,
+        "text": strip_play_links(str(user.text)),
         "edit_provenance": {
             "author": "user",
             "operation": "whole-document-edit",

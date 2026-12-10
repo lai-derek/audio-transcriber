@@ -3,6 +3,9 @@
 Minimizing changes nothing. Closing the app stops the process, which unloads
 every model. Jobs run one at a time in it (see `resident.py` for the protocol);
 pause and cancel still work through each job's stop file.
+
+Unloading a model leaves part of its memory with the process until it exits;
+uninstalling the AI model therefore restarts the process (`restart`).
 """
 
 from __future__ import annotations
@@ -13,7 +16,7 @@ from collections import deque
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
-from PySide6.QtCore import QObject, QProcess, Signal
+from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 
 from .desktop import worker_command
 from .resident import DONE, LOAD_FAILED, LOADED, STARTED, UNREADABLE
@@ -45,6 +48,10 @@ class ResidentWorker(QObject):
         self.sent: list[dict[str, Any]] | None = None
         self.pending: deque[Pending] = deque()  # Awaiting their DONE line, oldest first.
         self.active: str | None = None
+        # Restarting: the old process is exiting; requests wait here for the new one.
+        self.restarting = False
+        self.waiting: list[tuple[dict[str, Any], tuple[Output, Finished] | None]] = []
+        self.between: Callable[[], None] | None = None  # Runs once the old process exits.
 
     @property
     def running(self) -> bool:
@@ -54,9 +61,41 @@ class ResidentWorker(QObject):
     def error_text(self) -> str:
         return self.process.errorString()
 
+    @property
+    def idle(self) -> bool:
+        """No job is running or waiting."""
+        return not any(entry.job for entry in self.pending) and not any(
+            job for _, job in self.waiting
+        )
+
+    def restart(self, between: Callable[[], None] | None = None) -> bool:
+        """Exit the process, which returns all its memory, run `between` (for example to
+        delete model files it had open), and start a fresh process with the current
+        selection. Requests made meanwhile wait for the new process. Only while idle;
+        returns whether the restart began (or, with no process, `between` ran)."""
+        if self.restarting or not self.idle:
+            return False
+        if not self.running:
+            if between is not None:
+                between()
+            return True
+        self.restarting = True
+        self.between = between
+        self.process.closeWriteChannel()  # The process exits after its current request.
+        process = self.process
+
+        def kill_if_stuck() -> None:
+            if self.restarting and self.process is process and self.running:
+                self.process.kill()
+
+        QTimer.singleShot(15_000, kill_if_stuck)
+        return True
+
     def load(self, selection: list[dict[str, Any]]) -> None:
         """Keep exactly these models loaded; unchanged selections send nothing."""
         self.selection = selection
+        if self.restarting:
+            return  # The new process loads the latest selection.
         if selection == self.sent and self.running:
             return
         self._send({"load": selection})
@@ -66,6 +105,9 @@ class ResidentWorker(QObject):
 
     def stop(self) -> None:
         """Exit the process, which unloads every model."""
+        self.restarting = False
+        self.waiting.clear()
+        self.between = None
         if not self.running:
             return
         self.pending.clear()  # Nothing waits on replies once the app is closing.
@@ -77,6 +119,9 @@ class ResidentWorker(QObject):
         self.sent = None
 
     def _send(self, request: dict[str, Any], job: tuple[Output, Finished] | None = None) -> None:
+        if self.restarting:
+            self.waiting.append((request, job))
+            return
         if not self.running:
             program, arguments = worker_command(["serve"])
             self.buffer = b""
@@ -160,6 +205,21 @@ class ResidentWorker(QObject):
         active, self.active = self.active, None
         self.pending.clear()
         self.sent = None
+        if self.restarting:
+            # Only an idle process restarts, so no job was lost. Start the new one with
+            # the latest selection, then send what waited.
+            self.restarting = False
+            between, self.between = self.between, None
+            waiting, self.waiting = self.waiting, []
+            try:
+                if between is not None:
+                    between()
+            finally:
+                self._send({"load": self.selection})
+                for request, job in waiting:
+                    if "load" not in request:
+                        self._send(request, job)
+            return
         for ident, (output, finished) in jobs:
             if trailing and ident == active:
                 output(trailing.decode("utf-8", errors="replace"))
