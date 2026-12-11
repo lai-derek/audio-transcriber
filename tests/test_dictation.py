@@ -394,7 +394,7 @@ def test_unreadable_history_policy_suspends_automatic_deletion(tmp_path):
 
 
 WINDOW_CHILD = """
-import ctypes, sys, time
+import ctypes, sys
 from ctypes import wintypes
 user = ctypes.WinDLL("user32")
 user.CreateWindowExW.restype = wintypes.HWND
@@ -404,7 +404,10 @@ user.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCW
 # Hidden (no WS_VISIBLE): it never takes the foreground or any input.
 handle = user.CreateWindowExW(0, "STATIC", "throwaway", 0, 0, 0, 10, 10, None, None, None, None)
 print(int(handle or 0), flush=True)
-time.sleep(30)
+sys.stdin.readline()
+user.DestroyWindow.argtypes = [wintypes.HWND]
+if not user.DestroyWindow(handle):
+    sys.exit(1)
 """
 
 
@@ -416,16 +419,20 @@ def test_program_name_of_a_throwaway_window():
 
     if sys.platform != "win32":
         pytest.skip("Windows process names")
-    child = subprocess.Popen(  # noqa: S603 -- fixed script, this interpreter
-        [sys.executable, "-c", WINDOW_CHILD], stdout=subprocess.PIPE, text=True
-    )
-    try:
-        handle = int(child.stdout.readline())
-        assert handle
-        assert window_process_name(handle).casefold() == Path(sys.executable).name.casefold()
-    finally:
-        child.kill()
-        child.wait()
-        child.stdout.close()
-    assert window_process_name(handle) == ""  # The window is gone with its process.
+    with subprocess.Popen(  # noqa: S603 -- fixed script, this interpreter
+        [sys.executable, "-c", WINDOW_CHILD],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as child:
+        try:
+            handle = int(child.stdout.readline())
+            assert handle
+            assert window_process_name(handle).casefold() == Path(sys.executable).name.casefold()
+            child.stdin.close()
+            assert child.wait(timeout=10) == 0
+        finally:
+            if child.poll() is None:
+                child.kill()
+    assert window_process_name(handle) == ""
     assert window_process_name(0) == ""
