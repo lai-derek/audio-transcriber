@@ -1,4 +1,4 @@
-"""The app's model process: started with the app, keeps the selected models loaded.
+"""A resident model process that keeps the desktop's selected models loaded.
 
 Minimizing changes nothing. Closing the app stops the process, which unloads
 every model. Jobs run one at a time in it (see `resident.py` for the protocol);

@@ -1,4 +1,4 @@
-# Audio Transcriber 0.7.0 — Windows x64
+# Audio Transcriber 0.7.1 — Windows x64
 
 Audio Transcriber turns lecture recordings into text on your own computer. It
 can also tidy the text, write study notes and a summary, and type what you say
@@ -6,7 +6,7 @@ into other apps.
 
 ## Install
 
-Download `audio-transcriber-0.7.0-windows-x64.exe` and run it. The installer
+Download `audio-transcriber-0.7.1-windows-x64.exe` and run it. The installer
 isn't signed, so Windows may say **Windows protected your PC**; choose **More
 info → Run anyway**. Everything the app needs is included. On first launch it
 downloads its models (631 MB for speech, then 4.2 GB for AI cleanup);
@@ -25,7 +25,16 @@ Afterwards, change the period (7, 30, or 90 days, or **Never**) under **Delete
 after** in the dictation window. **Clear dictation history now…** deletes every
 take at once.
 
-## New in this version
+## New in 0.7.1
+
+- **Earlier speech recognition for long dictation.** The app starts recognizing
+  audio while you record, cutting near a quiet point when possible. It processes
+  the rest of the audio when you stop. The optional AI cleanup runs on the
+  complete take before text is saved or inserted.
+- Speech recognition continues while the cleanup model loads. Short takes are
+  still recognized when you stop.
+
+## Also included from 0.7.0
 
 - **Tray dictation.** Close the main window and choose **Keep running in tray**
   to dictate with both windows closed. The tray menu has **Open Audio Transcriber**,
@@ -82,4 +91,4 @@ experimental, and the AI can get names and numbers wrong, so check important
 text against the recording.
 
 `SHA256SUMS.txt` contains attachment checksums. Third-party sources and rebuild
-instructions are in `audio-transcriber-0.7.0-library-sources.zip`.
+instructions are in `audio-transcriber-0.7.1-library-sources.zip`.

@@ -524,10 +524,11 @@ class LectureWindow(QMainWindow):
         self.bg_job: tuple[str, list[str]] | None = None
         self.bg_stop: Path | None = None
         self.bg_output = ""
-        # One process keeps the selected models loaded while the app is open,
-        # minimized included, and runs every job; closing the app stops it.
+        # Dictation speech can run while the lecture/cleanup process loads AI.
         self.worker = ResidentWorker(self)
+        self.speech_worker = ResidentWorker(self)
         self.worker.status.connect(self._model_status)
+        self.speech_worker.status.connect(self._model_status)
         self.preload_timer = QTimer(self)
         self.preload_timer.setSingleShot(True)
         self.preload_timer.setInterval(300)  # One load after several quick changes.
@@ -1391,7 +1392,7 @@ class LectureWindow(QMainWindow):
 
     def _preload_now(self) -> None:
         if not self.closing and not self.exiting:
-            self.worker.load(self.model_selection())
+            self._preload_workers()
 
     def _restore_tray_standby(self) -> None:
         if (
@@ -1401,10 +1402,39 @@ class LectureWindow(QMainWindow):
             and not self.busy
             and self.bg_job is None
         ):
-            self.worker.load(self.model_selection(), force=True)
+            self._preload_workers(force=True)
+
+    def _preload_workers(self, *, force: bool = False) -> None:
+        self.worker.load(self.model_selection(), force=force)
+        speech = self.dictation_speech_selection()
+        if speech or self.speech_worker.running:
+            self.speech_worker.load(speech, force=force)
+        else:
+            self.speech_worker.selection = []
+
+    def dictation_speech_selection(self) -> list[dict[str, str]]:
+        dictation = self.dictation_window
+        if dictation is None or not (
+            dictation.isVisible() or dictation.busy or self.dictation_tray is not None
+        ):
+            return []
+        live = dictation.live_take
+        chunks = live.chunks if live is not None else None
+        model = chunks.model if chunks is not None else str(dictation.model.currentData() or "")
+        if not self.model_installed(model):
+            return []
+        return [
+            {
+                "kind": "speech",
+                "model": model,
+                "device": chunks.device if chunks is not None else choice(dictation.device),
+                "model_root": str(chunks.model_root if chunks is not None else self.model_root),
+                "data_dir": str(dictation.store.data_dir),
+            }
+        ]
 
     def model_selection(self) -> list[dict[str, str]]:
-        """The models the model process should keep loaded now."""
+        """The models the lecture and cleanup process should keep loaded now."""
         selection: list[dict[str, str]] = []
 
         def add(kind: str, model: object, device: str, data_dir: Path) -> None:
@@ -1439,12 +1469,6 @@ class LectureWindow(QMainWindow):
         if dictation is not None and (
             dictation.isVisible() or dictation.busy or self.dictation_tray is not None
         ):
-            add(
-                "speech",
-                dictation.model.currentData(),
-                choice(dictation.device),
-                dictation.store.data_dir,
-            )
             needs_cleanup = dictation.state in (
                 "recording",
                 "converting",
@@ -3752,6 +3776,7 @@ class LectureWindow(QMainWindow):
             self.background.clear()
             self.pause_background()
             self.preload_timer.stop()
+            self.speech_worker.stop()
             self.worker.stop()
             event.accept()
             if self.hidden_in_tray:

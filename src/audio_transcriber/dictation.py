@@ -12,11 +12,11 @@ import stat
 import sys
 import tempfile
 import wave
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from .storage import SAFE_ID, atomic_json, safe_child
 
@@ -79,23 +79,9 @@ def normalize_capture(
     require_sound: bool = False,
 ) -> Path:
     """Convert a take a second at a time, including high-rate multi-channel audio."""
-    types = {
-        "int16": ("h", 32768.0),
-        "int32": ("i", 2147483648.0),
-        "float": ("f", 1.0),
-        "uint8": ("B", 128.0),
-    }
-    if sample_type not in types or not 8000 <= rate <= 192000 or not 1 <= channels <= 8:
-        raise ValueError("Unsupported microphone format.")
-    kind, scale = types[sample_type]
-    frame_bytes = array.array(kind).itemsize * channels
-    size = source.stat().st_size
-    if size > MAX_SECONDS * rate * frame_bytes:
-        raise ValueError("Recording exceeds the ten-minute limit.")
-    if not size or size % frame_bytes:
-        raise ValueError("No complete audio frames were recorded.")
-    frames = size // frame_bytes
-    output_frames = frames * DICTATION_RATE // rate
+    capture = CapturePCM(source, rate, channels, sample_type)
+    frames = capture.source_frames(source.stat().st_size)
+    output_frames = capture.output_frames(frames)
     if output_frames < DICTATION_RATE // 10:
         raise ValueError("Recording was too short. Hold the shortcut a little longer.")
     has_sound = not require_sound
@@ -105,24 +91,7 @@ def normalize_capture(
             target.setnchannels(1)
             target.setsampwidth(2)
             target.setframerate(DICTATION_RATE)
-            for start in range(0, output_frames, DICTATION_RATE):
-                end = min(start + DICTATION_RATE, output_frames)
-                first = start * rate // DICTATION_RATE
-                last = min(frames, (end - 1) * rate // DICTATION_RATE + 2)
-                if rate == DICTATION_RATE and channels == 1 and sample_type == "int16":
-                    last = end
-                raw.seek(first * frame_bytes)
-                data = raw.read((last - first) * frame_bytes)
-                if len(data) != (last - first) * frame_bytes:
-                    raise ValueError("The microphone capture ended early.")
-                samples = array.array(kind, data)
-                if sys.byteorder != "little":
-                    samples.byteswap()
-                output = (
-                    samples
-                    if rate == DICTATION_RATE and channels == 1 and sample_type == "int16"
-                    else _resample(samples, start, end, first, rate, channels, scale)
-                )
+            for output in capture.blocks(raw, frames, 0, output_frames):
                 if not has_sound:
                     has_sound = any(abs(value) >= 32 for value in output)
                 if sys.byteorder != "little":
@@ -132,6 +101,72 @@ def normalize_capture(
             raise ValueError("Recording is too quiet. Check the microphone, mute, and input level.")
         converted.replace(destination)
     return destination
+
+
+@dataclass(frozen=True)
+class CapturePCM:
+    """Read bounded ranges on the same absolute sample grid as the final WAV."""
+
+    source: Path
+    rate: int
+    channels: int
+    sample_type: str
+
+    @property
+    def sample_format(self) -> tuple[str, float]:
+        types = {
+            "int16": ("h", 32768.0),
+            "int32": ("i", 2147483648.0),
+            "float": ("f", 1.0),
+            "uint8": ("B", 128.0),
+        }
+        if (
+            self.sample_type not in types
+            or not 8000 <= self.rate <= 192000
+            or not 1 <= self.channels <= 8
+        ):
+            raise ValueError("Unsupported microphone format.")
+        return types[self.sample_type]
+
+    def source_frames(self, size: int) -> int:
+        frame_bytes = array.array(self.sample_format[0]).itemsize * self.channels
+        if size > MAX_SECONDS * self.rate * frame_bytes:
+            raise ValueError("Recording exceeds the ten-minute limit.")
+        if size <= 0 or size % frame_bytes:
+            raise ValueError("No complete audio frames were recorded.")
+        return size // frame_bytes
+
+    def output_frames(self, frames: int) -> int:
+        return frames * DICTATION_RATE // self.rate
+
+    def blocks(
+        self, raw: BinaryIO, frames: int, start: int, end: int
+    ) -> Iterator[array.array[Any]]:
+        kind, scale = self.sample_format
+        frame_bytes = array.array(kind).itemsize * self.channels
+        direct = self.rate == DICTATION_RATE and self.channels == 1 and kind == "h"
+        for block_start in range(start, end, DICTATION_RATE):
+            block_end = min(block_start + DICTATION_RATE, end)
+            first = block_start * self.rate // DICTATION_RATE
+            last = (
+                block_end
+                if direct
+                else min(frames, (block_end - 1) * self.rate // DICTATION_RATE + 2)
+            )
+            raw.seek(first * frame_bytes)
+            data = raw.read((last - first) * frame_bytes)
+            if len(data) != (last - first) * frame_bytes:
+                raise ValueError("The microphone capture ended early.")
+            samples = array.array(kind, data)
+            if sys.byteorder != "little":
+                samples.byteswap()
+            yield (
+                samples
+                if direct
+                else _resample(
+                    samples, block_start, block_end, first, self.rate, self.channels, scale
+                )
+            )
 
 
 def _resample(
