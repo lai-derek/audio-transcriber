@@ -956,19 +956,24 @@ def cleanup_session(
     progress: Callable[[int, int], None] | None = None,
     publish: bool = True,
 ) -> Path:
-    """Clean the raw transcript. publish=False keeps the result in history only."""
+    """Clean the speech transcript. publish=False keeps the result in history only."""
     spec = get_spec(model_id)
     if spec.task != "text-cleanup":
         raise CleanupError("session cleanup requires a text-cleanup model")
     session = store.load_session(session_id)
     if session.status != "ready":
         raise CleanupError("finish transcription before running AI cleanup")
-    raw_path = store.session_dir(session_id) / "raw-transcript.json"
-    source_hash = sha256_file(raw_path)
-    raw = store.load_transcript(session_id, "raw")
-    output, records = clean_segments(raw.segments, model, mode, style, cancel_requested, progress)
-    if sha256_file(raw_path) != source_hash:
-        raise CleanupError("raw transcript changed during cleanup; result was not published")
+    source_layer = session.speech_layer
+    source_path = store.session_dir(session_id) / f"{source_layer}-transcript.json"
+    source_hash = sha256_file(source_path)
+    source = store.load_transcript(session_id, source_layer)
+    output, records = clean_segments(
+        source.segments, model, mode, style, cancel_requested, progress
+    )
+    if sha256_file(source_path) != source_hash:
+        raise CleanupError(
+            f"{source_layer} transcript changed during cleanup; result was not published"
+        )
     if cancel_requested and cancel_requested():
         raise CleanupCancelled("AI cleanup stopped; previous transcripts remain available")
     metadata = {
@@ -976,9 +981,9 @@ def cleanup_session(
         "device_fallback": getattr(model, "fallback_reason", None),
         "mode": mode,
         "style": style,
-        "source_layer": "raw",
+        "source_layer": source_layer,
         "source_sha256": source_hash,
-        "speech_provenance": raw.provenance.__dict__,
+        "speech_provenance": source.provenance.__dict__,
         "model_revision": spec.revision,
         "model_integrity": spec.integrity,
         "timing": "source-block intervals; generated words are not individually aligned",

@@ -274,7 +274,7 @@ def summarize_session(
     source_revision: str | None = None,
     style: str = "structured",
 ) -> Path:
-    """Summarize the current cleanup (or Raw before one exists) in the chosen layout.
+    """Summarize the current cleanup or speech transcript in the chosen layout.
 
     source_revision summarizes a saved AI cleanup instead; publish=False keeps the
     result in history only.
@@ -283,7 +283,8 @@ def summarize_session(
 
     if style not in STYLES:
         raise CleanupError("summary style must be prose, mixed, or structured")
-    if store.load_session(session_id).status != "ready":
+    session = store.load_session(session_id)
+    if session.status != "ready":
         raise CleanupError("finish transcription before summarizing")
     cancelled = cancel_requested or (lambda: False)
     directory = store.session_dir(session_id)
@@ -292,8 +293,9 @@ def summarize_session(
         source_path = saved_path(store, session_id, "ai", source_revision)
         source = read_saved(source_path)
     else:
-        # The cleaned version reads better; Raw is the fallback before cleanup exists.
-        source_layer = "ai" if (directory / "ai-transcript.json").is_file() else "raw"
+        source_layer = (
+            "ai" if (directory / "ai-transcript.json").is_file() else session.speech_layer
+        )
         source_path = directory / f"{source_layer}-transcript.json"
         source = store.load_transcript(session_id, source_layer)
     source_hash = sha256_file(source_path)

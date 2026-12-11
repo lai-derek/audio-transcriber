@@ -80,6 +80,7 @@ from .dictation import (
     remove_takes,
     rule_level,
 )
+from .dictionary import SNIPPET_RESULT
 from .insertion import FocusTarget
 from .storage import SessionStore, atomic_json, safe_child
 from .windows_dictation import WindowsInput
@@ -378,6 +379,9 @@ class DictationWindow(QDialog):
         self.enable.toggled.connect(self._enable_shortcut)
         self.enable.setEnabled(self.shortcut is not None)
         form.addRow(self.enable)
+        words = QPushButton("Words and snippets…")
+        words.clicked.connect(lambda: owner.open_word_settings(self))
+        form.addRow(words)
         layout.addLayout(form)
         rules_box = QGroupBox("Cleanup by program")
         rules_layout = QVBoxLayout(rules_box)
@@ -409,7 +413,7 @@ class DictationWindow(QDialog):
         rules_row.addWidget(self.remove_rule)
         rules_row.addStretch(1)
         self.restore_rules = QPushButton("Restore defaults…")
-        self.restore_rules.setToolTip("Word and email Heavy, chat Light, code and terminals Off.")
+        self.restore_rules.setToolTip("Word, email, and chat Medium, code and terminals Off.")
         self.restore_rules.clicked.connect(self.restore_default_rules)
         rules_row.addWidget(self.restore_rules)
         rules_layout.addLayout(rules_row)
@@ -791,6 +795,8 @@ class DictationWindow(QDialog):
             str(self.owner.model_root),
             "transcribe",
             str(wav),
+            "--dictation-library",
+            str(self.owner.store.data_dir),
             "--model",
             str(self.model.currentData()),
             "--device",
@@ -847,6 +853,7 @@ class DictationWindow(QDialog):
             return
         self._read_output()
         text = raw = ""
+        snippet = False
         error = ""
         match = re.search(r"^session: ([A-Za-z0-9_-]+)\r?$", self.output, re.MULTILINE)
         session_id = match.group(1) if match else ""
@@ -858,9 +865,19 @@ class DictationWindow(QDialog):
         try:
             if session_id:
                 raw = self.store.load_transcript(session_id, "raw").text
-                result = "formatted transcript"
-                text = self.store.load_transcript(session_id, "formatted").text if success else raw
-        except (OSError, ValueError, KeyError, TypeError, RecursionError) as caught:
+                text = raw
+                if success:
+                    result = "dictation output"
+                    expansion = self.store.session_dir(session_id) / SNIPPET_RESULT
+                    try:
+                        text = expansion.read_text(encoding="utf-8")
+                    except FileNotFoundError:
+                        result = "formatted transcript"
+                        text = self.store.load_transcript(session_id, "formatted").text
+                    else:
+                        snippet = True
+                        self.take_level, self.take_reason = "off", "snippet"
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as caught:
             success = False
             if result == "raw transcript":
                 raw = self._recover_raw_text(session_id)
@@ -889,7 +906,9 @@ class DictationWindow(QDialog):
             )
             return
         self._refresh_history()
-        if success and text.strip() and self.intended is not None and self.native is not None:
+        if success and snippet and ("\n" in text or "\r" in text):
+            self._idle("Multiline snippet saved. Use Copy text to paste it.")
+        elif success and text.strip() and self.intended is not None and self.native is not None:
             # History is durable before the focus check or any generated keystrokes.
             self._state("inserting")
             self.status.setText("Checking focus before insertion…")

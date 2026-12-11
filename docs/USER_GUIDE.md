@@ -41,20 +41,22 @@ After the download, everything runs offline.
 
 ## Read and fix the transcript
 
-Each lecture has up to five versions, shown as tabs:
+The available versions of each lecture appear as tabs:
 
 | Tab | What it is |
 |---|---|
 | **Original** | What the speech model heard, with times. |
+| **Words** | The transcript with custom word corrections, with times. Appears when a correction applies. |
 | **Edited** | Your corrections to Original. |
 | **Transcript** | The AI-cleaned text. |
 | **Notes** | Study notes with headings. |
 | **Summary** | A short overview of the main points. |
 
-Type in any tab to correct it. Changes save automatically. **Undo my edits**
+Type in Original, Edited, Transcript, Notes, or Summary to correct the text.
+Changes save automatically. **Undo my edits**
 brings back the AI's version, and **Revision history** shows earlier edits.
 
-On **Original** or **Edited**, click a line to move the recording there. On
+On **Original**, **Words**, or **Edited**, click a line to move the recording there. On
 **Transcript**, each passage starts with a small **▶ 12:34** link; on **Notes**,
 each heading has one under it; on **Summary**, a point starts with one when the
 app can tell where it was said. Click it to play the recording from there. The
@@ -152,6 +154,24 @@ The text appears in that box once you stop. If it doesn't, copy it from
 dictation window is open. Password boxes and apps running as administrator
 won't accept the text.
 
+### Words and snippets
+
+Open **Settings → Words and snippets…** in the main window or click **Words
+and snippets…** in the dictation window.
+
+- In **Words**, enter the phrase the speech model recognizes and the spelling
+  you want, for example “pie torch” → “PyTorch”. New imports and dictation
+  share this list and apply corrections with AI features off. A lecture's
+  **Words** tab keeps the corrected text alongside **Original**. AI cleanup and
+  automatically generated notes can use the corrected text.
+- In **Snippets**, enter a trigger such as “my email” and the text to insert.
+  Say the trigger by itself in one take. Matching ignores case and final
+  sentence punctuation. A match inserts the saved wording without AI cleanup.
+  If the snippet spans multiple lines, copy it from **Recovered text**.
+
+Saved changes apply to later takes and imports. Both lists are stored in your
+local library.
+
 ### Cleanup by program
 
 How much the AI tidies dictation depends on the program you're typing into. The
@@ -182,7 +202,7 @@ the app starts or during its hourly check. To change that, choose 7, 30, or 90
 days or **Never** under **Delete after** in the dictation window. **Clear
 dictation history now…** deletes every take. Deleted takes can't be restored.
 
-When you update to 0.5.1, takes older than 30 days are deleted the first time the
+When you update from 0.5.0 or earlier, takes older than 30 days are deleted the first time the
 app opens, before you can change the setting. To keep them, copy their text from
 **Recovered text** before updating, or copy the `dictation` folder out of
 `%LOCALAPPDATA%\audio-transcriber` with the app closed.

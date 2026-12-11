@@ -30,8 +30,10 @@ Transcription alone works on any 64-bit Windows PC.
 - **Import from a link:** click **Import from link…** and paste a recording's
   address, such as a Canvas lecture page.
 - **Dictate:** open **Live dictation…**, turn on the shortcut, and speak into
-  any text box. The AI tidies more for Word and email than for chat, and not at
-  all for code editors. Dictation history is kept for 30 days.
+  a text box. Word, email, and chat use Medium cleanup by default. Code editors
+  and terminals use Off. Dictation history is kept for 30 days.
+- **Customize wording:** in **Settings → Words and snippets…**, fix recurring
+  transcription errors or give a phrase a saved dictation expansion.
 
 Each recording has tabs for the **Original** transcript, the AI-cleaned
 **Transcript**, study **Notes**, and a **Summary**. Each Transcript passage, Notes

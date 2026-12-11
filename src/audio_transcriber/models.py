@@ -64,5 +64,9 @@ class Session:
     diagnostics: dict[str, Any] = field(default_factory=dict)
     schema_version: int = SCHEMA_VERSION
 
+    @property
+    def speech_layer(self) -> Literal["balanced", "raw"]:
+        return "balanced" if self.diagnostics.get("custom_words_applied") else "raw"
+
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

@@ -12,6 +12,8 @@ The default library is `%LOCALAPPDATA%\audio-transcriber` on Windows. Override i
 `--data-dir` or `AUDIO_TRANSCRIBER_DATA_DIR`. Models can use a separate `--model-root`.
 The app copies imported recordings into the library and retains transcripts,
 manual-edit revisions, AI cleanup history, settings, checkpoints, and exports there.
+Custom words and dictation snippets live in `words-and-snippets.json` in the
+library. Expanded snippets are also kept in the corresponding dictation take.
 Cleanup compilation caches are stored under `cache/cleanup` in the library.
 Selected models remain loaded in memory while the app is open, including when
 minimized. Exiting stops the model worker and releases that memory.
