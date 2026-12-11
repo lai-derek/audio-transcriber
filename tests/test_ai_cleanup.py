@@ -891,3 +891,176 @@ def test_a_runaway_block_keeps_its_source_and_the_rest_proceed():
     assert [r["used_source"] for r in records] == [False, True]
     assert records[1]["warnings"] == ["runaway-output"]
     assert output[1].text.strip() == second.strip()
+
+
+@pytest.mark.parametrize(
+    "source,candidate",
+    [
+        ("call at 10.30", "Call at 10:30."),
+        ("call at 10 30", "Call at 10:30."),
+        ("call at 1030", "Call at 10:30."),
+        ("call at 10:30", "Call at 10:30."),
+        ("standup at 9.15", "Standup at 9:15."),
+        ("meet at 10.30am", "Meet at 10:30 a.m."),
+        ("meet at 10 am", "Meet at 10:00 AM."),
+        ("meet at 10 o'clock", "Meet at 10:00."),
+        ("we need 1030 chairs", "We need 1,030 chairs."),
+    ],
+)
+def test_equivalent_time_formats_are_the_same_quantity(source, candidate):
+    for mode in ("lecture", "dictation"):
+        assert "quantity-change" not in check_candidate(source, candidate, mode)
+
+
+@pytest.mark.parametrize("mode", ["lecture", "dictation"])
+@pytest.mark.parametrize(
+    "source,candidate,warning",
+    [
+        ("Meet at 10:30 AM.", "Meet at 10:30 PM.", "quantity-change"),
+        ("The measured value is 10.30.", "The measured value is 10:30.", "quantity-change"),
+        (
+            "Set the first channel to 5 volts and the second to 12 watts.",
+            "Set the first channel to 5 watts and the second to 12 volts.",
+            "unit-added",
+        ),
+        ("Meet at 10.30 AM.", "Meet at 10:30 AM.", ""),
+        ("call at 1215", "Call at 12:15.", ""),
+        ("growth was 12 percent", "Growth was 12%.", ""),
+        ("Use 5 volts and 12 watts.", "Use 5 V and 12 W.", ""),
+        ("Use the 5-volt board.", "Use the 5V board.", ""),
+        ("It travels at 50 miles per hour.", "It travels at 50 mph.", ""),
+        ("Use 5 watts.", "Use 5 kW.", "unit-added"),
+        ("Use 5 volts.", "Use 5.", "unit-added"),
+    ],
+)
+def test_medium_cleanup_keeps_time_meaning_and_units_with_their_amounts(
+    tmp_path, three_second_wav, mode, source, candidate, warning
+):
+    class FixedModel:
+        def generate(self, *_):
+            return candidate
+
+    store = SessionStore(tmp_path / "library")
+    session = BatchRunner(
+        store,
+        lambda _: MockSpeechEngine([Segment(0, 1, source)]),
+        [],
+        BatchOptions(model_id="mock", requested_device="CPU"),
+    ).run_new(three_second_wav)
+    cleanup_session(store, session.id, FixedModel(), mode=mode, style="medium")
+    result = store.load_transcript(session.id, "ai")
+    assert result.text == (source if warning else candidate)
+    (block,) = result.transformation["blocks"]
+    assert block["used_source"] == bool(warning)
+    assert block["warnings"] == ([warning] if warning else [])
+
+
+@pytest.mark.parametrize(
+    "source,candidate",
+    [
+        ("call at 10.30", "Call at 10:35."),
+        ("call at 10.30", "Call at 22:30."),
+        ("call at 1030", "Call at 11:30."),
+        ("call at 10", "Call at 10:00."),  # An hour alone might not be a time.
+        ("it costs $10.30", "It costs $10:30."),
+        ("pages 10 30", "Pages 10 and 31."),
+        ("version 3.10", "Version 3.1."),
+        ("say 1215 then", "Say 12:15, then."),
+        ("pages 10 30", "Pages 10:30."),
+        ("meet at 10.30 pm", "Meet at 10:30."),
+        ("meet at 10:30", "Meet at 10:30 PM."),
+    ],
+)
+def test_different_times_and_numbers_are_still_rejected(source, candidate):
+    for mode in ("lecture", "dictation"):
+        assert "quantity-change" in check_candidate(source, candidate, mode)
+
+
+def test_medium_dictation_preserves_explicit_self_correction():
+    candidate = "Set it to 12 watts."
+
+    class FixedModel:
+        def generate(self, *_):
+            return candidate
+
+    text, records = cleanup_text(
+        "Set it to 5 volts, no sorry, 12 watts.", FixedModel(), "dictation", "medium"
+    )
+    assert text == candidate and not records[0]["used_source"]
+
+
+def test_spaced_numbers_stay_separate_unless_written_as_that_time():
+    assert not check_candidate("pages 10 30 and 45", "Pages 10, 30, and 45.", "lecture")
+
+
+@pytest.mark.parametrize(
+    "source,candidate",
+    [
+        ("the total is 62,500, I think", "The total is $62,500, I think."),
+        ("it grew 12", "It grew 12%."),
+        ("it was 30 outside", "It was 30° outside."),
+        ("it costs 40", "It costs £40."),
+        ("it costs 40", "It costs 40 euros."),
+        ("we ran 5", "We ran 5 km."),
+        ("the file is 200", "The file is 200 MB."),
+        ("wait 10", "Wait 10 minutes."),
+    ],
+)
+def test_added_unit_or_currency_is_rejected(source, candidate):
+    for mode in ("lecture", "dictation"):
+        assert "unit-added" in check_candidate(source, candidate, mode)
+
+
+@pytest.mark.parametrize(
+    "source,candidate",
+    [
+        ("it cost 340 dollars", "It cost $340."),
+        ("it cost $340", "It cost 340 dollars."),
+        ("it grew 12 percent and then 14 percent", "It grew 12 percent, then 14 percent."),
+        ("it was 30 degrees", "It was 30°."),
+        ("20 degrees celsius", "20 °C"),
+        ("we ran 5 kilometers", "We ran 5 km."),
+        ("a 200 megabyte file", "A 200 MB file."),
+        ("second we need the drives", "Second, we need the drives."),
+    ],
+)
+def test_spoken_units_may_be_written_as_symbols(source, candidate):
+    for mode in ("lecture", "dictation"):
+        assert "unit-added" not in check_candidate(source, candidate, mode)
+
+
+@pytest.mark.parametrize(
+    "source,candidate",
+    [
+        ("growth was 12 percent", "Growth was 12%."),
+        ("growth was 12 %", "Growth was 12 per cent."),
+        ("growth was 10.30 per cent", "Growth was 10.30%."),
+    ],
+)
+def test_equivalent_percentage_formats_are_accepted(source, candidate):
+    for mode in ("lecture", "dictation"):
+        assert not check_candidate(source, candidate, mode)
+
+
+@pytest.mark.parametrize(
+    "source,candidate",
+    [
+        ("growth was 12 percent", "Growth was 13%."),
+        ("growth was 12 percent", "Growth was 12."),
+        ("growth was 12", "Growth was 12%."),
+        ("growth was 12 percentage points", "Growth was 12%."),
+    ],
+)
+def test_changed_percentages_are_rejected(source, candidate):
+    for mode in ("lecture", "dictation"):
+        assert "quantity-change" in check_candidate(source, candidate, mode)
+
+
+def test_added_unit_keeps_the_source_block():
+    class Dollar:
+        def generate(self, *args):
+            return "The total is $62,500, I think."
+
+    text, records = cleanup_text("the total is 62,500, I think", Dollar(), "dictation", "medium")
+    assert text == "the total is 62,500, I think"
+    assert records[0]["used_source"] and "unit-added" in records[0]["warnings"]

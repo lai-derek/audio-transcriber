@@ -1,4 +1,4 @@
-# Audio Transcriber 0.5.0 — Windows x64
+# Audio Transcriber 0.5.1 — Windows x64
 
 Audio Transcriber turns lecture recordings into text on your own computer. It
 can also tidy the text, write study notes and a summary, and type what you say
@@ -6,40 +6,51 @@ into other apps.
 
 ## Install
 
-Download `audio-transcriber-0.5.0-windows-x64.exe` and run it. The installer
+Download `audio-transcriber-0.5.1-windows-x64.exe` and run it. The installer
 isn't signed, so Windows may say **Windows protected your PC**; choose **More
 info → Run anyway**. Everything the app needs is included. On first launch it
 downloads its models (631 MB for speech, then 4.2 GB for AI cleanup);
 **Manage models** shows progress.
 
+## Before you update: dictation history older than 30 days is deleted
+
+Dictation recordings and their recovered text are now deleted after 30 days.
+**The first time 0.5.1 opens, it deletes dictation takes older than 30 days**,
+before you can change the setting. To keep them, copy their text from
+**Recovered text** in the dictation window before updating, or copy the
+`dictation` folder out of `%LOCALAPPDATA%\audio-transcriber` with the app closed.
+Lectures, notes, and summaries are not affected.
+
+Afterwards, change the period (7, 30, or 90 days, or **Never**) under **Delete
+after** in the dictation window. **Clear dictation history now…** deletes every
+take at once.
+
 ## New in this version
 
-- **Play from your notes, summary, and transcript:** each heading on the
-  **Notes** tab, each passage on the **Transcript** tab, and summary points the
-  app can place on the **Summary** tab have a small **▶ 12:34** time. Click it
-  to hear that part of the recording, or press **Ctrl+Enter** to play from the
-  text cursor. Notes and summaries you already have get the times too. A
-  heading or point the recording doesn't clearly match gets no time of its own.
-  The times stay in your edited copies; **Copy all** and exports leave them out.
-- **Turn AI off:** **Settings → AI features** (also in **Manage models**) turns
-  off AI cleanup, notes with headings, summaries, and dictation cleanup. The AI
-  model is then not loaded, which frees most of its memory, and not downloaded.
-  Your existing AI results stay readable. Turning it back on offers the
-  download if the model isn't there.
-- **Remove models:** **Uninstall AI model…**, next to the switch, deletes the
-  AI model and its cache, frees all of its memory, and turns AI off. Optional
-  Whisper speech models can be removed with **Remove…** in **Manage models**.
-- Download sizes in the guides now match what the app shows.
+- **Dictation cleanup by program:** Word, Outlook, Thunderbird, Slack, Discord,
+  new Teams, and WhatsApp use **Medium** by default. Code editors and terminals
+  use **Off**. Other programs, including web browsers, use the dictation window's
+  **Cleanup** setting. The status line shows the level used, such as **Medium
+  (Word)**. Edit the list under **Cleanup by program** in the dictation window.
+  With AI features off, nothing is cleaned up.
+- **Fewer rejected cleanups:** the AI can reformat a recognized time
+  ("meet at 10.30 AM" to "meet at 10:30 AM") or percentage ("12 percent" to
+  "12%") without triggering the changed-number check.
+- **Quantity checks:** the app keeps the original wording when cleanup adds
+  a unit, changes AM or PM, or attaches a unit to the wrong amount.
+- **Dictation recovery:** if saved retention settings can't be read, the app
+  pauses automatic deletion. It also preserves recovered text when a history
+  entry has an invalid date.
 
 ## Updating
 
 From 0.3.0 or later, use **Help → Check for updates…**. From an earlier
 version, close the app and run this installer. Your lectures, models, and
-settings are kept.
+settings are kept; dictation history older than 30 days is deleted (see above).
 
 This is an early release. AI cleanup, dictation, and link import are still
 experimental, and the AI can get names and numbers wrong, so check important
 text against the recording.
 
 `SHA256SUMS.txt` contains attachment checksums. Third-party sources and rebuild
-instructions are in `audio-transcriber-0.5.0-library-sources.zip`.
+instructions are in `audio-transcriber-0.5.1-library-sources.zip`.

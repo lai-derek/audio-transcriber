@@ -8,7 +8,10 @@ comparison used a separate sherpa-onnx script on the same audio and scorer.
 Current defaults: speech uses NVIDIA Parakeet TDT 0.6B v2 (int8, sherpa-onnx, CPU,
 two threads) for file imports and live dictation, with Whisper Small and Base as
 alternatives; cleanup uses AUTO (GPU, then CPU). New file imports
-use Medium cleanup with Mixed notes; live dictation uses Medium with Mostly prose.
+use Medium cleanup with Mixed notes; live dictation uses Medium with Mostly prose,
+except where a per-program rule applies (Medium for Word, email, and chat,
+Off for code editors and terminals; see
+[Dictation: cleanup by program](#dictation-cleanup-by-program-hedges-and-number-checks-december-10-2026)).
 The desktop keeps selected models loaded until it closes. Current prompts are
 `cleanup-v4`, `format-v6`, and `summary-v9`; the historical quality and timing
 results below do not validate the newer notes, summary styles, or overview wording.
@@ -636,6 +639,72 @@ measurements informed later work on the resident worker. The 1.5B model needs be
 before becoming a default.
 
 [Measurements, model revisions, and method](../host-validation/evidence/2026-10-04/dictation-efficiency/report.json).
+
+## Dictation: cleanup by program, hedges, and number checks (December 10, 2026)
+
+**Clips.** 20 synthetic disfluent dictation clips (Windows text-to-speech, 3–63 s)
+with fillers, repeats, hedges, numbers and times, and 8 explicit self-corrections
+("four no I mean five", "March fifteenth no sorry March twenty second"). Each ran as
+the dictation window's job (Parakeet on the CPU, Qwen2.5 7B on the GPU, Mostly
+prose) in one process with both models kept loaded, two passes per level. Outputs
+were identical across passes, so the quality counts use one pass. Checks are
+scripted: a hedge or fact counts as kept if its words appear in the inserted text.
+
+| Medium (inserted text) | Hedges kept | Self-corrections resolved | Unsaid "$" inserted | Takes whose cleanup was discarded |
+|---|---:|---:|---:|---:|
+| 0.5.0 | 18/20 | 5/8 | 1 | 3 (time formats) |
+| **0.5.1: number checks** | **19/20** | **4/8** | **0** | **1 (added "$")** |
+| Prompt rule + number checks (not adopted) | 18/20 | 3/8 | 0 | 3 |
+
+- **Time formats.** Parakeet writes "ten thirty" as 10.30, 1030, or 10 30; cleanup
+  writes 10:30. The check counted that as a changed number and inserted the raw text
+  with every "um" (3 of 20 takes at Medium). Clock times now count as one value:
+  hours 0–23 and minutes 00–59. This run ignored AM and PM. The release check
+  now preserves them and requires a time cue before treating an ambiguous
+  decimal or integer as a time. It still accepts "call at 1030" becoming
+  "Call at 10:30."
+- **Added units and currency.** "62,500, I think" became "$62,500". Cleanup that names
+  a unit or currency more often than the source ($, £, €, ¢, %, °, and unit words such
+  as km, MB, or minutes; a symbol and its word count alike) is rejected. That take now
+  gets its raw text, so its correction ("March 15th no sorry March 22nd") stays
+  unresolved, which is the one self-correction fewer.
+- **Both checks apply to lectures too**, since a reformatted time or an added "$" means
+  the same there. Re-scoring the 150 stored cleanup outputs in `host-validation/evidence`
+  (72 lecture, 78 dictation) changed no verdict.
+- **Prompt rule, not adopted.** Telling dictation cleanup to keep hedges with the
+  numbers and claims they qualify and never to add units or currency kept no dropped
+  hedge ("maybe" in "I think we should um maybe push the launch" still went), dropped
+  "as far as I can tell" once, resolved fewer corrections, and made the model add "$"
+  to "the budget is 15,000" at Medium and Heavy. The prompt stays `cleanup-v4`.
+
+| Level, 0.5.1 | Hedges kept | Self-corrections resolved | Takes discarded |
+|---|---:|---:|---:|
+| Light | 19/20 | 2/8 | 3 |
+| Medium | 19/20 | 4/8 | 1 |
+| Heavy | 18/20 | 3/8 | 2 |
+
+**Heavy for dictation.** Heavy changed meaning more than Medium. On the 63-second
+team update it dropped "honestly, I'm not sure they'll make it by Monday either" and
+"I think", wrote "before Friday" as "by Friday", and added "$" to both amounts; only
+the added "$" made the check reject it (the dropped negation is review-only at Heavy).
+It also dropped "probably" from "we should probably move the standup". Medium kept all
+of these. Light discards more takes because a dropped repeated negation ("can't they
+can't") or a resolved "no I mean" blocks Light's output, so those takes get the raw text.
+
+**Latency** (GPU, models loaded, median of 2 passes, system about 27% busy): whole job
+0.75 s for 3–7 s clips, 1.7 s for 8–15 s, 3.8–4.2 s for 25–42 s, and 6.5–7.0 s for
+52–63 s, of which speech took 0.2, 0.6, 1.4, and 2.9 s. The three levels were within
+0.5 s of each other at every length; the number checks add no measurable time.
+
+**Decisions:** keep the number checks for all modes and keep the `cleanup-v4`
+prompt. Default to Medium for Word, email, and chat because it kept more of the
+speaker's meaning and resolved more self-corrections in this test. Default to Off
+for code editors and terminals. The receiving program is identified when a take
+starts. The program rules have not been tried with real dictation into those apps.
+
+The release checks also accept equivalent percentages such as "12 percent"
+and "12%" and detect units that change amounts. The measurements above predate
+these changes. Automated tests cover both cleanup modes.
 
 ## Workflow defaults
 

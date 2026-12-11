@@ -211,3 +211,187 @@ def test_intermediate_focus_change_stops_unicode_groups(native):
     assert not result.inserted
     assert "review" in result.reason
     assert len(native.api.events) == 14  # Only the seven BMP characters preceding the emoji.
+
+
+# -- cleanup level by program ------------------------------------------------------------
+
+
+def test_program_rules_match_case_insensitively_and_without_exe():
+    from audio_transcriber.dictation import DEFAULT_APP_RULES, rule_level
+
+    rules = list(DEFAULT_APP_RULES)
+    assert rule_level(rules, ("winword.exe",), "off") == ("medium", "Word")
+    assert rule_level(rules, ("WINWORD",), "off") == ("medium", "Word")
+    assert rule_level(rules, ("SLACK.EXE",), "off") == ("medium", "Slack")
+    assert rule_level(rules, ("ms-teams.exe",), "off") == ("medium", "Teams")
+    assert rule_level(rules, ("teams.exe",), "off") == ("off", "no rule for teams.exe")
+    assert rule_level(rules, ("code.exe",), "medium") == ("off", "VS Code")
+    assert rule_level(rules, ("pwsh.exe",), "light") == ("off", "PowerShell")
+    # A browser has no rule and keeps the normal dictation level.
+    assert rule_level(rules, ("chrome.exe",), "medium") == ("medium", "no rule for chrome.exe")
+    assert rule_level(rules, (), "light") == ("light", "dictation setting")
+    # The window's program is checked first, then the focused field's (WebView2 hosts).
+    assert rule_level(rules, ("olk.exe", "msedgewebview2.exe"), "off") == ("medium", "Outlook")
+    assert rule_level(rules, ("ApplicationFrameHost.exe", "WhatsApp.exe"), "off") == (
+        "medium",
+        "WhatsApp",
+    )
+
+
+def test_program_rules_edits_and_saved_values():
+    from audio_transcriber.dictation import DEFAULT_APP_RULES, parse_rules, rule_level
+
+    assert parse_rules(None) == list(DEFAULT_APP_RULES)  # Nothing saved yet: defaults.
+    assert parse_rules([]) == []  # All removed stays removed.
+    saved = [
+        {"program": "Notion.exe", "level": "heavy"},
+        {"program": "", "level": "light"},
+        {"program": "x.exe", "level": "extreme"},
+        "junk",
+        {"program": "winword.exe", "level": "light"},
+    ]
+    rules = parse_rules(saved)
+    assert rules == [("Notion.exe", "heavy"), ("winword.exe", "light")]
+    assert rule_level(rules, ("NOTION.EXE",), "off") == ("heavy", "Notion.exe")
+    assert rule_level(rules, ("WINWORD.EXE",), "off") == ("light", "Word")
+    assert rule_level(rules, ("OUTLOOK.EXE",), "medium")[0] == "medium"  # Rule removed.
+
+
+def test_program_name_of_a_throwaway_process():
+    import subprocess
+    from pathlib import Path
+
+    from audio_transcriber.windows_dictation import process_name
+
+    if sys.platform != "win32":
+        pytest.skip("Windows process names")
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        assert process_name(child.pid).casefold() == Path(sys.executable).name.casefold()
+    finally:
+        child.kill()
+        child.wait()
+    assert process_name(child.pid) == ""  # Gone.
+    assert process_name(0) == ""
+
+
+# -- automatic deletion of old takes -------------------------------------------------------
+
+
+def make_take(root, ident, session, created):
+    from audio_transcriber.storage import atomic_json
+
+    (root / "jobs" / ident).mkdir(parents=True)
+    (root / "jobs" / ident / "recording.wav").write_bytes(b"RIFF")
+    (root / "engine" / "lectures" / session).mkdir(parents=True)
+    (root / "engine" / "lectures" / session / "raw-transcript.json").write_text("{}")
+    atomic_json(
+        root / "history" / f"{ident}.json",
+        {"id": ident, "created_at": created.isoformat(), "text": "t", "session_id": session},
+    )
+
+
+@pytest.fixture
+def takes(tmp_path, monkeypatch):
+    import os
+    from datetime import UTC, datetime, timedelta
+
+    import audio_transcriber.dictation as dictation
+
+    now = datetime(2027, 3, 1, 12, tzinfo=UTC)
+    monkeypatch.setattr(dictation, "_now", lambda: now)
+    root = tmp_path / "dictation"
+    make_take(root, "old", "s-old", now - timedelta(days=31))
+    make_take(root, "new", "s-new", now - timedelta(days=29))
+    make_take(root, "busy", "s-busy", now - timedelta(days=40))
+    # A cancelled take never got a record; its age is its last change.
+    orphan = root / "jobs" / "cancelled"
+    orphan.mkdir()
+    (orphan / "capture.pcm").write_bytes(b"pcm")
+    stamp = (now - timedelta(days=45)).timestamp()
+    for path in (orphan / "capture.pcm", orphan):
+        os.utime(path, (stamp, stamp))
+    (root / "engine" / "cache" / "cleanup").mkdir(parents=True)  # Compiled model: kept.
+    return root
+
+
+def test_old_takes_are_deleted_and_new_or_busy_ones_kept(takes):
+    from audio_transcriber.dictation import remove_takes
+
+    assert remove_takes(takes, 30, keep={"busy"}) == 2  # "old" and the orphan.
+    assert sorted(p.stem for p in (takes / "history").glob("*.json")) == ["busy", "new"]
+    assert sorted(p.name for p in (takes / "jobs").iterdir()) == ["busy", "new"]
+    assert sorted(p.name for p in (takes / "engine" / "lectures").iterdir()) == [
+        "s-busy",
+        "s-new",
+    ]
+    assert (takes / "engine" / "cache" / "cleanup").is_dir()
+
+
+def test_never_deletes_nothing_and_clear_now_deletes_all_but_busy(takes):
+    from audio_transcriber.dictation import remove_takes
+
+    assert remove_takes(takes, 0) == 0
+    assert len(list((takes / "history").glob("*.json"))) == 3
+    assert remove_takes(takes, None, keep={"busy"}) == 3
+    assert [p.stem for p in (takes / "history").glob("*.json")] == ["busy"]
+    assert [p.name for p in (takes / "engine" / "lectures").iterdir()] == ["s-busy"]
+    assert (takes / "engine" / "cache" / "cleanup").is_dir()
+
+
+def test_history_days_setting_defaults_to_thirty(tmp_path):
+    from audio_transcriber.dictation import history_days
+    from audio_transcriber.storage import atomic_json
+
+    assert history_days(tmp_path) == 30  # No settings yet.
+    atomic_json(tmp_path / "settings.json", {"hotkey": "Ctrl+Alt+Space"})
+    assert history_days(tmp_path) == 30  # Saved before the setting existed.
+    for days in (7, 90, 0):
+        atomic_json(tmp_path / "settings.json", {"history_days": days})
+        assert history_days(tmp_path) == days
+
+
+@pytest.mark.parametrize("invalid", ["{", "[]", '{"history_days": 5}', '{"history_days": false}'])
+def test_invalid_history_policy_suspends_automatic_deletion(tmp_path, invalid):
+    from audio_transcriber.dictation import history_days
+
+    (tmp_path / "settings.json").write_text(invalid, encoding="utf-8")
+    assert history_days(tmp_path) == 0
+
+
+WINDOW_CHILD = """
+import ctypes, sys, time
+from ctypes import wintypes
+user = ctypes.WinDLL("user32")
+user.CreateWindowExW.restype = wintypes.HWND
+user.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR,
+    wintypes.DWORD, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+    wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
+# Hidden (no WS_VISIBLE): it never takes the foreground or any input.
+handle = user.CreateWindowExW(0, "STATIC", "throwaway", 0, 0, 0, 10, 10, None, None, None, None)
+print(int(handle or 0), flush=True)
+time.sleep(30)
+"""
+
+
+def test_program_name_of_a_throwaway_window():
+    import subprocess
+    from pathlib import Path
+
+    from audio_transcriber.windows_dictation import window_process_name
+
+    if sys.platform != "win32":
+        pytest.skip("Windows process names")
+    child = subprocess.Popen(  # noqa: S603 -- fixed script, this interpreter
+        [sys.executable, "-c", WINDOW_CHILD], stdout=subprocess.PIPE, text=True
+    )
+    try:
+        handle = int(child.stdout.readline())
+        assert handle
+        assert window_process_name(handle).casefold() == Path(sys.executable).name.casefold()
+    finally:
+        child.kill()
+        child.wait()
+        child.stdout.close()
+    assert window_process_name(handle) == ""  # The window is gone with its process.
+    assert window_process_name(0) == ""

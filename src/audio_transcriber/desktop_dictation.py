@@ -20,6 +20,7 @@ from PySide6.QtCore import (
     QByteArray,
     QIODevice,
     QProcess,
+    QSignalBlocker,
     Qt,
     QThread,
     QTimer,
@@ -28,17 +29,24 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QCloseEvent, QShowEvent
 from PySide6.QtMultimedia import QAudioFormat, QAudioSource, QMediaDevices, QtAudio
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
     QFormLayout,
+    QGroupBox,
     QHBoxLayout,
+    QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
+    QMessageBox,
     QProgressBar,
     QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
     QTextEdit,
     QVBoxLayout,
 )
@@ -57,7 +65,21 @@ from .desktop_setup import (
     model_choice,
     select,
 )
-from .dictation import MAX_SECONDS, DictationHistory, Hotkey, normalize_capture, parse_hotkey
+from .dictation import (
+    DEFAULT_APP_RULES,
+    HISTORY_DAYS,
+    MAX_SECONDS,
+    DictationHistory,
+    Hotkey,
+    app_label,
+    history_days,
+    normalize_capture,
+    parse_hotkey,
+    parse_rules,
+    program_key,
+    remove_takes,
+    rule_level,
+)
 from .insertion import FocusTarget
 from .storage import SessionStore, atomic_json, safe_child
 from .windows_dictation import WindowsInput
@@ -271,6 +293,10 @@ class DictationWindow(QDialog):
         self.ident = ""
         self.output = ""
         self.created_at = ""
+        # This take's cleanup level and why, from the program that will receive the text.
+        self.take_level = ""
+        self.take_reason = ""
+        self.app_rules: list[tuple[str, str]] = list(DEFAULT_APP_RULES)
         self.task: Task | None = None
         self.task_result: Any = None
         self.task_error = ""
@@ -289,7 +315,7 @@ class DictationWindow(QDialog):
         self.timer.timeout.connect(self._tick)
         self.started = 0.0
         self.setWindowTitle("Audio Transcriber — Live dictation")
-        self.resize(650, 650)
+        self.resize(650, 860)
         layout = QVBoxLayout(self)
         description = QLabel(
             "Enable the shortcut, focus a text field in another app, then speak. "
@@ -353,6 +379,44 @@ class DictationWindow(QDialog):
         self.enable.setEnabled(self.shortcut is not None)
         form.addRow(self.enable)
         layout.addLayout(form)
+        rules_box = QGroupBox("Cleanup by program")
+        rules_layout = QVBoxLayout(rules_box)
+        rules_help = QLabel(
+            "Text typed into these programs gets their cleanup level instead of the one "
+            "above. Browsers have no rule, because the app can't tell websites apart."
+        )
+        rules_help.setWordWrap(True)
+        rules_layout.addWidget(rules_help)
+        self.rules = QTableWidget(0, 2)
+        self.rules.setAccessibleName("Cleanup by program")
+        self.rules.setHorizontalHeaderLabels(["Program file", "Cleanup"])
+        self.rules.verticalHeader().hide()
+        self.rules.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.rules.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.rules.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.rules.setMinimumHeight(150)
+        self.rules.setToolTip("Double-click a program file name to change it.")
+        self.rules.itemChanged.connect(self._rule_renamed)
+        self.rules.itemSelectionChanged.connect(self._buttons)
+        rules_layout.addWidget(self.rules)
+        rules_row = QHBoxLayout()
+        self.add_rule = QPushButton("Add program…")
+        self.add_rule.setToolTip("Give a program file name, such as WINWORD.EXE, and its level.")
+        self.add_rule.clicked.connect(self.add_program)
+        rules_row.addWidget(self.add_rule)
+        self.remove_rule = QPushButton("Remove")
+        self.remove_rule.clicked.connect(self.remove_program)
+        rules_row.addWidget(self.remove_rule)
+        rules_row.addStretch(1)
+        self.restore_rules = QPushButton("Restore defaults…")
+        self.restore_rules.setToolTip("Word and email Heavy, chat Light, code and terminals Off.")
+        self.restore_rules.clicked.connect(self.restore_default_rules)
+        rules_row.addWidget(self.restore_rules)
+        rules_layout.addLayout(rules_row)
+        self.rules_note = QLabel()
+        self.rules_note.setWordWrap(True)
+        rules_layout.addWidget(self.rules_note)
+        layout.addWidget(rules_box)
         self.status = QLabel(native_error or "Ready. Shortcut is disabled until you enable it.")
         self.status.setWordWrap(True)
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -372,7 +436,23 @@ class DictationWindow(QDialog):
         self.cancel_button.clicked.connect(self.cancel)
         row.addWidget(self.cancel_button)
         layout.addLayout(row)
-        layout.addWidget(QLabel("Recovered text"))
+        history_row = QHBoxLayout()
+        history_row.addWidget(QLabel("Recovered text"), 1)
+        history_row.addWidget(QLabel("Delete after"))
+        self.keep_days = QComboBox()
+        self.keep_days.setAccessibleName("Delete dictation history after")
+        self.keep_days.setToolTip(
+            "Recordings and recovered text older than this are deleted when the app "
+            "starts and every hour while it runs."
+        )
+        for days in HISTORY_DAYS:
+            self.keep_days.addItem(f"{days} days" if days else "Never", days)
+        self.keep_days.setCurrentIndex(self.keep_days.findData(history_days(self.root)))
+        history_row.addWidget(self.keep_days)
+        self.clear_history_button = QPushButton("Clear dictation history now…")
+        self.clear_history_button.clicked.connect(self.clear_history)
+        history_row.addWidget(self.clear_history_button)
+        layout.addLayout(history_row)
         self.results = QListWidget()
         self.results.setMaximumHeight(110)
         self.results.currentRowChanged.connect(self._show_record)
@@ -392,6 +472,8 @@ class DictationWindow(QDialog):
         self.records: list[dict[str, Any]] = []
         self.load_microphones()
         self._load_settings()
+        self._fill_rules()
+        self.keep_days.currentIndexChanged.connect(self._keep_days_changed)
         self._refresh_history()
         self._buttons()
         self.model.currentIndexChanged.connect(self._buttons)  # The device may not apply.
@@ -434,21 +516,28 @@ class DictationWindow(QDialog):
             index = self.microphone.findData(saved_mic)
             if index >= 0:
                 self.microphone.setCurrentIndex(index)
+            self.app_rules = parse_rules(value.get("app_rules"))
         except FileNotFoundError:
             pass
-        except (OSError, ValueError, AttributeError) as error:
+        except (OSError, ValueError, AttributeError, RecursionError) as error:
             self.status.setText(f"Could not load dictation settings: {error}")
         # Enabling is explicit each launch; saved settings cannot register a shortcut silently.
 
-    def _save_settings(self) -> None:
-        value = {
+    def _save_settings(self, *, retention_days: int | None = None) -> None:
+        value: dict[str, object] = {
             name: choice(getattr(self, name))
             for name in ("model", "device", "cleanup", "cleanup_model", "cleanup_device")
         }
         value["mode"] = self.mode.currentText()
         value["hotkey"] = self.hotkey_text.text()
         value["microphone"] = bytes(self.microphone.currentData() or b"").hex()
+        value["app_rules"] = [{"program": p, "level": level} for p, level in self.app_rules]
+        # Only an explicit choice can enable deletion after a policy read failure.
+        days = history_days(self.root) if retention_days is None else retention_days
+        value["history_days"] = days
         atomic_json(self.settings_path, value)
+        with QSignalBlocker(self.keep_days):
+            self.keep_days.setCurrentIndex(self.keep_days.findData(days))
 
     def _enable_shortcut(self, enabled: bool) -> None:
         if self.shortcut is None:
@@ -516,6 +605,21 @@ class DictationWindow(QDialog):
         )
         if not cleanup_ready and not self.busy:
             select(self.cleanup, "off")
+        for widget in (self.rules, self.add_rule, self.restore_rules):
+            widget.setEnabled(not self.busy and cleanup_ready)
+        self.remove_rule.setEnabled(
+            not self.busy and cleanup_ready and self.rules.currentRow() >= 0
+        )
+        self.rules_note.setText(
+            ""
+            if cleanup_ready
+            else "AI features are off, so no program gets cleanup. These rules apply again "
+            "when AI is on."
+            if not self.owner.ai_enabled
+            else "These rules apply once the AI cleanup model is downloaded."
+        )
+        self.rules_note.setVisible(not cleanup_ready)
+        self.clear_history_button.setEnabled(not self.busy and not self.closing)
         self.hotkey_text.setEnabled(not self.busy and not self.enable.isChecked())
         self.mode.setEnabled(not self.busy and not self.enable.isChecked())
         self.record.setText("Stop recording" if self.state == "recording" else "Record a copy")
@@ -618,8 +722,9 @@ class DictationWindow(QDialog):
             self._idle(str(error))
             return
         self.started = time.monotonic()
+        self.take_level, self.take_reason = self.take_cleanup()
         self._state("recording")
-        self.status.setText("Recording… speak now.")
+        self.status.setText(f"Recording… speak now. Cleanup: {self.cleanup_label()}.")
         self.timer.start()
 
     def _microphone_stopped(self) -> None:
@@ -648,7 +753,9 @@ class DictationWindow(QDialog):
         ):
             self.stop_recording()
         else:
-            self.status.setText(f"Recording… {int(elapsed)} s / {MAX_SECONDS} s")
+            self.status.setText(
+                f"Recording… {int(elapsed)} s / {MAX_SECONDS} s. Cleanup: {self.cleanup_label()}."
+            )
 
     def stop_recording(self) -> None:
         if self.state != "recording" or self.job is None:
@@ -675,6 +782,8 @@ class DictationWindow(QDialog):
             (self.job / "capture.pcm").unlink(missing_ok=True)
         except OSError:
             pass
+        # Same target as at the start of the take; AI may have been turned off since.
+        self.take_level, self.take_reason = self.take_cleanup()
         args = [
             "--data-dir",
             str(self.store.data_dir),
@@ -687,7 +796,7 @@ class DictationWindow(QDialog):
             "--device",
             choice(self.device),
             "--cleanup",
-            choice(self.cleanup),
+            self.take_level,
             "--cleanup-model",
             str(self.cleanup_model.currentData()),
             "--cleanup-device",
@@ -701,7 +810,10 @@ class DictationWindow(QDialog):
         ]
         self.output = ""
         self._state("processing")
-        self.status.setText("Transcribing and cleaning… models still loading make this slower.")
+        self.status.setText(
+            f"Transcribing and cleaning ({self.cleanup_label()})… "
+            "models still loading make this slower."
+        )
         self.owner.worker.run(args, self._read_output, self._job_done)
 
     def _read_output(self, text: str = "") -> None:
@@ -710,6 +822,24 @@ class DictationWindow(QDialog):
     def _job_done(self, code: int, crashed: bool) -> None:
         self._finished(
             code, QProcess.ExitStatus.CrashExit if crashed else QProcess.ExitStatus.NormalExit
+        )
+
+    def _recover_raw_text(self, session_id: str) -> str:
+        """Read usable segment text when the worker's raw transcript is damaged."""
+        try:
+            path = self.store.session_dir(session_id) / "raw-transcript.json"
+            value = json.loads(path.read_text(encoding="utf-8"))
+        except OSError, ValueError, RecursionError:
+            return ""
+        segments = value.get("segments") if isinstance(value, dict) else None
+        if not isinstance(segments, list):
+            return ""
+        return " ".join(
+            text.strip()
+            for segment in segments
+            if isinstance(segment, dict)
+            and isinstance(text := segment.get("text"), str)
+            and text.strip()
         )
 
     def _finished(self, code: int, status: QProcess.ExitStatus) -> None:
@@ -724,14 +854,18 @@ class DictationWindow(QDialog):
         if success and not session_id:
             success = False
             error = "Worker returned no session identifier."
+        result = "raw transcript"
         try:
             if session_id:
                 raw = self.store.load_transcript(session_id, "raw").text
+                result = "formatted transcript"
                 text = self.store.load_transcript(session_id, "formatted").text if success else raw
-        except (OSError, ValueError) as caught:
+        except (OSError, ValueError, KeyError, TypeError, RecursionError) as caught:
             success = False
+            if result == "raw transcript":
+                raw = self._recover_raw_text(session_id)
             text = raw
-            error = str(caught)
+            error = f"Could not read the worker's {result}: {caught}"
         record = {
             "id": self.ident,
             "created_at": self.created_at,
@@ -740,7 +874,10 @@ class DictationWindow(QDialog):
             "session_id": session_id,
             "recording": str(self.job / "recording.wav") if self.job else "",
             "status": "cancelled" if self.cancelled else "ready" if success else "failed",
-            "diagnostics": self.output[-4000:] or error or self.owner.worker.error_text,
+            "cleanup": self.take_level,
+            "cleanup_reason": self.take_reason,
+            "diagnostics": "\n".join(filter(None, (error, self.output[-4000:])))
+            or self.owner.worker.error_text,
         }
         try:
             self.history.save(record)
@@ -769,7 +906,7 @@ class DictationWindow(QDialog):
             )
         elif success:
             self._idle(
-                "Text saved. Use Copy text to paste it."
+                f"Text saved. Use Copy text to paste it. Cleanup: {self.cleanup_label()}."
                 if text.strip()
                 else "No speech was recognized."
             )
@@ -782,9 +919,12 @@ class DictationWindow(QDialog):
 
     def _inserted(self, result: Any) -> None:
         self._idle(
-            "Text saved and input sent to the target field."
-            if result and result.inserted
-            else f"Text saved. {result.reason if result else 'Use Copy text to paste it.'}"
+            (
+                "Text saved and input sent to the target field."
+                if result and result.inserted
+                else f"Text saved. {result.reason if result else 'Use Copy text to paste it.'}"
+            )
+            + f" Cleanup: {self.cleanup_label()}."
         )
 
     def cancel(self) -> None:
@@ -818,10 +958,15 @@ class DictationWindow(QDialog):
         self.records = self.history.records()
         self.results.clear()
         for record in self.records:
-            self.results.addItem(
-                f"{record.get('created_at', '')[:19].replace('T', ' ')} UTC — "
-                f"{record.get('status', 'saved')}"
+            level = record.get("cleanup")
+            used = (
+                f" — {str(level).capitalize()} ({record.get('cleanup_reason', '')})"
+                if isinstance(level, str) and level
+                else ""
             )
+            date = record["created_at"][:19].replace("T", " ")
+            timestamp = f"{date} UTC" if date else "Unknown date"
+            self.results.addItem(f"{timestamp} — {record.get('status', 'saved')}{used}")
         if self.records:
             self.results.setCurrentRow(0)
 
@@ -832,9 +977,158 @@ class DictationWindow(QDialog):
         self.text.setPlainText(str(record.get("raw" if self.raw.isChecked() else "text", "")))
         self._buttons()
 
+    # -- cleanup by program ----------------------------------------------------------
+
+    def take_cleanup(self) -> tuple[str, str]:
+        """(level, why) for the current take, from the program that will receive it.
+
+        The target is the field focused when the take started; insertion only goes to
+        that same field, so it is also the program that receives the text."""
+        if not self.owner.ai_ready(str(self.cleanup_model.currentData())):
+            return "off", (
+                "AI features are off" if not self.owner.ai_enabled else "AI model not downloaded"
+            )
+        target = self.intended
+        programs = (target.application, target.focus_application) if target else ()
+        return rule_level(self.app_rules, programs, choice(self.cleanup))
+
+    def cleanup_label(self) -> str:
+        """Such as "Heavy (Word)": the level this take uses and why."""
+        return f"{(self.take_level or 'off').capitalize()} ({self.take_reason})"
+
+    def uses_cleanup(self) -> bool:
+        """Whether a take could need the AI model: the level above or any rule."""
+        return choice(self.cleanup) != "off" or any(level != "off" for _, level in self.app_rules)
+
+    def _fill_rules(self) -> None:
+        self.rules.blockSignals(True)
+        self.rules.setRowCount(0)
+        for program, level in self.app_rules:
+            row = self.rules.rowCount()
+            self.rules.insertRow(row)
+            item = QTableWidgetItem(program)
+            item.setToolTip(app_label(program))
+            self.rules.setItem(row, 0, item)
+            levels = QComboBox()
+            levels.setAccessibleName(f"Cleanup for {app_label(program)}")
+            add_choices(levels, CLEANUP_LEVELS)
+            select(levels, level)
+            levels.currentIndexChanged.connect(self._rule_levels_changed)
+            self.rules.setCellWidget(row, 1, levels)
+        self.rules.blockSignals(False)
+        self._buttons()
+
+    def _read_rules(self) -> None:
+        rules = []
+        for row in range(self.rules.rowCount()):
+            item, levels = self.rules.item(row, 0), self.rules.cellWidget(row, 1)
+            if item is not None and isinstance(levels, QComboBox):
+                rules.append((item.text().strip(), choice(levels)))
+        self.app_rules = rules
+        self._rules_saved()
+
+    def _rules_saved(self) -> None:
+        try:
+            self._save_settings()
+        except (OSError, ValueError) as error:
+            self.status.setText(f"Could not save dictation settings: {error}")
+        self._buttons()
+        self.owner.preload_models()  # A rule may now need the AI model.
+
+    def _rule_levels_changed(self) -> None:
+        self._read_rules()
+
+    def _rule_renamed(self, item: QTableWidgetItem) -> None:
+        name = item.text().strip()
+        others = [p for row, (p, _) in enumerate(self.app_rules) if row != item.row()]
+        if not program_key(name) or any(program_key(p) == program_key(name) for p in others):
+            # Empty or a second rule for the same program: keep the old name.
+            self.rules.blockSignals(True)
+            item.setText(self.app_rules[item.row()][0])
+            self.rules.blockSignals(False)
+            self.status.setText("Each program needs a file name and only one rule.")
+            return
+        item.setToolTip(app_label(name))
+        self._read_rules()
+
+    def add_program(self) -> None:
+        name, accepted = QInputDialog.getText(
+            self,
+            "Add program",
+            "Program file name, such as WINWORD.EXE. Task Manager → Details lists them.",
+        )
+        name = name.strip()
+        if not accepted or not program_key(name):
+            return
+        existing = next(
+            (
+                row
+                for row, (p, _) in enumerate(self.app_rules)
+                if program_key(p) == program_key(name)
+            ),
+            None,
+        )
+        if existing is None:
+            self.app_rules.append((name, choice(self.cleanup) or "medium"))
+            self._fill_rules()
+            self._rules_saved()
+            existing = len(self.app_rules) - 1
+        self.rules.selectRow(existing)
+        self.status.setText(f"Choose the cleanup level for {app_label(name)}.")
+
+    def remove_program(self) -> None:
+        row = self.rules.currentRow()
+        if 0 <= row < len(self.app_rules):
+            del self.app_rules[row]
+            self._fill_rules()
+            self._rules_saved()
+
+    def restore_default_rules(self) -> None:
+        answer = QMessageBox.question(
+            self,
+            "Restore defaults",
+            "Replace the program list with the defaults? Your changes to it are lost.",
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.app_rules = list(DEFAULT_APP_RULES)
+            self._fill_rules()
+            self._rules_saved()
+
+    # -- history ----------------------------------------------------------------------
+
+    def _keep_days_changed(self) -> None:
+        try:
+            self._save_settings(retention_days=int(self.keep_days.currentData()))
+        except (OSError, ValueError) as error:
+            self.status.setText(f"Could not save dictation settings: {error}")
+            return
+        self.owner.prune_dictation()
+
+    def clear_history(self) -> None:
+        if self.busy:
+            return
+        answer = QMessageBox.question(
+            self,
+            "Clear dictation history",
+            "Delete every dictation recording and its recovered text? This can't be undone.",
+        )
+        if answer != QMessageBox.StandardButton.Yes or self.busy:
+            return
+        removed = remove_takes(self.root, None)
+        self._refresh_history()
+        self.text.clear()
+        self.status.setText(f"Deleted {removed} dictation take(s).")
+        self._buttons()
+
     def copy_text(self) -> None:
         QApplication.clipboard().setText(self.text.toPlainText())
         self.status.setText("Copied text to the clipboard.")
+
+    def reject(self) -> None:
+        if self.busy:
+            self.cancel()
+        else:
+            self.close()
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self.closing = True

@@ -105,6 +105,7 @@ from .desktop_versions import (
     find_derived,
 )
 from .desktop_worker import ResidentWorker
+from .dictation import history_days, remove_takes
 from .editing import (
     EditRevision,
     current_revision,
@@ -190,6 +191,7 @@ SOURCE_NAMES = {"raw": "the original", "balanced": "the original", "ai": "the AI
 
 MEDIA_SUFFIXES = (".wav", ".mp3", ".m4a", ".mp4")
 DEFAULT_TEXT_SIZE = 14
+DICTATION_PRUNE_MS = 60 * 60 * 1000  # How often old dictation takes are looked for.
 
 
 def display_title(title: str) -> str:
@@ -1088,11 +1090,32 @@ class LectureWindow(QMainWindow):
             expired = empty_trash(self.store)
         except OSError, TrashError:
             expired = 0  # Tried again at the next start.
+        # Old dictation takes go at startup and every hour (dictation window setting).
+        self.prune_dictation()
+        self.dictation_prune_timer = QTimer(self)
+        self.dictation_prune_timer.setInterval(DICTATION_PRUNE_MS)
+        self.dictation_prune_timer.timeout.connect(self.prune_dictation)
+        self.dictation_prune_timer.start()
         self.refresh()
         if expired:
             self.status.setText(
                 f"Removed {expired} lecture(s) that were in the Trash for over {TRASH_DAYS} days."
             )
+
+    def prune_dictation(self) -> int:
+        """Delete dictation takes older than the saved setting (30 days by default)."""
+        root = self.store.data_dir / "dictation"
+        dictation = self.dictation_window
+        busy = dictation is not None and dictation.busy
+        try:
+            removed = remove_takes(
+                root, history_days(root), {dictation.ident} if dictation and busy else ()
+            )
+        except OSError:
+            return 0  # Tried again within the hour.
+        if removed and dictation is not None and not busy:
+            dictation._refresh_history()
+        return removed
 
     @property
     def processing(self) -> bool:
@@ -1382,7 +1405,7 @@ class LectureWindow(QMainWindow):
                 choice(dictation.device),
                 dictation.store.data_dir,
             )
-            if self.ai_enabled and choice(dictation.cleanup) != "off":
+            if self.ai_enabled and dictation.uses_cleanup():
                 add(
                     "cleanup",
                     dictation.cleanup_model.currentData(),

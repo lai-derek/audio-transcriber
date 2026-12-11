@@ -13,6 +13,9 @@ class FocusTarget:
     password: bool = False
     elevated: bool = False
     identity: str = ""
+    # The focused field's program file (such as msedgewebview2.exe inside new Outlook);
+    # `application` is the foreground window's (olk.exe). Rules check both.
+    focus_application: str = ""
 
 
 @dataclass(frozen=True)

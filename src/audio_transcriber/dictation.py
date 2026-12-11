@@ -5,14 +5,19 @@ from __future__ import annotations
 import array
 import json
 import math
+import os
 import re
+import shutil
+import stat
 import sys
 import wave
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from .storage import atomic_json, safe_child
+from .storage import SAFE_ID, atomic_json, safe_child
 
 MAX_SECONDS = 120
 
@@ -119,6 +124,194 @@ def normalize_capture(
     return destination
 
 
+# -- cleanup level by the program that receives the text -------------------------------
+
+# (program file, level). Users can edit these rules in the dictation window.
+# Names confirmed on one Windows 11 computer: WINWORD.EXE, OUTLOOK.EXE, olk.exe,
+# slack.exe, Discord.exe, ms-teams.exe, Code.exe, WindowsTerminal.exe, cmd.exe,
+# powershell.exe, pwsh.exe. The others are the vendors' usual names, not checked here.
+DEFAULT_APP_RULES: tuple[tuple[str, str], ...] = (
+    ("WINWORD.EXE", "medium"),
+    ("OUTLOOK.EXE", "medium"),
+    ("olk.exe", "medium"),
+    ("thunderbird.exe", "medium"),
+    ("slack.exe", "medium"),
+    ("Discord.exe", "medium"),
+    ("ms-teams.exe", "medium"),
+    ("WhatsApp.exe", "medium"),
+    ("WhatsApp.Root.exe", "medium"),
+    ("Code.exe", "off"),
+    ("devenv.exe", "off"),
+    ("idea64.exe", "off"),
+    ("pycharm64.exe", "off"),
+    ("WindowsTerminal.exe", "off"),
+    ("cmd.exe", "off"),
+    ("powershell.exe", "off"),
+    ("pwsh.exe", "off"),
+)
+APP_LABELS = {
+    "winword": "Word",
+    "outlook": "Outlook",
+    "olk": "Outlook",
+    "thunderbird": "Thunderbird",
+    "slack": "Slack",
+    "discord": "Discord",
+    "ms-teams": "Teams",
+    "whatsapp": "WhatsApp",
+    "whatsapp.root": "WhatsApp",
+    "code": "VS Code",
+    "devenv": "Visual Studio",
+    "idea64": "IntelliJ IDEA",
+    "pycharm64": "PyCharm",
+    "windowsterminal": "Windows Terminal",
+    "cmd": "Command Prompt",
+    "powershell": "PowerShell",
+    "pwsh": "PowerShell",
+}
+RULE_LEVELS = ("off", "light", "medium", "heavy")
+
+
+def program_key(name: str) -> str:
+    """Program names compare without case or a trailing .exe ("WINWORD" is WINWORD.EXE)."""
+    key = Path(name.strip()).name.casefold()
+    return key.removesuffix(".exe")
+
+
+def app_label(name: str) -> str:
+    return APP_LABELS.get(program_key(name), Path(name.strip()).name)
+
+
+def parse_rules(value: object) -> list[tuple[str, str]]:
+    """Saved rules, or the defaults when none were saved; damaged entries are skipped."""
+    if not isinstance(value, list):
+        return list(DEFAULT_APP_RULES)
+    rules: list[tuple[str, str]] = []
+    for item in value:
+        if isinstance(item, dict):
+            program, level = str(item.get("program", "")).strip(), item.get("level")
+            if program_key(program) and level in RULE_LEVELS:
+                rules.append((program, str(level)))
+    return rules
+
+
+def rule_level(
+    rules: list[tuple[str, str]], programs: tuple[str, ...], normal: str
+) -> tuple[str, str]:
+    """(level, why) for text going to the first of `programs` that has a rule, else the
+    normal dictation level. The first rule for a program wins."""
+    for program in programs:
+        key = program_key(program)
+        for name, level in rules:
+            if key and program_key(name) == key:
+                return level, app_label(name)  # As the rule names it.
+    named = next((Path(p).name for p in programs if program_key(p)), "")
+    return normal, f"no rule for {named}" if named else "dictation setting"
+
+
+# -- automatic deletion of old dictation takes -----------------------------------------
+
+HISTORY_DAYS = (7, 30, 90, 0)  # 0 keeps everything.
+DEFAULT_HISTORY_DAYS = 30  # Also for libraries saved before this setting existed.
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def history_days(root: Path) -> int:
+    """Read the retention period, suspending automatic deletion if the policy is damaged."""
+    path = root / "settings.json"
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return 0 if path.is_symlink() else DEFAULT_HISTORY_DAYS
+    except OSError, ValueError, RecursionError:
+        return 0
+    if not isinstance(value, dict):
+        return 0
+    days = value.get("history_days", DEFAULT_HISTORY_DAYS)
+    return days if type(days) is int and days in HISTORY_DAYS else 0
+
+
+def _newest_change(path: Path) -> datetime:
+    times = [path.stat().st_mtime]
+    if path.is_dir():
+        times += [child.stat().st_mtime for child in path.iterdir()]
+    return datetime.fromtimestamp(max(times), UTC)
+
+
+def _remove_tree(path: Path) -> None:
+    def retry(function: Callable[[str], object], name: str, error: BaseException) -> None:
+        if not isinstance(error, PermissionError):
+            raise error
+        os.chmod(name, stat.S_IWRITE)
+        function(name)
+
+    if path.is_symlink() or path.is_junction():
+        raise OSError(f"Refusing to follow a link: {path}")
+    if path.exists():
+        shutil.rmtree(path, onexc=retry)
+
+
+def remove_takes(root: Path, days: int | None, keep: Collection[str] = ()) -> int:
+    """Delete dictation takes (recording, recovered text, and the model process's
+    session) older than `days`, or all of them when `days` is None; 0 deletes nothing.
+
+    `root` is the library's dictation folder. Ids in `keep` (a take or session in
+    progress) are never deleted, and neither is anything changed within the period.
+    Returns how many takes were deleted; one that cannot be deleted now stays.
+    """
+    if days == 0:
+        return 0
+    cutoff = None if days is None else _now() - timedelta(days=days)
+    jobs, history, sessions = root / "jobs", root / "history", root / "engine" / "lectures"
+
+    def old(made: datetime) -> bool:
+        return cutoff is None or made < cutoff
+
+    removed = 0
+    referenced: set[str] = set()
+    for record_path in sorted(history.glob("*.json")) if history.is_dir() else []:
+        ident, session = record_path.stem, ""
+        try:
+            record = json.loads(record_path.read_text(encoding="utf-8"))
+            record = record if isinstance(record, dict) else {}
+            session = str(record.get("session_id", ""))
+            try:
+                made = datetime.fromisoformat(str(record.get("created_at", "")))
+                made = made if made.tzinfo else made.replace(tzinfo=UTC)
+            except ValueError:
+                made = _newest_change(record_path)
+            if not SAFE_ID.fullmatch(ident) or ident in keep or session in keep or not old(made):
+                referenced.add(session)
+                continue
+            # The recording and session go first, so a failure leaves the record to retry.
+            _remove_tree(safe_child(jobs, ident))
+            if SAFE_ID.fullmatch(session):
+                _remove_tree(safe_child(sessions, session))
+            record_path.unlink()
+            removed += 1
+        except OSError, ValueError, RecursionError:
+            referenced.add(session)
+            continue
+    recorded = {path.stem for path in history.glob("*.json")} if history.is_dir() else set()
+    # Cancelled or failed takes without a record, by their last change.
+    for folder, skip in ((jobs, recorded), (sessions, referenced)):
+        for path in sorted(folder.iterdir()) if folder.is_dir() else []:
+            try:
+                if (
+                    SAFE_ID.fullmatch(path.name)
+                    and path.name not in skip
+                    and path.name not in keep
+                    and old(_newest_change(path))
+                ):
+                    _remove_tree(path)
+                    removed += folder == jobs
+            except OSError:
+                continue
+    return removed
+
+
 class DictationHistory:
     def __init__(self, root: Path):
         self.root = root / "history"
@@ -133,7 +326,12 @@ class DictationHistory:
             try:
                 value = json.loads(path.read_text(encoding="utf-8"))
                 if isinstance(value, dict) and isinstance(value.get("text"), str):
+                    stamp = value.get("created_at")
+                    try:
+                        datetime.fromisoformat(stamp if isinstance(stamp, str) else "")
+                    except ValueError:
+                        value["created_at"] = ""
                     result.append(value)
-            except OSError, ValueError:
+            except OSError, ValueError, RecursionError:
                 continue
-        return sorted(result, key=lambda r: str(r.get("created_at", "")), reverse=True)
+        return sorted(result, key=lambda r: str(r["created_at"]), reverse=True)

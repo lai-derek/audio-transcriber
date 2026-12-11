@@ -31,15 +31,27 @@ enabled shortcut, and stops when you stop, release a hold shortcut, cancel, or
 reach the two-minute limit. Closing the dictation window disables its shortcut.
 The app does not listen while idle.
 
-Dictation recordings and worker sessions are kept under `dictation/jobs` and
-`dictation/engine`; raw and cleaned recovery copies are in `dictation/history`.
-Temporary native PCM is removed after successful conversion to WAV. Failed or
-cancelled capture can leave its PCM for recovery. These files are retained until
-you remove them with the app and worker stopped. There is no automatic retention
-limit or deletion UI yet.
+Each dictation take keeps its recording in `dictation/jobs/<take>`, the model
+process's session (a copy of the recording and its transcripts) in
+`dictation/engine/lectures/<session>`, and raw and cleaned recovery copies in
+`dictation/history/<take>.json`. Temporary native PCM is removed after successful
+conversion to WAV. Failed or cancelled capture can leave its PCM for recovery.
+
+**Takes older than 30 days are deleted automatically**, including all three parts
+above. This applies to history kept before version 0.5.1 too: the first start
+after updating deletes older takes, before the setting can be changed. The check runs when the app starts and every
+hour while it runs, and never touches the take being recorded or processed. Change
+the period (7, 30, or 90 days, or Never) under **Delete after** in the dictation
+window; **Clear dictation history now…** deletes every take at once. Deleted takes
+do not go to the Trash and cannot be restored. The AI model's compilation cache in
+`dictation/engine/cache` is not part of the history and is kept.
 
 Windows UI Automation checks the focused field's process, editability, password
-flag, and field identifier. It does not read that app's text. Automatic insertion
+flag, and field identifier. It does not read that app's text. To choose the
+cleanup level, the app reads the program file names (such as `WINWORD.EXE`) of
+the focused field's process and of the foreground window's process; it does not
+read window titles. The level used and the program's name are saved with each
+take in the dictation history. Automatic insertion
 sends Unicode input without using the clipboard. **Copy text** writes the selected
 recovered text to the clipboard when you request it. Dictation diagnostics may
 contain transcript text and local paths; review them before sharing.
@@ -96,4 +108,5 @@ removes the deleted lectures immediately. Exported copies elsewhere remain separ
 
 Close the desktop and ensure its worker has stopped before manually managing or
 backing up library files. Uninstalling keeps the library, including recordings,
-models, dictation history, and Trash.
+models, dictation history (still subject to its automatic deletion the next time
+the app runs), and Trash.

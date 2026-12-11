@@ -70,8 +70,11 @@ Each step sends the text in bounded blocks to the local text model and checks
 the result before keeping it.
 
 - **Cleanup** (Light, Medium, Heavy; lecture or dictation mode) edits wording.
-  Checks for changed numbers, negations, hedges, and large deletions keep the
-  source text for a failing block. AUTO tries the GPU, then the CPU.
+  Checks for changed numbers, added units or currency, negations, hedges, and
+  large deletions keep the source text for a failing block. Clock times count as
+  one value however they are written (10.30, 1030, 10 30, and 10:30 are the same),
+  and a unit counts its symbol and its word alike ($ and dollars). AUTO tries the
+  GPU, then the CPU.
 - **Notes** (Mixed or Mostly structured) condense each block into topics and
   points. A line giving a number the recording never said, in digits or words,
   is marked "⚠ check this number". Mostly prose needs no model.
@@ -103,6 +106,23 @@ the recording to mono 16 kHz WAV, and runs speech and cleanup in the same model
 process. The text is saved to the dictation history before Windows Unicode input
 inserts it (`windows_dictation.py`); a changed focus, password field, or failed
 insertion leaves the saved copy to copy manually. No keyboard hook is installed.
+
+The cleanup level of a take comes from the program that will receive its text
+(`dictation.rule_level`). When a take starts, the window records the focused field
+and, through `GetWindowThreadProcessId`, `OpenProcess`, and
+`QueryFullProcessImageNameW`, the program files of the foreground window and of the
+focused field's process. Rules are checked against the window's program first (new
+Outlook and Teams put their text boxes in `msedgewebview2.exe`), then the field's
+(Store apps run inside `ApplicationFrameHost.exe`). The level is chosen at the
+start rather than at insertion because insertion only goes to that same field and
+cleanup has to finish before insertion. Rules are saved in
+`dictation/settings.json`; with AI features off every take gets Off.
+
+The lecture window deletes dictation takes older than the saved period (30 days by
+default) at startup and hourly (`dictation.remove_takes`): the take's
+`jobs/<take>` folder, its `engine/lectures/<session>` folder, then its history
+record, so a failed deletion leaves the record to try again. Folders without a
+record go by their last change. A take in progress is never deleted.
 
 First-run setup (`desktop_setup.py`) downloads the models. Model downloads
 (`acquisition.py`) use a pinned manifest, an HTTPS host allowlist, staging, and
@@ -161,7 +181,9 @@ To follow a feature into its tests, search both folders, for example
     summary-transcript.json    latest summary, history in summary-history/
     *-user.json                the user's typed copies
     exports/                   exports, never silently overwritten
-<library>/dictation/           dictation recordings, jobs, and history
+<library>/dictation/           dictation settings; per take: jobs/<take>/ (recording),
+                               history/<take>.json (recovered text),
+                               engine/lectures/<session>/; kept 30 days by default
 <library>/trash/               deleted lectures, kept for 30 days
 <library>/models/<model-id>/   verified model installs
 <library>/cache/cleanup/       compiled text-model caches
