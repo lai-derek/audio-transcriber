@@ -13,6 +13,60 @@ from audio_transcriber.cli import build_parser, main
 WHISPER = "whisper-base.en-int4-ov"
 
 
+@pytest.mark.parametrize("mode", ["lecture", "dictation"])
+def test_custom_words_with_punctuation_are_whole_tokens(
+    tmp_path, three_second_wav, monkeypatch, mode
+):
+    from audio_transcriber import cli
+    from audio_transcriber.dictionary import DictionaryEntry, WordSettings
+    from audio_transcriber.engines import MockSpeechEngine
+    from audio_transcriber.models import Segment
+    from audio_transcriber.storage import SessionStore
+
+    original = (
+        "Use .net and (c++), then CAFÉ AU LAIT with nano. "
+        "Keep ASP.NET, .NETwork, C++17, C+++, ācafé au lait, nanotech."
+    )
+    engine = MockSpeechEngine([Segment(0, 1, original)])
+    monkeypatch.setattr(cli, "MockSpeechEngine", lambda: engine)
+    library = tmp_path / "library"
+    WordSettings(
+        words=(
+            DictionaryEntry(".NET", "DotNet"),
+            DictionaryEntry("C++", "C Plus Plus"),
+            DictionaryEntry("café au lait", "Coffee"),
+            DictionaryEntry("nano", "Nano"),
+        )
+    ).save(library)
+    data = library / "dictation" / "engine" if mode == "dictation" else library
+    args = [
+        "--data-dir",
+        str(data),
+        "transcribe",
+        str(three_second_wav),
+        "--model",
+        "mock",
+        "--device",
+        "CPU",
+        "--cleanup",
+        "off",
+        "--cleanup-mode",
+        mode,
+        "--formatting",
+        "off",
+    ]
+    if mode == "dictation":
+        args.extend(["--dictation-library", str(library)])
+    assert main(args) == 0
+    store = SessionStore(data)
+    (directory,) = store.lectures.iterdir()
+    assert store.load_transcript(directory.name, "raw").text == original
+    assert store.load_transcript(directory.name, "balanced").text == (
+        "Use DotNet and (C Plus Plus), then Coffee with Nano. "
+        "Keep ASP.NET, .NETwork, C++17, C+++, ācafé au lait, nanotech."
+    )
+
+
 def test_manual_device_does_not_benchmark_other_devices(tmp_path, monkeypatch):
     from audio_transcriber import cli
 

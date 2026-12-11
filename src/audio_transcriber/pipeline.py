@@ -33,6 +33,7 @@ from .chunking import (
 )
 from .cleanup import deterministic_cleanup
 from .devices import Benchmark, device_order
+from .dictionary import PersonalDictionary
 from .engines import SpeechEngine
 from .link_import import IMPORT_FOLDER, remove_link_download
 from .media import (
@@ -486,8 +487,17 @@ class BatchRunner:
         raw_segments = tuple(Segment(**s) for s in checkpoint.segments)
         balanced_segments = []
         words_applied = False
+        punctuated = (
+            self.dictionary.punctuation_pattern()
+            if isinstance(self.dictionary, PersonalDictionary)
+            else None
+        )
         for s in raw_segments:
-            cleaned = text = deterministic_cleanup(s.text)
+            cleaned = text = (
+                deterministic_cleanup(s.text, preserve_punctuation_in=punctuated)
+                if punctuated is not None
+                else deterministic_cleanup(s.text)
+            )
             if self.dictionary is not None:
                 text, _applied = self.dictionary.apply(text)
                 words_applied |= text != cleaned

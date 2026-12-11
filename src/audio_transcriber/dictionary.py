@@ -21,11 +21,25 @@ class PersonalDictionary:
         if len(keys) != len(set(keys)):
             raise ValueError("duplicate or conflicting dictionary entries")
 
+    def punctuation_pattern(self) -> re.Pattern[str] | None:
+        phrases = [
+            re.escape(entry.spoken)
+            for entry in sorted(self.entries, key=lambda e: len(e.spoken), reverse=True)
+            if re.search(r"[,.?!]", entry.spoken)
+        ]
+        return re.compile("|".join(phrases), re.IGNORECASE) if phrases else None
+
     def apply(self, text: str) -> tuple[str, tuple[str, ...]]:
         applied: list[str] = []
         for entry in sorted(self.entries, key=lambda e: len(e.spoken), reverse=True):
+            # Look outside the phrase even when it starts or ends with punctuation.
+            first = re.escape(entry.spoken[:1])
+            last = re.escape(entry.spoken[-1:])
             text, count = re.subn(
-                rf"\b{re.escape(entry.spoken)}\b", entry.written, text, flags=re.IGNORECASE
+                rf"(?<![\w{first}]){re.escape(entry.spoken)}(?![\w{last}])",
+                entry.written,
+                text,
+                flags=re.IGNORECASE,
             )
             if count:
                 applied.append(entry.spoken)
