@@ -900,11 +900,8 @@ def test_a_runaway_block_keeps_its_source_and_the_rest_proceed():
         ("call at 10 30", "Call at 10:30."),
         ("call at 1030", "Call at 10:30."),
         ("call at 10:30", "Call at 10:30."),
-        ("say 1215 then", "Say 12:15, then."),
         ("standup at 9.15", "Standup at 9:15."),
         ("meet at 10.30am", "Meet at 10:30 a.m."),
-        ("meet at 10.30 pm", "Meet at 10:30."),
-        ("meet at 10:30", "Meet at 10:30 PM."),
         ("meet at 10 am", "Meet at 10:00 AM."),
         ("meet at 10 o'clock", "Meet at 10:00."),
         ("we need 1030 chairs", "We need 1,030 chairs."),
@@ -913,6 +910,49 @@ def test_a_runaway_block_keeps_its_source_and_the_rest_proceed():
 def test_equivalent_time_formats_are_the_same_quantity(source, candidate):
     for mode in ("lecture", "dictation"):
         assert "quantity-change" not in check_candidate(source, candidate, mode)
+
+
+@pytest.mark.parametrize("mode", ["lecture", "dictation"])
+@pytest.mark.parametrize(
+    "source,candidate,warning",
+    [
+        ("Meet at 10:30 AM.", "Meet at 10:30 PM.", "quantity-change"),
+        ("The measured value is 10.30.", "The measured value is 10:30.", "quantity-change"),
+        (
+            "Set the first channel to 5 volts and the second to 12 watts.",
+            "Set the first channel to 5 watts and the second to 12 volts.",
+            "unit-added",
+        ),
+        ("Meet at 10.30 AM.", "Meet at 10:30 AM.", ""),
+        ("call at 1215", "Call at 12:15.", ""),
+        ("growth was 12 percent", "Growth was 12%.", ""),
+        ("Use 5 volts and 12 watts.", "Use 5 V and 12 W.", ""),
+        ("Use the 5-volt board.", "Use the 5V board.", ""),
+        ("It travels at 50 miles per hour.", "It travels at 50 mph.", ""),
+        ("Use 5 watts.", "Use 5 kW.", "unit-added"),
+        ("Use 5 volts.", "Use 5.", "unit-added"),
+    ],
+)
+def test_medium_cleanup_keeps_time_meaning_and_units_with_their_amounts(
+    tmp_path, three_second_wav, mode, source, candidate, warning
+):
+    class FixedModel:
+        def generate(self, *_):
+            return candidate
+
+    store = SessionStore(tmp_path / "library")
+    session = BatchRunner(
+        store,
+        lambda _: MockSpeechEngine([Segment(0, 1, source)]),
+        [],
+        BatchOptions(model_id="mock", requested_device="CPU"),
+    ).run_new(three_second_wav)
+    cleanup_session(store, session.id, FixedModel(), mode=mode, style="medium")
+    result = store.load_transcript(session.id, "ai")
+    assert result.text == (source if warning else candidate)
+    (block,) = result.transformation["blocks"]
+    assert block["used_source"] == bool(warning)
+    assert block["warnings"] == ([warning] if warning else [])
 
 
 @pytest.mark.parametrize(
@@ -925,11 +965,28 @@ def test_equivalent_time_formats_are_the_same_quantity(source, candidate):
         ("it costs $10.30", "It costs $10:30."),
         ("pages 10 30", "Pages 10 and 31."),
         ("version 3.10", "Version 3.1."),
+        ("say 1215 then", "Say 12:15, then."),
+        ("pages 10 30", "Pages 10:30."),
+        ("meet at 10.30 pm", "Meet at 10:30."),
+        ("meet at 10:30", "Meet at 10:30 PM."),
     ],
 )
 def test_different_times_and_numbers_are_still_rejected(source, candidate):
     for mode in ("lecture", "dictation"):
         assert "quantity-change" in check_candidate(source, candidate, mode)
+
+
+def test_medium_dictation_preserves_explicit_self_correction():
+    candidate = "Set it to 12 watts."
+
+    class FixedModel:
+        def generate(self, *_):
+            return candidate
+
+    text, records = cleanup_text(
+        "Set it to 5 volts, no sorry, 12 watts.", FixedModel(), "dictation", "medium"
+    )
+    assert text == candidate and not records[0]["used_source"]
 
 
 def test_spaced_numbers_stay_separate_unless_written_as_that_time():

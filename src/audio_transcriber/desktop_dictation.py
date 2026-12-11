@@ -20,6 +20,7 @@ from PySide6.QtCore import (
     QByteArray,
     QIODevice,
     QProcess,
+    QSignalBlocker,
     Qt,
     QThread,
     QTimer,
@@ -66,12 +67,12 @@ from .desktop_setup import (
 )
 from .dictation import (
     DEFAULT_APP_RULES,
-    DEFAULT_HISTORY_DAYS,
     HISTORY_DAYS,
     MAX_SECONDS,
     DictationHistory,
     Hotkey,
     app_label,
+    history_days,
     normalize_capture,
     parse_hotkey,
     parse_rules,
@@ -446,7 +447,7 @@ class DictationWindow(QDialog):
         )
         for days in HISTORY_DAYS:
             self.keep_days.addItem(f"{days} days" if days else "Never", days)
-        self.keep_days.setCurrentIndex(self.keep_days.findData(DEFAULT_HISTORY_DAYS))
+        self.keep_days.setCurrentIndex(self.keep_days.findData(history_days(self.root)))
         history_row.addWidget(self.keep_days)
         self.clear_history_button = QPushButton("Clear dictation history now…")
         self.clear_history_button.clicked.connect(self.clear_history)
@@ -516,16 +517,13 @@ class DictationWindow(QDialog):
             if index >= 0:
                 self.microphone.setCurrentIndex(index)
             self.app_rules = parse_rules(value.get("app_rules"))
-            index = self.keep_days.findData(value.get("history_days", DEFAULT_HISTORY_DAYS))
-            if index >= 0:
-                self.keep_days.setCurrentIndex(index)
         except FileNotFoundError:
             pass
-        except (OSError, ValueError, AttributeError) as error:
+        except (OSError, ValueError, AttributeError, RecursionError) as error:
             self.status.setText(f"Could not load dictation settings: {error}")
         # Enabling is explicit each launch; saved settings cannot register a shortcut silently.
 
-    def _save_settings(self) -> None:
+    def _save_settings(self, *, retention_days: int | None = None) -> None:
         value: dict[str, object] = {
             name: choice(getattr(self, name))
             for name in ("model", "device", "cleanup", "cleanup_model", "cleanup_device")
@@ -534,8 +532,12 @@ class DictationWindow(QDialog):
         value["hotkey"] = self.hotkey_text.text()
         value["microphone"] = bytes(self.microphone.currentData() or b"").hex()
         value["app_rules"] = [{"program": p, "level": level} for p, level in self.app_rules]
-        value["history_days"] = int(self.keep_days.currentData())
+        # Only an explicit choice can enable deletion after a policy read failure.
+        days = history_days(self.root) if retention_days is None else retention_days
+        value["history_days"] = days
         atomic_json(self.settings_path, value)
+        with QSignalBlocker(self.keep_days):
+            self.keep_days.setCurrentIndex(self.keep_days.findData(days))
 
     def _enable_shortcut(self, enabled: bool) -> None:
         if self.shortcut is None:
@@ -822,6 +824,24 @@ class DictationWindow(QDialog):
             code, QProcess.ExitStatus.CrashExit if crashed else QProcess.ExitStatus.NormalExit
         )
 
+    def _recover_raw_text(self, session_id: str) -> str:
+        """Read usable segment text when the worker's raw transcript is damaged."""
+        try:
+            path = self.store.session_dir(session_id) / "raw-transcript.json"
+            value = json.loads(path.read_text(encoding="utf-8"))
+        except OSError, ValueError, RecursionError:
+            return ""
+        segments = value.get("segments") if isinstance(value, dict) else None
+        if not isinstance(segments, list):
+            return ""
+        return " ".join(
+            text.strip()
+            for segment in segments
+            if isinstance(segment, dict)
+            and isinstance(text := segment.get("text"), str)
+            and text.strip()
+        )
+
     def _finished(self, code: int, status: QProcess.ExitStatus) -> None:
         if self.state != "processing":
             return
@@ -834,14 +854,18 @@ class DictationWindow(QDialog):
         if success and not session_id:
             success = False
             error = "Worker returned no session identifier."
+        result = "raw transcript"
         try:
             if session_id:
                 raw = self.store.load_transcript(session_id, "raw").text
+                result = "formatted transcript"
                 text = self.store.load_transcript(session_id, "formatted").text if success else raw
-        except (OSError, ValueError) as caught:
+        except (OSError, ValueError, KeyError, TypeError, RecursionError) as caught:
             success = False
+            if result == "raw transcript":
+                raw = self._recover_raw_text(session_id)
             text = raw
-            error = str(caught)
+            error = f"Could not read the worker's {result}: {caught}"
         record = {
             "id": self.ident,
             "created_at": self.created_at,
@@ -852,7 +876,8 @@ class DictationWindow(QDialog):
             "status": "cancelled" if self.cancelled else "ready" if success else "failed",
             "cleanup": self.take_level,
             "cleanup_reason": self.take_reason,
-            "diagnostics": self.output[-4000:] or error or self.owner.worker.error_text,
+            "diagnostics": "\n".join(filter(None, (error, self.output[-4000:])))
+            or self.owner.worker.error_text,
         }
         try:
             self.history.save(record)
@@ -939,10 +964,9 @@ class DictationWindow(QDialog):
                 if isinstance(level, str) and level
                 else ""
             )
-            self.results.addItem(
-                f"{record.get('created_at', '')[:19].replace('T', ' ')} UTC — "
-                f"{record.get('status', 'saved')}{used}"
-            )
+            date = record["created_at"][:19].replace("T", " ")
+            timestamp = f"{date} UTC" if date else "Unknown date"
+            self.results.addItem(f"{timestamp} — {record.get('status', 'saved')}{used}")
         if self.records:
             self.results.setCurrentRow(0)
 
@@ -1074,7 +1098,7 @@ class DictationWindow(QDialog):
 
     def _keep_days_changed(self) -> None:
         try:
-            self._save_settings()
+            self._save_settings(retention_days=int(self.keep_days.currentData()))
         except (OSError, ValueError) as error:
             self.status.setText(f"Could not save dictation settings: {error}")
             return
@@ -1099,6 +1123,12 @@ class DictationWindow(QDialog):
     def copy_text(self) -> None:
         QApplication.clipboard().setText(self.text.toPlainText())
         self.status.setText("Copied text to the clipboard.")
+
+    def reject(self) -> None:
+        if self.busy:
+            self.cancel()
+        else:
+            self.close()
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self.closing = True

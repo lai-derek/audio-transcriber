@@ -659,9 +659,10 @@ scripted: a hedge or fact counts as kept if its words appear in the inserted tex
 - **Time formats.** Parakeet writes "ten thirty" as 10.30, 1030, or 10 30; cleanup
   writes 10:30. The check counted that as a changed number and inserted the raw text
   with every "um" (3 of 20 takes at Medium). Clock times now count as one value:
-  hours 0–23, minutes 00–59, am/pm ignored, "10 am" equal to "10:00". 10:35 or
-  22:30 for 10.30, and "$10.30" as a time, are still rejected; so is an hour alone
-  written as "10:00".
+  hours 0–23 and minutes 00–59. This run ignored AM and PM. The release check
+  now preserves them and requires a time cue before treating an ambiguous
+  decimal or integer as a time. It still accepts "call at 1030" becoming
+  "Call at 10:30."
 - **Added units and currency.** "62,500, I think" became "$62,500". Cleanup that names
   a unit or currency more often than the source ($, £, €, ¢, %, °, and unit words such
   as km, MB, or minutes; a symbol and its word count alike) is rejected. That take now
@@ -701,10 +702,9 @@ speaker's meaning and resolved more self-corrections in this test. Default to Of
 for code editors and terminals. The receiving program is identified when a take
 starts. The program rules have not been tried with real dictation into those apps.
 
-The quantity check also accepts equivalent percentages such as "12 percent" and
-"12%". Automated tests cover both cleanup modes, including decimal percentages
-and changes that add or remove a percentage or alter its value. The measurements
-above predate this formatting change.
+The release checks also accept equivalent percentages such as "12 percent"
+and "12%" and detect units that change amounts. The measurements above predate
+these changes. Automated tests cover both cleanup modes.
 
 ## Workflow defaults
 

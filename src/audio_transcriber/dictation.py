@@ -219,13 +219,18 @@ def _now() -> datetime:
 
 
 def history_days(root: Path) -> int:
-    """The saved "delete dictation history after" days (0 = never) for `root`."""
+    """Read the retention period, suspending automatic deletion if the policy is damaged."""
+    path = root / "settings.json"
     try:
-        value = json.loads((root / "settings.json").read_text(encoding="utf-8"))
-        days = value.get("history_days", DEFAULT_HISTORY_DAYS)
-    except FileNotFoundError, ValueError, AttributeError:
-        return DEFAULT_HISTORY_DAYS
-    return days if isinstance(days, int) and days in HISTORY_DAYS else DEFAULT_HISTORY_DAYS
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return 0 if path.is_symlink() else DEFAULT_HISTORY_DAYS
+    except OSError, ValueError, RecursionError:
+        return 0
+    if not isinstance(value, dict):
+        return 0
+    days = value.get("history_days", DEFAULT_HISTORY_DAYS)
+    return days if type(days) is int and days in HISTORY_DAYS else 0
 
 
 def _newest_change(path: Path) -> datetime:
@@ -321,7 +326,12 @@ class DictationHistory:
             try:
                 value = json.loads(path.read_text(encoding="utf-8"))
                 if isinstance(value, dict) and isinstance(value.get("text"), str):
+                    stamp = value.get("created_at")
+                    try:
+                        datetime.fromisoformat(stamp if isinstance(stamp, str) else "")
+                    except ValueError:
+                        value["created_at"] = ""
                     result.append(value)
-            except OSError, ValueError:
+            except OSError, ValueError, RecursionError:
                 continue
-        return sorted(result, key=lambda r: str(r.get("created_at", "")), reverse=True)
+        return sorted(result, key=lambda r: str(r["created_at"]), reverse=True)

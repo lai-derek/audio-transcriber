@@ -918,6 +918,52 @@ def test_dictation_failed_cleanup_keeps_raw_and_skips_insertion(app, dictation, 
     assert record["raw"] and record["text"] == record["raw"]
 
 
+def test_dictation_recovers_from_malformed_worker_result(dictation):
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QProcess
+
+    from audio_transcriber.insertion import FocusTarget
+    from audio_transcriber.storage import atomic_json
+
+    dictation.ident = "malformed-result"
+    dictation.created_at = datetime.now(UTC).isoformat()
+    dictation.job = dictation.root / "jobs" / dictation.ident
+    dictation.job.mkdir(parents=True)
+    recording = dictation.job / "recording.wav"
+    recording.write_bytes(b"RIFF")
+    directory = dictation.store.lectures / "test-result"
+    directory.mkdir(parents=True)
+    atomic_json(directory / "raw-transcript.json", {"segments": [{"text": "Recovered words."}]})
+    dictation.output = "session: test-result\n"
+    dictation.intended = FocusTarget(1, 2, "Test", True)
+    dictation.native = SimpleNamespace(insert=lambda *_: pytest.fail("Invalid result inserted"))
+    dictation._state("processing")
+    try:
+        dictation._finished(0, QProcess.ExitStatus.NormalExit)
+        assert not dictation.busy
+        (record,) = dictation.history.records()
+        assert record["status"] == "failed" and record["raw"] == "Recovered words."
+        assert "Could not read the worker's raw transcript" in record["diagnostics"]
+        assert recording.read_bytes() == b"RIFF"
+    finally:
+        dictation._state("idle")
+
+
+def test_escape_disables_shortcut_when_closing_idle_dictation(dictation, monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    registered = set()
+    monkeypatch.setattr(dictation.native, "register", lambda ident, _: registered.add(ident))
+    monkeypatch.setattr(dictation.native, "unregister", lambda ident: registered.discard(ident))
+    dictation.enable.setChecked(True)
+    assert registered and dictation.isVisible()
+    QTest.keyClick(dictation, Qt.Key.Key_Escape)
+    assert not registered and not dictation.isVisible()
+
+
 def test_dictation_history_write_failure_skips_insertion(
     app, dictation, three_second_wav, monkeypatch
 ):
@@ -2446,6 +2492,46 @@ def test_old_dictation_takes_are_deleted_at_startup(app, tmp_path, monkeypatch):
         assert not list((root / "history").glob("*.json"))
     finally:
         window.close()
+
+
+def test_corrupt_retention_policy_keeps_old_takes_on_restart(app, tmp_path):
+    from datetime import UTC, datetime, timedelta
+
+    from audio_transcriber.storage import atomic_json
+
+    library, models = tmp_path / "library", tmp_path / "models"
+    root = library / "dictation"
+    atomic_json(root / "settings.json", {"history_days": 0})
+    write_take(root, "old", datetime.now(UTC) - timedelta(days=365))
+    window = LectureWindow(library, models)
+    assert window.prune_dictation() == 0
+    window.close()
+    (root / "settings.json").write_text('{"history_days":', encoding="utf-8")
+    window = LectureWindow(library, models)
+    try:
+        recording = root / "jobs" / "old" / "recording.wav"
+        assert recording.read_bytes() == b"RIFF"
+        assert (root / "history" / "old.json").is_file()
+        window.open_dictation()
+        window.dictation_window._save_settings()
+        assert window.prune_dictation() == 0 and recording.is_file()
+    finally:
+        window.close()
+
+
+def test_bad_dictation_timestamp_preserves_recovered_text(window):
+    from audio_transcriber.dictation import DictationHistory
+
+    history = DictationHistory(window.store.data_dir / "dictation")
+    history.save({"id": "bad-date", "text": "Recovered words.", "created_at": None})
+    history.save({"id": "valid", "text": "Valid neighbor.", "created_at": "2099-01-02T12:00:00"})
+    window.open_dictation()
+    dictation = window.dictation_window
+    assert dictation.results.count() == 2
+    assert dictation.text.toPlainText() == "Valid neighbor."
+    dictation.results.setCurrentRow(1)
+    assert "Unknown date" in dictation.results.currentItem().text()
+    assert dictation.text.toPlainText() == "Recovered words."
 
 
 def test_dictation_history_setting_and_clear_now(app, window, dictation, monkeypatch):

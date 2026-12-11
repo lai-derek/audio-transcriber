@@ -349,8 +349,14 @@ def test_history_days_setting_defaults_to_thirty(tmp_path):
     for days in (7, 90, 0):
         atomic_json(tmp_path / "settings.json", {"history_days": days})
         assert history_days(tmp_path) == days
-    atomic_json(tmp_path / "settings.json", {"history_days": 5})
-    assert history_days(tmp_path) == 30
+
+
+@pytest.mark.parametrize("invalid", ["{", "[]", '{"history_days": 5}', '{"history_days": false}'])
+def test_invalid_history_policy_suspends_automatic_deletion(tmp_path, invalid):
+    from audio_transcriber.dictation import history_days
+
+    (tmp_path / "settings.json").write_text(invalid, encoding="utf-8")
+    assert history_days(tmp_path) == 0
 
 
 WINDOW_CHILD = """

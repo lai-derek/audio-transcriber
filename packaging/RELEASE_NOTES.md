@@ -33,12 +33,14 @@ take at once.
   **Cleanup** setting. The status line shows the level used, such as **Medium
   (Word)**. Edit the list under **Cleanup by program** in the dictation window.
   With AI features off, nothing is cleaned up.
-- **Fewer rejected cleanups:** the AI can reformat times ("10.30" to "10:30"
-  or "1215" to "12:15") and percentages ("12 percent" to "12%") without
-  triggering the changed-number check.
-- **No invented currency or units:** cleaned text that adds a "$", "%", "°", or a
-  unit the speaker didn't say (such as "62,500, I think" becoming "$62,500") is
-  rejected, and the original wording is kept.
+- **Fewer rejected cleanups:** the AI can reformat a recognized time
+  ("meet at 10.30 AM" to "meet at 10:30 AM") or percentage ("12 percent" to
+  "12%") without triggering the changed-number check.
+- **Quantity checks:** the app keeps the original wording when cleanup adds
+  a unit, changes AM or PM, or attaches a unit to the wrong amount.
+- **Dictation recovery:** if saved retention settings can't be read, the app
+  pauses automatic deletion. It also preserves recovered text when a history
+  entry has an invalid date.
 
 ## Updating
 

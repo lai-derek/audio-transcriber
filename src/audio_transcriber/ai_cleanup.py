@@ -669,43 +669,64 @@ def source_blocks(segments: tuple[Segment, ...]) -> list[Segment]:
 
 
 _PERCENT_SUFFIX = re.compile(r"(?<=\d)(?:[ \t]*%|[ \t]+per ?cent\b)", re.I)
+_QUANTITY = re.compile(
+    r"(?<!\w)(?:\d{1,2}:\d{2}(?: [ap]m)?\b|[+-]?\d+(?:[.,]\d+)*(?=\b|(?:[mglvw]|kw)\b))",
+    re.I,
+)
+
+
+def _quantity_text(text: str) -> str:
+    # List indices are formatting, not factual quantities.
+    text = re.sub(r"(?m)^\s*\d+[.)]\s+", "", text)
+    return re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)  # 1,000 and 1000 are one quantity.
 
 
 def numeric_values(text: str) -> Counter[str]:
-    # List indices are formatting, not factual quantities.
-    text = re.sub(r"(?m)^\s*\d+[.)]\s+", "", text)
-    text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)  # 1,000 and 1000 are one quantity.
-    return Counter(re.findall(r"(?<!\w)(?:\d{1,2}:\d{2}\b|[+-]?\d+(?:[.,]\d+)*(?:%|\b))", text))
+    text = _quantity_text(text)
+    return Counter(
+        match[0] + ("%" if text.startswith("%", match.end()) else "")
+        for match in _QUANTITY.finditer(text)
+    )
 
 
 # Clock times. Parakeet writes "ten thirty" as 10.30, 1030 or 10 30 and cleanup writes
-# 10:30; am/pm may be attached (10.30am). Each becomes one H:MM value, so a reformatted
-# time is the same quantity and a different time (10:35, 22:30) is not. Only hours 0-23
-# and minutes 00-59 count; amounts ($10.30) and parts of longer numbers are left alone.
-_CLOCK_EDGE = r"(?<![\w$£€.,:])"
-_CLOCK_END = r"(?![\w%°]|[.,:]\d)"
-_CLOCK = re.compile(_CLOCK_EDGE + r"(\d{1,2})(?:[:.](\d{2})|(\d{2}))" + _CLOCK_END)
-_CLOCK_SPACED = re.compile(_CLOCK_EDGE + r"(\d{1,2}) (\d{2})" + _CLOCK_END)
-_CLOCK_HOUR = re.compile(_CLOCK_EDGE + r"(\d{1,2})(?=\s?(?:[ap]\.?m\b|o['’]clock\b))", re.I)
-
-
-def _clock(match: re.Match[str]) -> str:
-    hour, minute = int(match.group(1)), next((g for g in match.groups()[1:] if g), "00")
-    if hour > 23 or int(minute) > 59:
-        return match.group(0)
-    return f"{hour}:{minute}"
+# 10:30. A marker such as AM or a nearby scheduling phrase disambiguates a decimal or
+# an integer. A bare "at" could also introduce a measurement. Keep AM/PM in the value.
+_CLOCK = re.compile(
+    r"(?<![\w$£€.,:+-])(?P<hour>\d{1,2})(?:(?P<separator>[:. ]?)(?P<minute>\d{2}))?"
+    r"(?:[ \t]*(?P<period>[ap]\.?m\b)|[ \t]+(?P<oclock>o['’]clock\b))?"
+    r"(?![\w%°]|[.,:]\d)",
+    re.I,
+)
+_CLOCK_CONTEXT = re.compile(
+    r"\b(?:call|meet|arrive|leave|depart|stand[- ]?up|meeting|appointment|"
+    r"flight|train|lunch|dinner|breakfast)"
+    r"(?:[ \t]+(?:today|tomorrow|tonight|starts?|begins?|ends?|is))?[ \t]+at[ \t]+$",
+    re.I,
+)
 
 
 def clock_times(text: str, spaced: frozenset[str] = frozenset()) -> str:
-    """`text` with each clock time written as H:MM. "10 30" counts only when its H:MM
-    is in `spaced`, the times the other text wrote out, so lists of numbers stay apart."""
-    text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)  # 1,030 is 1030, as in numeric_values.
-    text = re.sub(r"(?<=\d)(?=[ap]\.?m\b)", " ", text, flags=re.I)  # 10.30am -> 10.30 am
-    text = _CLOCK_HOUR.sub(_clock, text)
-    text = _CLOCK.sub(_clock, text)
-    if spaced:
-        text = _CLOCK_SPACED.sub(lambda m: c if (c := _clock(m)) in spaced else m.group(0), text)
-    return text
+    """Normalize recognizable times and keep separate numbers in ordinary lists."""
+
+    def normalize(match: re.Match[str]) -> str:
+        hour, minute = int(match["hour"]), match["minute"] or "00"
+        if hour > 23 or int(minute) > 59:
+            return match[0]
+        time = f"{hour}:{minute}"
+        if period := match["period"]:
+            return f"{time} {period.lower().replace('.', '')}"
+        if match["oclock"] or match["separator"] == ":":
+            return time
+        if (
+            match["minute"]
+            and (match["separator"] != " " or time in spaced)
+            and _CLOCK_CONTEXT.search(text, 0, match.start())
+        ):
+            return time
+        return match[0]
+
+    return _CLOCK.sub(normalize, text)
 
 
 # A unit or currency the cleanup adds is a claim the speaker did not make ("62,500, I
@@ -716,36 +737,75 @@ UNIT_KINDS = {
     "pound": r"£|\bpounds?\b|\blbs?\b|\bGBP\b",
     "euro": r"€|\beuros?\b|\bEUR\b",
     "cent": r"¢|(?<!per )\bcents?\b",
-    "percent": r"%|\bper\s?cent\b|\bpercentage points?\b",
+    "percent": r"%|\bper\s?cent\b",
+    "percentage point": r"\bpercentage points?\b",
     "degree": r"°|\bdegrees?\b",
-    "celsius": r"°\s?C\b|\bcelsius\b|\bcentigrade\b",
-    "fahrenheit": r"°\s?F\b|\bfahrenheit\b",
+    "celsius": r"°\s?C\b|(?:\bdegrees?\s+)?\b(?:celsius|centigrade)\b",
+    "fahrenheit": r"°\s?F\b|(?:\bdegrees?\s+)?\bfahrenheit\b",
     "kilometer": r"\bkm\b|\bkilomet(?:er|re)s?\b",
     "meter": r"(?<=\d)\s?m\b|\bmet(?:er|re)s?\b",
     "centimeter": r"\bcm\b|\bcentimet(?:er|re)s?\b",
     "millimeter": r"\bmm\b|\bmillimet(?:er|re)s?\b",
-    "mile": r"\bmiles?\b|\bmph\b",
+    "mile": r"\bmiles?\b(?![ \t]+per[ \t]+hour\b)",
+    "mile per hour": r"\bmph\b|\bmiles?[ \t]+per[ \t]+hour\b",
     "foot": r"\bfeet\b|\bfoot\b|\bft\b",
     "inch": r"\binch(?:es)?\b",
     "kilogram": r"\bkg\b|\bkilos?\b|\bkilograms?\b",
     "gram": r"(?<=\d)\s?g\b|\bgrams?\b",
-    "liter": r"\blit(?:er|re)s?\b|(?<=\d)\s?[lL]\b|\bml\b|\bmillilit(?:er|re)s?\b",
-    "byte": r"\b[KMGT]B\b|\b(?:kilo|mega|giga|tera)bytes?\b",
-    "hour": r"\bhours?\b|\bhrs?\b",
+    "liter": r"\blit(?:er|re)s?\b|(?<=\d)\s?l\b",
+    "milliliter": r"\bml\b|\bmillilit(?:er|re)s?\b",
+    "kilobyte": r"\bKB\b|\bkilobytes?\b",
+    "megabyte": r"\bMB\b|\bmegabytes?\b",
+    "gigabyte": r"\bGB\b|\bgigabytes?\b",
+    "terabyte": r"\bTB\b|\bterabytes?\b",
+    "hour": r"(?<!per )\bhours?\b|\bhrs?\b",
     "minute": r"\bminutes?\b|\bmins?\b",
     "second": r"\bseconds\b|\bsecs?\b|(?<=\d )second\b",  # Not the ordinal "second".
     "volt": r"\bvolts?\b|(?<=\d)\s?V\b",
-    "watt": r"\b(?:kilo)?watts?\b|(?<=\d)\s?k?W\b",
+    "watt": r"\bwatts?\b|(?<=\d)\s?W\b",
+    "kilowatt": r"\bkilowatts?\b|(?<=\d)\s?kW\b",
+}
+_UNIT_PATTERNS = {kind: re.compile(pattern, re.I) for kind, pattern in UNIT_KINDS.items()}
+_LEADING_CURRENCY = re.compile(r"([$£€]|\b(?:USD|GBP|EUR))[ \t]*$", re.I)
+_CURRENCY_KINDS = {
+    "$": "dollar",
+    "usd": "dollar",
+    "£": "pound",
+    "gbp": "pound",
+    "€": "euro",
+    "eur": "euro",
 }
 
 
-def added_units(source: str, candidate: str) -> list[str]:
-    """Units or currencies the candidate names more often than the source does."""
-    return [
-        kind
-        for kind, pattern in UNIT_KINDS.items()
-        if len(re.findall(pattern, candidate, re.I)) > len(re.findall(pattern, source, re.I))
-    ]
+def _units_by_amount(text: str) -> dict[str, Counter[frozenset[str]]]:
+    text = _quantity_text(text)
+    amounts: dict[str, Counter[frozenset[str]]] = {}
+    for amount in _QUANTITY.finditer(text):
+        end = amount.end()
+        tail = text[end:]
+        suffix = end + len(tail) - len(tail.lstrip(" \t-"))
+        units = {
+            kind
+            for kind, pattern in _UNIT_PATTERNS.items()
+            if pattern.match(text, end) or pattern.match(text, suffix)
+        }
+        if currency := _LEADING_CURRENCY.search(text, 0, amount.start()):
+            units.add(_CURRENCY_KINDS[currency[1].lower()])
+        amounts.setdefault(amount[0], Counter())[frozenset(units)] += 1
+    return amounts
+
+
+def units_changed(source: str, candidate: str) -> bool:
+    """Detect added unit mentions or a change to the units of a retained amount."""
+    before = _units_by_amount(source)
+    return any(
+        signatures - before[amount]
+        for amount, signatures in _units_by_amount(candidate).items()
+        if amount in before
+    ) or any(
+        len(pattern.findall(candidate)) > len(pattern.findall(source))
+        for pattern in _UNIT_PATTERNS.values()
+    )
 
 
 def check_candidate(source: str, candidate: str, mode: str) -> list[str]:
@@ -760,7 +820,7 @@ def check_candidate(source: str, candidate: str, mode: str) -> list[str]:
     after = numeric_values(timed)
     if after - before or (mode == "lecture" and before != after):
         reasons.append("quantity-change")
-    if added_units(source, candidate):
+    if units_changed(source, candidate):
         reasons.append("unit-added")
     if mode == "dictation":
         # Explicit correction marker is not a factual negation.
