@@ -8,6 +8,7 @@ the explicit `models download` and `evaluate` commands.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -36,13 +37,15 @@ from .checkpoint import CheckpointError
 from .chunking import DEFAULT_CHUNK_SECONDS, DEFAULT_OVERLAP_SECONDS
 from .config import PROCESSING_DEFAULTS
 from .devices import Benchmark, cache_key, choose_device, load_cached, run_benchmark, save_cached
+from .dictation import CapturePCM
+from .dictation_speech import LiveChunks
 from .dictionary import SNIPPET_RESULT, WordSettings
 from .engines import MockSpeechEngine, OpenVINOWhisperEngine, SherpaTransducerEngine
 from .export import ExportError, write_export
 from .formatting import STYLES as FORMAT_STYLES
 from .formatting import format_session
 from .media import MediaError, resolve_ffmpeg
-from .pipeline import BatchOptions, BatchRunner, PipelineError
+from .pipeline import BatchOptions, BatchRunner, ChunkRecognizer, PipelineError
 from .storage import SessionStore, atomic_write
 from .summary import summarize_session
 from .versions import read_saved
@@ -82,6 +85,17 @@ def build_parser() -> argparse.ArgumentParser:
     transcribe = subparsers.add_parser("transcribe")
     transcribe.add_argument("input", type=Path)
     transcribe.add_argument("--dictation-library", type=Path, help=argparse.SUPPRESS)
+    transcribe.add_argument("--dictation-chunks", action="store_true", help=argparse.SUPPRESS)
+    take_chunk = subparsers.add_parser("dictation-chunk")
+    take_chunk.add_argument("capture", type=Path)
+    take_chunk.add_argument("size", type=int)
+    take_chunk.add_argument("rate", type=int)
+    take_chunk.add_argument("channels", type=int)
+    take_chunk.add_argument("sample_type")
+    take_chunk.add_argument("index", type=int)
+    take_chunk.add_argument("start", type=int)
+    take_chunk.add_argument("--model", required=True)
+    take_chunk.add_argument("--device", required=True)
     transcribe.add_argument(
         "--audio-only",
         action="store_true",
@@ -290,6 +304,8 @@ def dispatch(args: argparse.Namespace, store: SessionStore, data_dir: Path) -> i
         return run_devices(args, store, data_dir)
     if args.command == "transcribe":
         return run_transcribe(args, store, data_dir)
+    if args.command == "dictation-chunk":
+        return run_dictation_chunk(args, data_dir)
     if args.command == "resume":
         return run_resume(args, store, data_dir)
     if args.command in ("cleanup", "cleanup-text", "summarize"):
@@ -506,11 +522,43 @@ def load_word_settings(library: Path) -> WordSettings:
         return WordSettings()
 
 
+def run_dictation_chunk(args: argparse.Namespace, data_dir: Path) -> int:
+    live = LiveChunks(args.capture.parent, args.model, args.model_root, args.device)
+    if live.stop_file.exists():
+        return 130
+    pcm = CapturePCM(args.capture, args.rate, args.channels, args.sample_type)
+    provider = make_engine_provider(args.model, data_dir, args.model_root)
+    requested, benchmarks = resolve_device(
+        args.device, provider, args.model, data_dir, args.model_root
+    )
+    recognizer = ChunkRecognizer(provider, requested, benchmarks)
+    if args.index:
+        # The previous result used this same take and model selection. Keep a
+        # successful device fallback for the rest of that take.
+        previous = json.loads(live.path(args.index - 1).read_text(encoding="utf-8"))
+        device = previous["result"]["device"]
+        if device in recognizer.devices:
+            recognizer.device = device
+    end = live.recognize(pcm, args.size, args.index, args.start, recognizer)
+    if end is None:
+        return 130
+    print(f"live_chunk_end: {end}", flush=True)
+    return 0
+
+
 def run_transcribe(args: argparse.Namespace, store: SessionStore, data_dir: Path) -> int:
     model_root = getattr(args, "model_root", None)
     provider = make_engine_provider(args.model, data_dir, model_root)
     requested, benchmarks = resolve_device(args.device, provider, args.model, data_dir, model_root)
-    chunk_seconds, chunk_strategy = chunk_settings(args, args.model)
+    live = (
+        LiveChunks(args.input.parent, args.model, model_root, args.device)
+        if getattr(args, "dictation_chunks", False)
+        else None
+    )
+    if live is not None:
+        chunk_seconds, chunk_strategy = live.spec.chunk_seconds, live.spec.strategy
+    else:
+        chunk_seconds, chunk_strategy = chunk_settings(args, args.model)
     options = BatchOptions(
         model_id=args.model,
         requested_device=requested,
@@ -531,7 +579,7 @@ def run_transcribe(args: argparse.Namespace, store: SessionStore, data_dir: Path
         dictionary=settings.dictionary() if settings.words else None,
         cancel_requested=stop_file.exists if stop_file else None,
     )
-    session = runner.run_new(args.input)
+    session = runner.run_new(args.input, live.read if live is not None else None)
     report_session(session)
     if dictation_library is not None and session.status == "ready" and settings.snippets:
         if stop_file is not None and stop_file.exists():

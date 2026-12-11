@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import re
 import wave
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -176,60 +176,79 @@ def iter_source_windows(audio: NormalizedAudio, spec: ChunkSpec) -> Iterator[Chu
     if spec.strategy == "fixed":
         yield from plan_chunks(audio.frames, spec)
         return
-    # Search only the final three seconds before each maximum-length cut.
-    # A pause is >=160 ms at <=20% of this search region's peak RMS, capped
-    # at -35 dBFS. Cut at the midpoint of the latest qualifying quiet run.
-    maximum = round(spec.chunk_seconds * spec.sample_rate)
-    search = max(1, min(round(3 * spec.sample_rate), maximum // 2))
-    block = max(1, round(0.02 * spec.sample_rate))
     start = 0
     index = 0
+
+    def samples(first: int, last: int) -> list[float]:
+        return read_chunk(audio.path, ChunkWindow(0, first, last, 0, 0, False))
+
     while start < audio.frames:
-        end = min(start + maximum, audio.frames)
-        if end < audio.frames:
-            probe_start = end - search
-            probe_end = (
-                min(audio.frames, end + round(0.3 * spec.sample_rate))
-                if spec.strategy == "pause-v2"
-                else end
-            )
-            probe = ChunkWindow(0, probe_start, probe_end, 0, 0, False)
-            samples = read_chunk(audio.path, probe)
-            rms = [
-                math.sqrt(sum(x * x for x in samples[i : i + block]) / len(samples[i : i + block]))
-                for i in range(0, len(samples), block)
-            ]
-            threshold = min(10 ** (-35 / 20), max(rms, default=0) * 0.2)
-            if spec.strategy == "pause-v2":
-                # Require a deeper, longer pause and leave only 120 ms of
-                # quiet audio at the chunk tail. Lookahead confirms that the
-                # remaining 120 ms is quiet without extending the input limit.
-                threshold = min(10 ** (-45 / 20), max(rms, default=0) * 0.1)
-            quiet_start = None
-            candidates = []
-            for i, energy in enumerate([*rms, float("inf")]):
-                if energy <= threshold:
-                    if quiet_start is None:
-                        quiet_start = i
-                elif quiet_start is not None:
-                    if spec.strategy == "pause-v2":
-                        cut = probe_start + quiet_start * block + round(0.12 * spec.sample_rate)
-                        if (
-                            quiet_start > 0
-                            and (i - quiet_start) * block >= round(0.24 * spec.sample_rate)
-                            and cut <= end
-                        ):
-                            candidates.append(cut)
-                    elif (i - quiet_start) * block >= round(0.16 * spec.sample_rate):
-                        candidates.append(probe_start + (quiet_start + i) * block // 2)
-                    quiet_start = None
-            if candidates:
-                end = min(end, candidates[-1])
-        yield ChunkWindow(
-            index, start, end, start / spec.sample_rate, end / spec.sample_rate, end == audio.frames
-        )
-        start = end
+        window = next_window(index, start, audio.frames, spec, samples)
+        yield window
+        start = window.end_frame
         index += 1
+
+
+def next_window(
+    index: int,
+    start: int,
+    frames: int,
+    spec: ChunkSpec,
+    read_samples: Callable[[int, int], list[float]],
+) -> ChunkWindow:
+    """Plan one zero-overlap window using only the audio around the proposed cut."""
+    maximum = round(spec.chunk_seconds * spec.sample_rate)
+    end = min(start + maximum, frames)
+    if spec.strategy != "fixed" and end < frames:
+        end = _quiet_cut(end, frames, maximum, spec, read_samples)
+    return ChunkWindow(
+        index, start, end, start / spec.sample_rate, end / spec.sample_rate, end == frames
+    )
+
+
+def _quiet_cut(
+    end: int,
+    frames: int,
+    maximum: int,
+    spec: ChunkSpec,
+    read_samples: Callable[[int, int], list[float]],
+) -> int:
+    # Search the last three seconds for the latest quiet run. Pause-v1
+    # cuts at its midpoint. Pause-v2 requires a deeper pause and uses
+    # lookahead to leave just 120 ms of quiet at the tail.
+    search = max(1, min(round(3 * spec.sample_rate), maximum // 2))
+    block = max(1, round(0.02 * spec.sample_rate))
+    probe_start = end - search
+    probe_end = (
+        min(frames, end + round(0.3 * spec.sample_rate)) if spec.strategy == "pause-v2" else end
+    )
+    samples = read_samples(probe_start, probe_end)
+    rms = [
+        math.sqrt(sum(x * x for x in samples[i : i + block]) / len(samples[i : i + block]))
+        for i in range(0, len(samples), block)
+    ]
+    threshold = min(10 ** (-35 / 20), max(rms, default=0) * 0.2)
+    if spec.strategy == "pause-v2":
+        threshold = min(10 ** (-45 / 20), max(rms, default=0) * 0.1)
+    quiet_start = None
+    last_cut = end
+    for i, energy in enumerate([*rms, float("inf")]):
+        if energy <= threshold:
+            if quiet_start is None:
+                quiet_start = i
+        elif quiet_start is not None:
+            if spec.strategy == "pause-v2":
+                cut = probe_start + quiet_start * block + round(0.12 * spec.sample_rate)
+                if (
+                    quiet_start > 0
+                    and (i - quiet_start) * block >= round(0.24 * spec.sample_rate)
+                    and cut <= end
+                ):
+                    last_cut = cut
+            elif (i - quiet_start) * block >= round(0.16 * spec.sample_rate):
+                last_cut = probe_start + (quiet_start + i) * block // 2
+            quiet_start = None
+    return min(end, last_cut)
 
 
 def restore_windows(plan: list[dict[str, Any]], frames: int, spec: ChunkSpec) -> list[ChunkWindow]:

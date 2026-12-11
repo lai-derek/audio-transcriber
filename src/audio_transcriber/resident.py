@@ -1,6 +1,6 @@
 """Resident worker: one long-lived process that keeps the selected models loaded.
 
-The desktop app starts it when it opens and asks it to load the selected models.
+The desktop app starts a worker as needed and asks it to load selected models.
 Jobs are ordinary CLI argument lists run in this process, so they reuse the
 loaded models instead of loading them again. Exiting the process unloads all
 of them.

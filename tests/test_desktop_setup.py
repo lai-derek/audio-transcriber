@@ -376,7 +376,11 @@ def test_stopped_migration_does_not_switch_later(tmp_path):
 def record_loads(owner):
     """The model selections the window asks the model process for, without a process."""
     loads = []
-    owner.worker.load = loads.append
+
+    def load(selection, *, force=False):
+        loads.append(selection)
+
+    owner.worker.load = load
     owner.worker.restart = lambda between=None: pytest.fail("the worker was restarted")
     return loads
 

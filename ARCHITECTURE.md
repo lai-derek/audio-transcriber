@@ -90,25 +90,32 @@ numbers, not every change in meaning, so AI text still needs review.
 
 ## Desktop process model
 
-The desktop window starts one **model process** (`resident.py`, driven by
-`desktop_worker.py`). It loads the selected speech and text models when the app
-opens and keeps them loaded while the app runs or is minimized; jobs and dictation
-run in it one at a time. Closing the app stops the process and releases its
-memory. If the window process dies, the model process sees its input close and
-exits. With **AI features** off, the text model is never loaded or downloaded;
-turning AI off mid-session unloads it in the same process, which keeps part of its
-memory until the app closes, while uninstalling the AI model restarts the process
-(requests made meanwhile wait for the new one) and deletes the files in between. Jobs check a stop file between cuts or text blocks, so **Pause** stops
-safely and **Resume** continues from the last checkpoint.
+The desktop uses resident model processes (`resident.py`, driven by
+`desktop_worker.py`). The lecture worker runs lecture jobs and optional AI
+cleanup, including cleanup for dictation. A separate speech worker handles
+dictation speech so it can run during a cleanup load. Both processes cache their
+selected models and exit when the app closes or their input pipe closes. When
+lecture and dictation use the same speech model, each process can hold its own
+copy while both are active. Turning AI off unloads its model. Uninstalling it
+restarts the lecture worker and deletes the files between processes. Jobs check
+a stop file between cuts or text blocks, so **Pause** stops safely and **Resume**
+continues from the last checkpoint.
 
-Live dictation (`desktop_dictation.py`) records the microphone with Qt, converts
-the recording to mono 16 kHz WAV, and runs speech and cleanup in the same model
-process. The text is saved to the dictation history before Windows Unicode input
-inserts it (`windows_dictation.py`); a changed focus, password field, or failed
-insertion leaves the saved copy to copy manually. No keyboard hook is installed.
+Live dictation captures native PCM with Qt (`desktop_dictation.py`). Once a
+model-sized window is available, the speech worker reads the flushed frames,
+normalizes them on the same sample grid as the final WAV, and uses the lecture
+pipeline's pause search and recognition. Only one live chunk runs at a time.
+After stop, the batch pipeline keeps the contiguous prefix of saved chunk
+results that matches the final WAV's windows and recognizes any remaining
+audio. An invalid or missing result falls back to recognition from that window.
+The original and custom-word transcripts, snippet matching, formatting, and
+optional cleanup use the complete take. Text is saved to dictation history before
+Windows Unicode input (`windows_dictation.py`). Changed focus or a failed
+insertion leaves the saved copy available. Windows focus checks use UI Automation
+on a worker thread.
+
 When the app hides in the tray, it retains the dictation speech model and requests
-AI cleanup preloading when a take that needs it starts. Windows focus checks use
-UI Automation directly on a worker thread.
+AI cleanup preloading when a take that needs it starts.
 
 The cleanup level of a take comes from the program that will receive its text
 (`dictation.rule_level`). When a take starts, the window records the focused field
@@ -160,9 +167,9 @@ Code is in [`src/audio_transcriber`](src/audio_transcriber).
 | Output | `export.py` (text, Markdown, SRT, JSON) |
 | Models and updates | `acquisition.py`, `updates.py`, `update_helper.py` |
 | Desktop | `desktop.py` (launcher), `desktop_ui.py` (main window), `desktop_player.py`, `desktop_editing.py`, `desktop_versions.py`, `desktop_trash.py`, `desktop_storage.py`, `desktop_setup.py`, `desktop_worker.py` |
-| Model process | `resident.py`, `cli.py` (commands, also run inside the model process) |
+| Model processes | `resident.py`, `cli.py` (commands, also run inside the model process) |
 | Link import (prototype) | `link_import.py` (link checks, FFmpeg download, Chrome and Edge over a DevTools pipe), `desktop_link_import.py` |
-| Dictation | `desktop_dictation.py`, `dictation.py`, `windows_dictation.py`, `insertion.py`, `config.py` |
+| Dictation | `desktop_dictation.py`, `dictation.py`, `dictation_speech.py`, `windows_dictation.py`, `insertion.py`, `config.py` |
 | Evaluation | `evaluate.py`, `metrics.py` |
 
 To follow a feature into its tests, search both folders, for example

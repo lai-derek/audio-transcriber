@@ -25,6 +25,7 @@ from .chunking import (
     DEFAULT_CHUNK_SECONDS,
     DEFAULT_OVERLAP_SECONDS,
     ChunkSpec,
+    ChunkWindow,
     iter_source_windows,
     merge_overlap,
     read_chunk,
@@ -211,6 +212,72 @@ def _initial_checkpoint(
     )
 
 
+@dataclass(frozen=True)
+class ChunkResult:
+    segments: list[dict[str, Any]]
+    device: str
+    seconds: float
+    fallback_events: list[dict[str, Any]]
+
+
+class ChunkRecognizer:
+    """Run speech on an ordered set of devices, staying on the last working one."""
+
+    def __init__(
+        self, provider: EngineProvider, requested: str, benchmarks: list[Benchmark]
+    ) -> None:
+        self.provider = provider
+        self.devices = (
+            [requested.upper()]
+            if requested not in ("auto", "", None)
+            else device_order(benchmarks) or ["CPU"]
+        )
+        self.device = self.devices[0]
+        self.engines: dict[str, Any] = {}
+
+    def recognize(
+        self, samples: list[float], window: ChunkWindow, duration: float | None
+    ) -> ChunkResult:
+        fallback_events = []
+        while True:
+            started = time.perf_counter()
+            try:
+                if self.device not in self.engines:
+                    self.engines[self.device] = self.provider(self.device)
+                transcript = self.engines[self.device].transcribe_samples(samples, self.device)
+                break
+            except Exception as error:
+                category = error_category(error)
+                fallback_events.append(
+                    {
+                        "requested_device": self.device,
+                        "failed_stage": f"chunk-{window.index}",
+                        "error_category": category,
+                        "fallback_reason": category,
+                    }
+                )
+                next_device = self.devices.index(self.device) + 1
+                if next_device == len(self.devices):
+                    raise PipelineError(
+                        f"all verified devices failed at chunk {window.index}: {category}"
+                    ) from error
+                self.device = self.devices[next_device]
+        elapsed = time.perf_counter() - started
+        segments = [
+            {
+                "start": float(s.start) + window.start_seconds,
+                "end": float(s.end) + window.start_seconds,
+                "text": s.text,
+                "confidence": s.confidence,
+                "uncertain": s.uncertain,
+            }
+            for s in transcript.segments
+        ]
+        if duration is not None:
+            validate_segment_times(segments, window, duration)
+        return ChunkResult(segments, self.device, round(elapsed, 4), fallback_events)
+
+
 class BatchRunner:
     """Runs (or resumes) one batch session with verified device fallback."""
 
@@ -232,7 +299,11 @@ class BatchRunner:
 
     # -- public API -----------------------------------------------------------------
 
-    def run_new(self, source: Path) -> Session:
+    def run_new(
+        self,
+        source: Path,
+        previous_chunk: Callable[[ChunkWindow], ChunkResult | None] | None = None,
+    ) -> Session:
         session, fingerprint = start_transcription(self.store, source, self.options)
         # A browser download can be discarded as soon as the session owns its
         # copy, even if decoding or transcription later needs to resume.
@@ -263,7 +334,7 @@ class BatchRunner:
         except Exception as error:
             self._fail(session, "prepare-source", error)
             raise
-        return self._run(session, checkpoint, windows)
+        return self._run(session, checkpoint, windows, previous_chunk)
 
     def resume(self, session_id: str) -> Session:
         session = self.store.load_session(session_id)
@@ -285,7 +356,7 @@ class BatchRunner:
 
     # -- internals --------------------------------------------------------------------
 
-    def _prepare_resume(self, session: Session) -> tuple[Checkpoint, list[Any]]:
+    def _prepare_resume(self, session: Session) -> tuple[Checkpoint, list[ChunkWindow]]:
         session_id = session.id
         recorded = self.store.recorded_fingerprint(session_id)
         current = self.store.source_copy(session_id)
@@ -377,75 +448,57 @@ class BatchRunner:
             raise CheckpointError("resume refused; completed chunks exceed the planned chunk count")
         return checkpoint, windows
 
-    def _ordered_devices(self) -> list[str]:
-        if self.options.requested_device not in ("auto", "", None):
-            return [self.options.requested_device.upper()]
-        order = device_order(self.benchmarks)
-        return order or ["CPU"]
-
-    def _run(self, session: Session, checkpoint: Checkpoint, windows: list[Any]) -> Session:
+    def _run(
+        self,
+        session: Session,
+        checkpoint: Checkpoint,
+        windows: list[ChunkWindow],
+        previous_chunk: Callable[[ChunkWindow], ChunkResult | None] | None = None,
+    ) -> Session:
         try:
-            return self._run_cuts(session, checkpoint, windows)
+            return self._run_cuts(session, checkpoint, windows, previous_chunk)
         except Exception as error:
             if session.status != "failed":  # A cut that failed on every device is recorded.
                 done = len(checkpoint.completed_chunks) >= len(windows)
                 self._fail(session, "finalize" if done else "transcribe", error)
             raise
 
-    def _run_cuts(self, session: Session, checkpoint: Checkpoint, windows: list[Any]) -> Session:
+    def _run_cuts(
+        self,
+        session: Session,
+        checkpoint: Checkpoint,
+        windows: list[ChunkWindow],
+        previous_chunk: Callable[[ChunkWindow], ChunkResult | None] | None,
+    ) -> Session:
         checkpoint.total_chunks = len(windows)
-        devices = self._ordered_devices()
-        device_index = 0
+        recognizer = ChunkRecognizer(
+            self.engine_provider, self.options.requested_device, self.benchmarks
+        )
         duration = float(checkpoint.normalized_properties.get("duration", 0.0)) or None
         accumulated = list(checkpoint.segments)
         pending = [w for w in windows if w.index not in set(checkpoint.completed_chunks)]
-        engines: dict[str, Any] = {}
+        reused = 0
         for window in pending:
             if self.cancel_requested is not None and self.cancel_requested():
                 session.status = "interrupted"
                 save_checkpoint(self.store.checkpoint_path(session.id), checkpoint)
                 self.store.save_session(session)
                 return session
-            samples = read_chunk(_audio_path(self.store, session), window)
-            engine = None
-            while True:
-                device = devices[device_index]
-                started = time.perf_counter()
+            result = previous_chunk(window) if previous_chunk is not None else None
+            if result is not None and result.device in recognizer.devices:
+                recognizer.device = result.device
+                reused += 1
+            else:
+                # Only reuse a contiguous prefix from the live take.
+                previous_chunk = None
+                samples = read_chunk(_audio_path(self.store, session), window)
                 try:
-                    if device not in engines:
-                        engines[device] = self.engine_provider(device)
-                    engine = engines[device]
-                    chunk_transcript = engine.transcribe_samples(samples, device)
-                    break
-                except Exception as error:
-                    category = error_category(error)
-                    checkpoint.fallback_events.append(
-                        {
-                            "requested_device": devices[device_index],
-                            "failed_stage": f"chunk-{window.index}",
-                            "error_category": category,
-                            "fallback_reason": category,
-                        }
-                    )
-                    if device_index + 1 >= len(devices):
-                        self._fail(session, f"chunk-{window.index}", error)
-                        raise PipelineError(
-                            f"all verified devices failed at chunk {window.index}: {category}"
-                        ) from error
-                    device_index += 1
-            elapsed = time.perf_counter() - started
-            incoming = [
-                {
-                    "start": float(s.start) + window.start_seconds,
-                    "end": float(s.end) + window.start_seconds,
-                    "text": s.text,
-                    "confidence": s.confidence,
-                    "uncertain": s.uncertain,
-                }
-                for s in chunk_transcript.segments
-            ]
-            if duration is not None:
-                validate_segment_times(incoming, window, duration)
+                    result = recognizer.recognize(samples, window, duration)
+                except PipelineError as error:
+                    self._fail(session, f"chunk-{window.index}", error.__cause__ or error)
+                    raise
+            checkpoint.fallback_events.extend(result.fallback_events)
+            incoming = result.segments
             boundary = window.start_seconds + checkpoint.overlap_seconds
             merged, dropped = merge_overlap(accumulated, incoming, boundary)
             accumulated = merged
@@ -454,14 +507,16 @@ class BatchRunner:
             checkpoint.chunk_records.append(
                 {
                     "index": window.index,
-                    "device_used": devices[device_index],
-                    "seconds": round(elapsed, 4),
+                    "device_used": result.device,
+                    "seconds": result.seconds,
                     "dropped_duplicates": dropped,
                     "segments": len(incoming) - dropped,
                 }
             )
             session.updated_at = checkpoint.updated_at
             save_checkpoint(self.store.checkpoint_path(session.id), checkpoint)
+        if reused:
+            session.diagnostics["live_chunks_reused"] = reused
         self._finalize(session, checkpoint)
         return session
 

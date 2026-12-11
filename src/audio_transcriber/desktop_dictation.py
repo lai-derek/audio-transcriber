@@ -10,7 +10,9 @@ import sys
 import time
 import uuid
 from collections.abc import Callable
+from contextlib import suppress
 from ctypes import wintypes
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO
@@ -70,6 +72,7 @@ from .dictation import (
     DICTATION_RATE,
     HISTORY_DAYS,
     MAX_SECONDS,
+    CapturePCM,
     DictationHistory,
     Hotkey,
     app_label,
@@ -81,6 +84,7 @@ from .dictation import (
     remove_takes,
     rule_level,
 )
+from .dictation_speech import LiveChunks
 from .dictionary import SNIPPET_RESULT
 from .insertion import FocusTarget
 from .storage import SessionStore, atomic_json, safe_child
@@ -120,7 +124,7 @@ class Task(QThread):
 
 
 class Microphone:
-    """Pull native PCM promptly; normalization is done after recording stops."""
+    """Write native PCM promptly while the speech worker reads flushed audio."""
 
     def __init__(self, owner: QDialog) -> None:
         self.owner = owner
@@ -215,6 +219,9 @@ class Microphone:
                 file.close()
             except OSError as error:
                 self.failure = f"Could not finish saving the recording: {error}"
+        return self.format_info()
+
+    def format_info(self) -> tuple[int, int, str]:
         kind = {
             QAudioFormat.SampleFormat.Int16: "int16",
             QAudioFormat.SampleFormat.Int32: "int32",
@@ -222,6 +229,15 @@ class Microphone:
             QAudioFormat.SampleFormat.UInt8: "uint8",
         }.get(self.format.sampleFormat(), "")
         return self.format.sampleRate(), self.format.channelCount(), kind
+
+
+@dataclass
+class LiveTake:
+    chunks: LiveChunks
+    pcm: CapturePCM
+    index: int = 0
+    next_frame: int = 0
+    unavailable: bool = False
 
 
 class Shortcut(QAbstractNativeEventFilter):
@@ -296,6 +312,7 @@ class DictationWindow(QDialog):
         self.lock_until = 0.0
         self.intended: FocusTarget | None = None
         self.job: Path | None = None
+        self.live_take: LiveTake | None = None
         self.ident = ""
         self.output = ""
         self.created_at = ""
@@ -695,7 +712,7 @@ class DictationWindow(QDialog):
         if self.microphone.currentData() is None:
             self._notice("No microphone is available. Connect one and press Refresh.")
             return
-        # Background versions of lectures wait; dictation needs the model process first.
+        # Pause background versions so any final cleanup can run promptly.
         self.owner.pause_background()
         self.cancelled = False
         self.intended = None
@@ -740,6 +757,7 @@ class DictationWindow(QDialog):
         if self.cancelled:
             self._idle("Cancelled. Any captured audio remains in dictation/jobs.")
         elif self.task_error:
+            self._stop_live_speech()
             self._idle(f"Dictation stopped: {self.task_error}")
         elif self.task_done is not None:
             self.task_done(self.task_result)
@@ -771,6 +789,10 @@ class DictationWindow(QDialog):
             self._idle(str(error))
             return
         self.started = time.monotonic()
+        self.live_take = LiveTake(
+            self._speech_selection(self.job),
+            CapturePCM(self.job / "capture.pcm", *self.mic.format_info()),
+        )
         self.take_level, self.take_reason = self.take_cleanup()
         self._state("recording")
         self.status.setText(f"Recording… speak now. Cleanup: {self.cleanup_label()}.")
@@ -782,6 +804,7 @@ class DictationWindow(QDialog):
         if self.mic.failure:
             message = self.mic.failure
             self.mic.stop()
+            self._stop_live_speech()
             self._idle(message + " Captured audio remains in dictation/jobs.")
         else:
             self.stop_recording()
@@ -797,9 +820,80 @@ class DictationWindow(QDialog):
         if elapsed >= MAX_SECONDS or self._hold_ended():
             self.stop_recording()
         else:
+            self._advance_speech()
+            if self.state != "recording":
+                return
             self.status.setText(
                 f"Recording… {int(elapsed)} s / {MAX_SECONDS} s. Cleanup: {self.cleanup_label()}."
             )
+
+    def _speech_selection(self, job: Path) -> LiveChunks:
+        return LiveChunks(
+            job, str(self.model.currentData()), self.owner.model_root, choice(self.device)
+        )
+
+    def _command(self, model_root: Path | None, arguments: list[str]) -> list[str]:
+        model_arg = ["--model-root", str(model_root)] if model_root is not None else []
+        return ["--data-dir", str(self.store.data_dir), *model_arg, *arguments]
+
+    def _advance_speech(self) -> None:
+        take = self.live_take
+        worker = self.owner.speech_worker
+        if take is None or take.unavailable or self.mic.file is None or not worker.idle:
+            return
+        frame_bytes = self.mic.format.bytesPerFrame()
+        size = self.mic.bytes_written // frame_bytes * frame_bytes
+        if not size or not take.chunks.ready(take.pcm, size, take.next_frame):
+            return
+        try:
+            self.mic.file.flush()
+        except OSError as error:
+            self.mic.failure = f"Could not save the recording: {error}"
+            self._microphone_stopped()
+            return
+
+        end = 0
+
+        def read(line: str) -> None:
+            nonlocal end
+            if match := re.fullmatch(r"live_chunk_end: ([0-9]{1,8})\n", line):
+                end = int(match[1])
+
+        def done(code: int, crashed: bool) -> None:
+            if self.live_take is take:
+                if code == 0 and not crashed and end > take.next_frame:
+                    take.next_frame = end
+                    take.index += 1
+                else:
+                    take.unavailable = True  # The finished WAV supplies the remaining chunks.
+
+        chunks, pcm = take.chunks, take.pcm
+        worker.run(
+            self._command(
+                chunks.model_root,
+                [
+                    "dictation-chunk",
+                    str(pcm.source),
+                    str(size),
+                    str(pcm.rate),
+                    str(pcm.channels),
+                    pcm.sample_type,
+                    str(take.index),
+                    str(take.next_frame),
+                    "--model",
+                    chunks.model,
+                    "--device",
+                    chunks.device,
+                ],
+            ),
+            read,
+            done,
+        )
+
+    def _stop_live_speech(self) -> None:
+        if self.live_take is not None:
+            with suppress(OSError):
+                self.live_take.chunks.stop_file.touch()
 
     def _hold_ended(self) -> bool:
         shortcut = self.active_shortcut
@@ -815,6 +909,7 @@ class DictationWindow(QDialog):
             return
         rate, channels, kind = self.mic.stop()
         if self.mic.failure:
+            self._stop_live_speech()
             self._idle(self.mic.failure + " Captured audio remains in dictation/jobs.")
             return
         self.timer.stop()
@@ -834,52 +929,120 @@ class DictationWindow(QDialog):
             return
         if self.job is None:
             return
-        try:
-            (self.job / "capture.pcm").unlink(missing_ok=True)
-        except OSError:
-            pass
+        chunks = (
+            self.live_take.chunks
+            if self.live_take is not None
+            else self._speech_selection(self.job)
+        )
         # Same target as at the start of the take; AI may have been turned off since.
         self.take_level, self.take_reason = self.take_cleanup()
-        args = [
-            "--data-dir",
-            str(self.store.data_dir),
-            "--model-root",
-            str(self.owner.model_root),
-            "transcribe",
-            str(wav),
-            "--dictation-library",
-            str(self.owner.store.data_dir),
-            "--model",
-            str(self.model.currentData()),
-            "--device",
-            choice(self.device),
-            "--cleanup",
-            self.take_level,
-            "--cleanup-model",
-            str(self.cleanup_model.currentData()),
-            "--cleanup-device",
-            choice(self.cleanup_device),
-            "--cleanup-mode",
-            "dictation",
-            "--formatting",
-            PROCESSING_DEFAULTS["dictation"][1],
-            "--stop-file",
-            str(self.job / "stop"),
-        ]
-        self.output = ""
-        self._state("processing")
-        self.status.setText(
-            f"Transcribing and cleaning ({self.cleanup_label()})… "
-            "models still loading make this slower."
+        args = self._command(
+            chunks.model_root,
+            [
+                "transcribe",
+                str(wav),
+                "--dictation-library",
+                str(self.owner.store.data_dir),
+                "--dictation-chunks",
+                "--model",
+                chunks.model,
+                "--device",
+                chunks.device,
+                "--cleanup",
+                "off",
+                "--cleanup-mode",
+                "dictation",
+                "--formatting",
+                PROCESSING_DEFAULTS["dictation"][1] if self.take_level == "off" else "off",
+                "--stop-file",
+                str(chunks.stop_file),
+            ],
         )
-        self.owner.worker.run(args, self._read_output, self._job_done)
+        self._state("processing")
+        self.status.setText("Finishing speech recognition…")
+        self._run_speech(args, retry=True)
+
+    def _run_speech(self, args: list[str], *, retry: bool) -> None:
+        self.output = ""
+        self.owner.speech_worker.run(
+            args,
+            self._read_output,
+            lambda code, crashed: self._speech_done(args, retry, code, crashed),
+        )
+
+    def _session_id(self) -> str:
+        match = re.search(r"^session: ([A-Za-z0-9_-]+)\r?$", self.output, re.MULTILINE)
+        return match.group(1) if match else ""
+
+    def _speech_done(self, args: list[str], retry: bool, code: int, crashed: bool) -> None:
+        if (
+            crashed
+            and retry
+            and not self.cancelled
+            and not self.owner.exiting
+            and not self._session_id()
+        ):
+            # Defer until ResidentWorker has finished dispatching the crash.
+            QTimer.singleShot(0, lambda: self._run_speech(args, retry=False))
+            return
+        job = self.job
+        if self.state != "processing" or job is None:
+            return
+        with suppress(OSError):
+            (job / "capture.pcm").unlink(missing_ok=True)
+            if code == 0 and not crashed:
+                for path in job.glob("live-chunk-*.json"):
+                    path.unlink(missing_ok=True)
+        if code == 0 and not crashed and self.take_level != "off" and not self.cancelled:
+            if session_id := self._session_id():
+                try:
+                    snippet = (self.store.session_dir(session_id) / SNIPPET_RESULT).is_file()
+                except OSError, ValueError:
+                    self._job_done(1, False, self.owner.speech_worker.error_text)
+                    return
+                if not snippet:
+                    self._cleanup_take(job, session_id)
+                    return
+        self._job_done(code, crashed, self.owner.speech_worker.error_text)
+
+    def _cleanup_take(self, job: Path, session_id: str) -> None:
+        self.status.setText(f"Cleaning the complete take ({self.cleanup_label()})…")
+        args = self._command(
+            self.owner.model_root,
+            [
+                "cleanup",
+                session_id,
+                "--mode",
+                "dictation",
+                "--style",
+                self.take_level,
+                "--model",
+                str(self.cleanup_model.currentData()),
+                "--device",
+                choice(self.cleanup_device),
+                "--formatting",
+                PROCESSING_DEFAULTS["dictation"][1],
+                "--stop-file",
+                str(job / "stop"),
+            ],
+        )
+        self.owner.worker.run(
+            args,
+            self._read_output,
+            lambda code, crashed: self._job_done(
+                code, crashed, self.owner.worker.error_text, session_id
+            ),
+        )
 
     def _read_output(self, text: str = "") -> None:
         self.output = (self.output + text)[-32000:]
 
-    def _job_done(self, code: int, crashed: bool) -> None:
+    def _job_done(self, code: int, crashed: bool, worker_error: str, session_id: str = "") -> None:
         self._finished(
-            code, QProcess.ExitStatus.CrashExit if crashed else QProcess.ExitStatus.NormalExit
+            code,
+            QProcess.ExitStatus.CrashExit if crashed else QProcess.ExitStatus.NormalExit,
+            worker_error=worker_error,
+            session_id=session_id,
         )
 
     def _recover_raw_text(self, session_id: str) -> str:
@@ -900,15 +1063,21 @@ class DictationWindow(QDialog):
             and text.strip()
         )
 
-    def _finished(self, code: int, status: QProcess.ExitStatus) -> None:
+    def _finished(
+        self,
+        code: int,
+        status: QProcess.ExitStatus,
+        *,
+        worker_error: str = "",
+        session_id: str = "",
+    ) -> None:
         if self.state != "processing":
             return
         self._read_output()
         text = raw = ""
         snippet = False
         error = ""
-        match = re.search(r"^session: ([A-Za-z0-9_-]+)\r?$", self.output, re.MULTILINE)
-        session_id = match.group(1) if match else ""
+        session_id = session_id or self._session_id()
         success = code == 0 and status == QProcess.ExitStatus.NormalExit and not self.cancelled
         if success and not session_id:
             success = False
@@ -945,8 +1114,7 @@ class DictationWindow(QDialog):
             "status": "cancelled" if self.cancelled else "ready" if success else "failed",
             "cleanup": self.take_level,
             "cleanup_reason": self.take_reason,
-            "diagnostics": "\n".join(filter(None, (error, self.output[-4000:])))
-            or self.owner.worker.error_text,
+            "diagnostics": "\n".join(filter(None, (error, self.output[-4000:]))) or worker_error,
         }
         try:
             self.history.save(record)
@@ -985,7 +1153,7 @@ class DictationWindow(QDialog):
             message = "Cancelled." if self.cancelled else "Processing failed."
             self._idle(
                 f"{message} Recovered text and audio are retained. "
-                f"{error or self.output[-1200:] or self.owner.worker.error_text}"
+                f"{error or self.output[-1200:] or worker_error}"
             )
 
     def _inserted(self, result: Any) -> None:
@@ -1002,8 +1170,11 @@ class DictationWindow(QDialog):
         if not self.busy:
             return
         self.cancelled = True
+        if self.state == "converting":
+            self._stop_live_speech()
         if self.state == "recording":
             self.mic.stop()
+            self._stop_live_speech()
             self._idle("Recording cancelled. Captured audio remains in dictation/jobs.")
         elif self.state == "processing" and self.job is not None:
             try:
@@ -1021,6 +1192,7 @@ class DictationWindow(QDialog):
         self.level.setValue(0)
         self.holding = False
         self.speech_only = False
+        self.live_take = None
         self._state("idle")
         self._notice(message)
         if self.owner.hidden_in_tray:

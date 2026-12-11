@@ -860,6 +860,277 @@ def prepare_dictation(dictation, wav):
     dictation._start_worker(wav)
 
 
+@pytest.fixture
+def feed_dictation(dictation, monkeypatch):
+    """Feed native PCM through Qt's normal capture reader without a hardware microphone."""
+    from PySide6.QtCore import QByteArray
+    from PySide6.QtMultimedia import QAudioFormat
+
+    dictation.microphone.addItem("Fixture microphone", b"fixture")
+    dictation.microphone.setCurrentIndex(dictation.microphone.findData(b"fixture"))
+
+    class Stream:
+        data = b""
+
+        def readAll(self):
+            result = QByteArray(self.data)
+            self.data = b""
+            return result
+
+    def start(device_id, path, failed):
+        mic = dictation.mic
+        assert device_id == b"fixture"
+        mic.format.setSampleRate(16000)
+        mic.format.setChannelCount(1)
+        mic.format.setSampleFormat(QAudioFormat.SampleFormat.Int16)
+        mic.stream = Stream()
+        mic.file = path.open("wb")
+        mic.bytes_written = 0
+        mic.failure = ""
+        mic.limit = 600 * 16000 * 2
+
+    def feed(frames):
+        dictation.mic.stream.data = b"\x00\x20" * frames
+        dictation.mic._read(dictation._microphone_stopped)
+        dictation._tick()
+
+    monkeypatch.setattr(dictation.mic, "start", start)
+    return feed
+
+
+def wait_until(app, predicate):
+    deadline = time.monotonic() + 15
+    while not predicate() and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    assert predicate()
+
+
+def test_live_dictation_speech_and_tail_finish_with_a_blocked_cleanup_preload(
+    app, window, dictation, feed_dictation, tmp_path, monkeypatch
+):
+    entered, release = tmp_path / "cleanup-entered", tmp_path / "cleanup-release"
+    use_fixture_model(
+        monkeypatch,
+        window,
+        tmp_path,
+        f"""
+import time
+from pathlib import Path
+from audio_transcriber import resident
+
+load = resident.load
+
+def blocked_load(items):
+    if not any(item["kind"] == "cleanup" for item in items):
+        return load(items)
+    Path({str(entered)!r}).touch()
+    deadline = time.monotonic() + 25
+    while not Path({str(release)!r}).exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+resident.load = blocked_load
+
+class Fixture:
+    device = "CPU"
+
+    def generate(self, text, mode, style):
+        return text
+""",
+    )
+    install_cleanup_placeholder(window)
+    select(dictation.cleanup, "light")
+    dictation.start_recording(insert=False)
+    try:
+        window._preload_now()
+        wait_until(app, entered.exists)
+        feed_dictation(30 * 16000 + 3200)
+        wait_until(app, lambda: dictation.live_take.index == 1)
+        assert dictation.state == "recording"
+        assert not release.exists()
+        assert not dictation.history.records()
+        assert not dictation.text.toPlainText()
+        assert not list(dictation.store.lectures.glob("*"))
+
+        feed_dictation(16000)
+        dictation.stop_recording()
+        wait_until(app, lambda: dictation.status.text().startswith("Cleaning the complete take"))
+        assert not release.exists()
+        assert not dictation.history.records()
+        session_id = dictation._session_id()
+        session = dictation.store.load_session(session_id)
+        assert session.diagnostics["live_chunks_reused"] == 1
+        assert session.diagnostics["source_duration_seconds"] == 31.2
+        raw = dictation.store.load_transcript(session_id, "raw")
+        assert raw.text == "synthetic transcript synthetic transcript"
+        assert [segment.start for segment in raw.segments] == [0, 30]
+    finally:
+        release.touch()
+    wait_finished(app, dictation)
+    record = dictation.history.records()[0]
+    assert record["status"] == "ready"
+    assert record["cleanup"] == "light"
+    assert record["session_id"] == session_id
+    assert "synthetic transcript" in record["text"].lower()
+    assert not list(dictation.job.glob("live-chunk-*.json"))
+
+
+@pytest.mark.parametrize("lose_result", [False, True], ids=["restart", "missing-result"])
+def test_live_dictation_recovers_after_worker_restart_or_missing_chunk(
+    app, window, dictation, feed_dictation, lose_result
+):
+    dictation.start_recording(insert=False)
+    feed_dictation(31 * 16000)
+    wait_until(app, lambda: dictation.live_take.index == 1)
+    speech = window.speech_worker
+    original = speech.process.processId()
+    if lose_result:
+        dictation.live_take.chunks.path(0).unlink()
+    else:
+        speech.process.kill()
+        wait_until(app, lambda: not speech.running)
+    dictation.stop_recording()
+    wait_finished(app, dictation)
+    record = dictation.history.records()[0]
+    assert record["status"] == "ready"
+    assert record["raw"] == "synthetic transcript synthetic transcript"
+    diag = dictation.store.load_session(record["session_id"]).diagnostics
+    assert diag.get("live_chunks_reused", 0) == (0 if lose_result else 1)
+    if not lose_result:
+        assert speech.running and speech.process.processId() != original
+
+
+def test_live_dictation_recovers_from_speech_model_load_failure(
+    app, window, dictation, feed_dictation, tmp_path, monkeypatch
+):
+    use_fixture_model(
+        monkeypatch,
+        window,
+        tmp_path,
+        """
+provider = cli.make_engine_provider
+failed = False
+
+def fail_live_model(*args):
+    global failed
+    if not failed:
+        failed = True
+        raise RuntimeError("speech model load failed")
+    return provider(*args)
+
+cli.make_engine_provider = fail_live_model
+""",
+    )
+    dictation.start_recording(insert=False)
+    feed_dictation(31 * 16000)
+    wait_until(app, lambda: dictation.live_take.unavailable)
+    assert not dictation.history.records()
+    dictation.stop_recording()
+    wait_finished(app, dictation)
+    record = dictation.history.records()[0]
+    assert record["status"] == "ready"
+    assert record["raw"] == "synthetic transcript synthetic transcript"
+    assert (dictation.job / "recording.wav").is_file()
+
+
+def test_cancel_during_a_live_chunk_then_finish_a_short_take(
+    app, window, dictation, feed_dictation, tmp_path, monkeypatch
+):
+    entered, release = tmp_path / "speech-entered", tmp_path / "speech-release"
+    use_fixture_model(
+        monkeypatch,
+        window,
+        tmp_path,
+        f"""
+import time
+from pathlib import Path
+from audio_transcriber import resident
+
+run = resident.run
+
+def slow_live(arguments):
+    if "dictation-chunk" in arguments:
+        Path({str(entered)!r}).touch()
+        deadline = time.monotonic() + 25
+        while not Path({str(release)!r}).exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+    return run(arguments)
+
+resident.run = slow_live
+""",
+    )
+    dictation.start_recording(insert=False)
+    try:
+        feed_dictation(31 * 16000)
+        wait_until(app, entered.exists)
+        old_take = dictation.live_take
+        dictation.cancel()
+        assert not dictation.busy
+        assert old_take.chunks.stop_file.is_file()
+        assert old_take.pcm.source.is_file()
+        assert not dictation.history.records()
+
+        dictation.start_recording(insert=False)
+        feed_dictation(3 * 16000)
+        assert dictation.live_take.index == 0
+        dictation.stop_recording()
+    finally:
+        release.touch()
+    wait_finished(app, dictation)
+    assert not old_take.chunks.path(0).exists()
+    (record,) = dictation.history.records()
+    assert record["status"] == "ready"
+    assert record["id"] != old_take.chunks.job.name
+    assert record["raw"] == "synthetic transcript"
+    diag = dictation.store.load_session(record["session_id"]).diagnostics
+    assert len(diag["chunk_records"]) == 1
+    assert "live_chunks_reused" not in diag
+
+
+def test_live_dictation_restarts_if_speech_worker_dies_with_final_job_queued(
+    app, window, dictation, feed_dictation, tmp_path, monkeypatch
+):
+    entered = tmp_path / "speech-entered"
+    use_fixture_model(
+        monkeypatch,
+        window,
+        tmp_path,
+        f"""
+import time
+from pathlib import Path
+from audio_transcriber import resident
+
+run = resident.run
+
+def slow_live(arguments):
+    if "dictation-chunk" in arguments:
+        Path({str(entered)!r}).touch()
+        time.sleep(20)
+    return run(arguments)
+
+resident.run = slow_live
+""",
+    )
+    speech = window.speech_worker
+    dictation.start_recording(insert=False)
+    try:
+        feed_dictation(31 * 16000)
+        wait_until(app, entered.exists)
+        original = speech.process.processId()
+        dictation.stop_recording()
+        wait_until(
+            app,
+            lambda: any("transcribe" in entry.request.get("run", []) for entry in speech.pending),
+        )
+    finally:
+        speech.process.kill()
+    wait_finished(app, dictation)
+    (record,) = dictation.history.records()
+    assert record["status"] == "ready"
+    assert record["raw"] == "synthetic transcript synthetic transcript"
+    assert speech.running and speech.process.processId() != original
+
+
 def test_dictation_pipeline_saves_history_before_insertion(
     app, window, dictation, three_second_wav
 ):
@@ -1103,15 +1374,18 @@ def test_tray_window_can_hide_and_quit_and_only_warms_cleanup_for_a_take(
     dictation = window.dictation_window
     assert window._tray_close_requested()
     assert window.hidden_in_tray and not window.isVisible() and not dictation.isVisible()
-    assert {item["kind"] for item in window.model_selection()} == {"speech"}
+    assert not window.model_selection()
+    assert {item["kind"] for item in window.dictation_speech_selection()} == {"speech"}
     dictation.take_level = "medium"
     dictation._state("recording")
     assert len(registered) == 3
-    assert {item["kind"] for item in window.model_selection()} == {"speech", "cleanup"}
+    assert {item["kind"] for item in window.model_selection()} == {"cleanup"}
+    assert {item["kind"] for item in window.dictation_speech_selection()} == {"speech"}
     assert window.dictation_tray.pill.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
     dictation._idle("Cancelled.")
     assert len(registered) == 2
-    assert {item["kind"] for item in window.model_selection()} == {"speech"}
+    assert not window.model_selection()
+    assert {item["kind"] for item in window.dictation_speech_selection()} == {"speech"}
     window.open_dictation()
     QTest.keyClick(dictation, Qt.Key.Key_Escape)
     assert not dictation.isVisible() and dictation.enable.isChecked()
