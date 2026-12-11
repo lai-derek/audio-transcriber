@@ -97,6 +97,7 @@ from .desktop_setup import (
 )
 from .desktop_storage import StorageDialog, ai_cache_locations
 from .desktop_trash import TrashDialog
+from .desktop_tray import DictationTray
 from .desktop_versions import (
     PREPARE,
     background_plan,
@@ -149,6 +150,7 @@ from .versions import (
     saved_results,
     use_saved,
 )
+from .windows_startup import set_startup, startup_enabled
 
 AI_STAGES = {"cleanup": "Cleaning up", "format": "Formatting", "summarize": "Writing summary"}
 # Shown while an Automatic AI device job runs on the CPU because the GPU failed.
@@ -479,6 +481,10 @@ class LectureWindow(QMainWindow):
         self._job_active = False
         self.dictation_window: DictationWindow | None = None
         self.closing = False
+        self.exiting = False
+        self.hidden_in_tray = False
+        self.dictation_tray: DictationTray | None = None
+        self.tray_preference = settings.get("tray_dictation", "")
         self.setup_dialog: ModelDialog | None = None
         # Settings → AI features. Off: no AI steps, the AI model is neither loaded nor
         # downloaded, and earlier AI results stay readable.
@@ -1011,6 +1017,15 @@ class LectureWindow(QMainWindow):
         self.ffmpeg_action = settings_menu.addAction("FFmpeg program…", self.choose_ffmpeg)
         settings_menu.addAction("Storage…", self.show_storage)
         settings_menu.addAction("Words and snippets…", lambda: self.open_word_settings())
+        self.tray_action = settings_menu.addAction("Keep dictation running in the tray")
+        self.tray_action.setCheckable(True)
+        self.tray_action.setEnabled(QSystemTrayIcon.isSystemTrayAvailable())
+        self.tray_action.triggered.connect(self.set_tray_dictation)
+        self.startup_action = settings_menu.addAction("Start with Windows")
+        self.startup_action.setCheckable(True)
+        self.startup_action.setChecked(startup_enabled())
+        self.startup_action.setEnabled(sys.platform == "win32")
+        self.startup_action.triggered.connect(self.set_windows_startup)
         self.keep_video_action = settings_menu.addAction("Keep video when importing")
         self.keep_video_action.setCheckable(True)
         self.keep_video_action.setChecked(settings.get("keep_video") == "on")
@@ -1108,12 +1123,13 @@ class LectureWindow(QMainWindow):
     def prune_dictation(self) -> int:
         """Delete dictation takes older than the saved setting (30 days by default)."""
         root = self.store.data_dir / "dictation"
+        days = history_days(root)
+        if not days:
+            return 0
         dictation = self.dictation_window
         busy = dictation is not None and dictation.busy
         try:
-            removed = remove_takes(
-                root, history_days(root), {dictation.ident} if dictation and busy else ()
-            )
+            removed = remove_takes(root, days, {dictation.ident} if dictation and busy else ())
         except OSError:
             return 0  # Tried again within the hour.
         if removed and dictation is not None and not busy:
@@ -1285,7 +1301,7 @@ class LectureWindow(QMainWindow):
         its memory held), and delete the files between the two processes, once nothing
         has them open. Work started meanwhile waits for the new process."""
         model = self.pending_uninstall
-        if not model:
+        if not model or self.exiting:
             return
         if self.busy or self.bg_job is not None:
             self.pending_uninstall = ""
@@ -1353,25 +1369,39 @@ class LectureWindow(QMainWindow):
         if missing and not self.model_setup_done:
             # Setup downloads the models every feature needs until it finishes or the
             # user stops it; an interrupted setup continues on the next launch.
+            if self.hidden_in_tray and not installed:
+                self._bring_to_front()
             self.manage_models()
             if self.setup_dialog is not None:
                 self.setup_dialog.start()
         elif not self.model_setup_done:
             self.finish_model_setup()  # Everything setup downloads is already here.
         elif not installed and not self.sessions:
+            if self.hidden_in_tray:
+                self._bring_to_front()
             self.manage_models()
         self.preload_models()
         self.updates.auto_check()
 
     def preload_models(self, *_: object) -> None:
         """Load the selected models in the background (after a short pause for more changes)."""
-        if not self.closing:
+        if not self.closing and not self.exiting:
             self.job_reported = False  # A new choice: its load result may be shown.
             self.preload_timer.start()
 
     def _preload_now(self) -> None:
-        if not self.closing:
+        if not self.closing and not self.exiting:
             self.worker.load(self.model_selection())
+
+    def _restore_tray_standby(self) -> None:
+        if (
+            self.hidden_in_tray
+            and not self.closing
+            and not self.exiting
+            and not self.busy
+            and self.bg_job is None
+        ):
+            self.worker.load(self.model_selection(), force=True)
 
     def model_selection(self) -> list[dict[str, str]]:
         """The models the model process should keep loaded now."""
@@ -1388,11 +1418,16 @@ class LectureWindow(QMainWindow):
             if self.model_installed(item["model"]) and item not in selection:
                 selection.append(item)
 
-        add("speech", self.model.currentData(), choice(self.device), self.store.data_dir)
+        if not self.hidden_in_tray:
+            add("speech", self.model.currentData(), choice(self.device), self.store.data_dir)
         # The AI model is large; load it only when cleanup or AI formatting will use it.
-        if self.ai_enabled and (
-            choice(self.cleanup_style) != "off"
-            or self.format_style.currentData() in ("mixed", "structured")
+        if (
+            self.ai_enabled
+            and not self.hidden_in_tray
+            and (
+                choice(self.cleanup_style) != "off"
+                or self.format_style.currentData() in ("mixed", "structured")
+            )
         ):
             add(
                 "cleanup",
@@ -1401,14 +1436,23 @@ class LectureWindow(QMainWindow):
                 self.store.data_dir,
             )
         dictation = self.dictation_window
-        if dictation is not None and dictation.isVisible():
+        if dictation is not None and (
+            dictation.isVisible() or dictation.busy or self.dictation_tray is not None
+        ):
             add(
                 "speech",
                 dictation.model.currentData(),
                 choice(dictation.device),
                 dictation.store.data_dir,
             )
-            if self.ai_enabled and dictation.uses_cleanup():
+            needs_cleanup = dictation.state in (
+                "recording",
+                "converting",
+                "processing",
+            ) and dictation.take_level not in ("", "off")
+            if self.ai_enabled and (
+                needs_cleanup or dictation.isVisible() and dictation.uses_cleanup()
+            ):
                 add(
                     "cleanup",
                     dictation.cleanup_model.currentData(),
@@ -1452,13 +1496,17 @@ class LectureWindow(QMainWindow):
         except OSError as error:
             self.status.setText(f"Could not save settings: {error}")
 
-    def open_dictation(self) -> None:
+    def _get_dictation(self) -> DictationWindow:
         if self.dictation_window is None:
             self.dictation_window = DictationWindow(self)
             self.dictation_window.changed.connect(self._dictation_changed)
-        self.dictation_window.show()
-        self.dictation_window.raise_()
-        self.dictation_window.activateWindow()
+        return self.dictation_window
+
+    def open_dictation(self) -> None:
+        dictation = self._get_dictation()
+        dictation.show()
+        dictation.raise_()
+        dictation.activateWindow()
 
     def open_word_settings(self, parent: QWidget | None = None) -> None:
         parent = parent or self
@@ -1471,9 +1519,91 @@ class LectureWindow(QMainWindow):
 
     def _dictation_changed(self) -> None:
         self._buttons()
+        if self.dictation_tray is not None:
+            self.preload_models()
         QTimer.singleShot(0, self._run_background_next)  # Resume after dictation.
         if self.closing and not self.busy:
             QTimer.singleShot(0, self.close)
+
+    def open_desktop(self, start_in_tray: bool = False) -> None:
+        if self.tray_preference == "on":
+            self.set_tray_dictation(True)
+        if start_in_tray and self.dictation_tray is not None:
+            self._hide_to_tray()
+        else:
+            self.show()
+
+    def set_tray_dictation(self, enabled: bool) -> None:
+        if enabled and not QSystemTrayIcon.isSystemTrayAvailable():
+            self.tray_action.setChecked(False)
+            return
+        self.tray_preference = "on" if enabled else "off"
+        self.tray_action.setChecked(enabled)
+        if enabled and self.dictation_tray is None:
+            dictation = self._get_dictation()
+            self.dictation_tray = DictationTray(self, dictation)
+            dictation.enable.setChecked(True)
+        elif not enabled and self.dictation_tray is not None:
+            self._stop_dictation_tray()
+            if self.dictation_window is not None and not self.dictation_window.isVisible():
+                self.dictation_window.enable.setChecked(False)
+            if self.hidden_in_tray:
+                self._bring_to_front()
+        try:
+            self._save_settings()
+        except OSError as error:
+            self.status.setText(f"Could not save the tray setting: {error}")
+        self.preload_models()
+
+    def set_windows_startup(self, enabled: bool) -> None:
+        try:
+            self._save_settings()
+            set_startup(enabled, self.store.data_dir)
+        except (OSError, ValueError) as error:
+            self.startup_action.setChecked(startup_enabled())
+            self.status.setText(f"Could not change Start with Windows: {error}")
+            return
+        self.startup_action.setChecked(enabled)
+
+    def _stop_dictation_tray(self) -> None:
+        tray, self.dictation_tray = self.dictation_tray, None
+        if tray is not None:
+            tray.close()
+
+    def _hide_to_tray(self) -> None:
+        self.hidden_in_tray = True
+        self.player.player.stop()
+        if self.dictation_window is not None:
+            self.dictation_window.hide()
+        self.hide()
+        if self.dictation_tray is not None:
+            self.dictation_tray.refresh()
+        self.preload_models()
+
+    def _tray_close_requested(self) -> bool:
+        """Return whether the X request was handled without quitting."""
+        if not QSystemTrayIcon.isSystemTrayAvailable() or self.tray_preference == "off":
+            return False
+        if self.dictation_tray is None:
+            prompt = QMessageBox(self)
+            prompt.setWindowTitle("Close Audio Transcriber")
+            prompt.setText("Keep dictation running in the Windows tray when the window closes?")
+            keep = prompt.addButton("Keep running in tray", QMessageBox.ButtonRole.AcceptRole)
+            quit_app = prompt.addButton(
+                "Quit Audio Transcriber", QMessageBox.ButtonRole.DestructiveRole
+            )
+            prompt.addButton(QMessageBox.StandardButton.Cancel)
+            prompt.setDefaultButton(keep)
+            prompt.exec()
+            if prompt.clickedButton() is quit_app:
+                self.set_tray_dictation(False)
+                return False
+            if prompt.clickedButton() is not keep:
+                return True
+            self.set_tray_dictation(True)
+        if self._save_edits():
+            self._hide_to_tray()
+        return True
 
     def _folder_labels(self) -> None:
         self.models_action.setToolTip(
@@ -1672,7 +1802,7 @@ class LectureWindow(QMainWindow):
         self._next_import()
 
     def _next_import(self) -> None:
-        if self.processing or self.closing or not self.import_queue:
+        if self.processing or self.closing or self.exiting or not self.import_queue:
             return
         self.start_import(self.import_queue.pop(0))
         if self.import_queue and self._job_active:
@@ -1699,6 +1829,12 @@ class LectureWindow(QMainWindow):
 
     def _notify_finished(self) -> None:
         """Tell the user a job finished when the window is minimized or in the background."""
+        if self.hidden_in_tray and self.dictation_tray is not None:
+            tray_icon = self.dictation_tray.icon
+            tray_icon.showMessage(
+                "Audio Transcriber", self.status.text() or "Finished.", tray_icon.icon(), 8000
+            )
+            return
         if not self.isVisible() or (self.isActiveWindow() and not self.isMinimized()):
             return
         QApplication.alert(self)  # Flashes the taskbar button.
@@ -1717,9 +1853,11 @@ class LectureWindow(QMainWindow):
         QTimer.singleShot(20_000, self.tray.hide)
 
     def _bring_to_front(self) -> None:
+        self.hidden_in_tray = False
         self.showNormal()
         self.raise_()
         self.activateWindow()
+        self.preload_models()
 
     # -- transcript box -------------------------------------------------------------
 
@@ -1895,6 +2033,7 @@ class LectureWindow(QMainWindow):
             {
                 **locations,
                 "ai_features": "on" if self.ai_enabled else "off",
+                "tray_dictation": self.tray_preference,
                 "cleanup_model": str(self.cleanup_model.currentData()),
                 "cleanup_mode": str(self.cleanup_mode.currentData()),
                 "cleanup_style": choice(self.cleanup_style),
@@ -2433,6 +2572,7 @@ class LectureWindow(QMainWindow):
     def _run_background_next(self) -> None:
         if (
             self.closing
+            or self.exiting
             or self._job_active
             or self.processing
             or self.bg_job is not None
@@ -2499,6 +2639,8 @@ class LectureWindow(QMainWindow):
         if self.pending_uninstall:
             QTimer.singleShot(0, self._remove_ai_model)
         QTimer.singleShot(0, self._run_background_next)
+        if self.hidden_in_tray:
+            QTimer.singleShot(0, self._restore_tray_standby)
 
     def _update_background_label(self) -> None:
         left = len(self.background) + (self.bg_job is not None)
@@ -2549,6 +2691,8 @@ class LectureWindow(QMainWindow):
         keep_layer: str = "",
         ai_device: str | None = None,
     ) -> None:
+        if self.exiting:
+            return
         try:
             self._save_settings()
             jobs = self.store.data_dir / "jobs"
@@ -2817,6 +2961,8 @@ class LectureWindow(QMainWindow):
             self._notify_finished()
             QTimer.singleShot(0, self._next_import)
             QTimer.singleShot(0, self._run_background_next)
+            if self.hidden_in_tray:
+                QTimer.singleShot(0, self._restore_tray_standby)
         if self.closing:
             self.close()
 
@@ -3562,10 +3708,15 @@ class LectureWindow(QMainWindow):
                 QMessageBox.warning(self, "Export failed", str(error))
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        if not self._save_edits():
-            self.closing = False
+        if event.spontaneous() and not self.exiting and self._tray_close_requested():
             event.ignore()
             return
+        if not self._save_edits():
+            self.closing = False
+            self.exiting = False
+            event.ignore()
+            return
+        self.exiting = True
         self.player.player.stop()
         if self.link_dialog is not None:
             self.closing = True
@@ -3590,6 +3741,7 @@ class LectureWindow(QMainWindow):
             event.ignore()
         else:
             self.closing = False
+            self._stop_dictation_tray()
             if self.dictation_window is not None:
                 self.dictation_window.close()
             try:
@@ -3602,3 +3754,5 @@ class LectureWindow(QMainWindow):
             self.preload_timer.stop()
             self.worker.stop()
             event.accept()
+            if self.hidden_in_tray:
+                QTimer.singleShot(0, QApplication.quit)

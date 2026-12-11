@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -84,6 +85,7 @@ def validate(app: QApplication, root: Path, text: str) -> dict[str, str]:
     )
     report: dict[str, str] = {}
     shortcut: Shortcut | None = None
+    focus_worker = ThreadPoolExecutor(max_workers=1)
 
     def wait_state(test: Callable[[dict[str, Any]], bool]) -> dict[str, Any]:
         deadline = time.monotonic() + 8
@@ -103,21 +105,27 @@ def validate(app: QApplication, root: Path, text: str) -> dict[str, str]:
         native = WindowsInput()
         native.api.SetForegroundWindow.argtypes = [ctypes.c_void_p]
         native.api.SetForegroundWindow(state["hwnd"])
-        target = native.current()
+        wait_state(lambda s: int(native.api.GetForegroundWindow() or 0) == s["hwnd"])
+        target = focus_worker.submit(native.current).result()
         require(
             target.handle == state["hwnd"]
             and target.process_id == state["pid"]
             and target.editable,
-            "The target is not the owned test field.",
+            "The target is not the owned test field "
+            f"(window matches: {target.handle == state['hwnd']}, "
+            f"process matches: {target.process_id == state['pid']}, "
+            f"editable: {target.editable}, password field: {target.password}, "
+            f"elevated: {target.elevated}, runtime ID returned: {bool(target.identity)}).",
         )
-        result = native.insert(text, target)
+        result = focus_worker.submit(native.insert, text, target).result()
         require(result.inserted, result.reason or "Insertion failed")
         wait_state(lambda s: s["first"] == text)
         report["unicode_insertion"] = "passed"
         (root / "command.txt").write_text("second", encoding="utf-8")
         wait_state(lambda s: s["focus"] == "second")
         require(
-            not native.insert("MUST NOT APPEAR", target).inserted, "Changed focus was not rejected"
+            not focus_worker.submit(native.insert, "MUST NOT APPEAR", target).result().inserted,
+            "Changed focus was not rejected",
         )
         require(
             wait_state(lambda s: s["focus"] == "second")["second"] == "",
@@ -126,10 +134,11 @@ def validate(app: QApplication, root: Path, text: str) -> dict[str, str]:
         report["same_window_focus_change"] = "passed"
         (root / "command.txt").write_text("password", encoding="utf-8")
         wait_state(lambda s: s["focus"] == "password")
-        secret = native.current()
+        secret = focus_worker.submit(native.current).result()
         require(secret.password, "Password field was not identified")
         require(
-            not native.insert("MUST NOT APPEAR", secret).inserted, "Password field was not rejected"
+            not focus_worker.submit(native.insert, "MUST NOT APPEAR", secret).result().inserted,
+            "Password field was not rejected",
         )
         require(
             wait_state(lambda s: s["focus"] == "password")["password"] == "",
@@ -169,6 +178,7 @@ def validate(app: QApplication, root: Path, text: str) -> dict[str, str]:
         native.unregister(shortcut.IDENT + 1)
         report["shortcut_unregistered"] = "passed"
     finally:
+        focus_worker.shutdown()
         if shortcut:
             shortcut.disable()
         (root / "command.txt").write_text("quit", encoding="utf-8")

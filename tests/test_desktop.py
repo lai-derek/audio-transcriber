@@ -986,52 +986,6 @@ def test_dictation_failed_cleanup_keeps_raw_and_skips_insertion(app, dictation, 
     assert record["raw"] and record["text"] == record["raw"]
 
 
-def test_dictation_recovers_from_malformed_worker_result(dictation):
-    from datetime import UTC, datetime
-    from types import SimpleNamespace
-
-    from PySide6.QtCore import QProcess
-
-    from audio_transcriber.insertion import FocusTarget
-    from audio_transcriber.storage import atomic_json
-
-    dictation.ident = "malformed-result"
-    dictation.created_at = datetime.now(UTC).isoformat()
-    dictation.job = dictation.root / "jobs" / dictation.ident
-    dictation.job.mkdir(parents=True)
-    recording = dictation.job / "recording.wav"
-    recording.write_bytes(b"RIFF")
-    directory = dictation.store.lectures / "test-result"
-    directory.mkdir(parents=True)
-    atomic_json(directory / "raw-transcript.json", {"segments": [{"text": "Recovered words."}]})
-    dictation.output = "session: test-result\n"
-    dictation.intended = FocusTarget(1, 2, "Test", True)
-    dictation.native = SimpleNamespace(insert=lambda *_: pytest.fail("Invalid result inserted"))
-    dictation._state("processing")
-    try:
-        dictation._finished(0, QProcess.ExitStatus.NormalExit)
-        assert not dictation.busy
-        (record,) = dictation.history.records()
-        assert record["status"] == "failed" and record["raw"] == "Recovered words."
-        assert "Could not read the worker's raw transcript" in record["diagnostics"]
-        assert recording.read_bytes() == b"RIFF"
-    finally:
-        dictation._state("idle")
-
-
-def test_escape_disables_shortcut_when_closing_idle_dictation(dictation, monkeypatch):
-    from PySide6.QtCore import Qt
-    from PySide6.QtTest import QTest
-
-    registered = set()
-    monkeypatch.setattr(dictation.native, "register", lambda ident, _: registered.add(ident))
-    monkeypatch.setattr(dictation.native, "unregister", lambda ident: registered.discard(ident))
-    dictation.enable.setChecked(True)
-    assert registered and dictation.isVisible()
-    QTest.keyClick(dictation, Qt.Key.Key_Escape)
-    assert not registered and not dictation.isVisible()
-
-
 def test_dictation_history_write_failure_skips_insertion(
     app, dictation, three_second_wav, monkeypatch
 ):
@@ -1073,6 +1027,7 @@ def test_dictation_toggle_hold_and_repeat_behavior(dictation, monkeypatch):
     assert dictation.holding
     dictation.state = "recording"
     dictation.started = time.monotonic()
+    dictation.lock_until = 0  # Release of a normal hold after the double-tap window.
     dictation.activate_shortcut()  # Repeated key-down is ignored in hold mode.
     dictation._tick()  # Release ends it.
     assert calls == [("start", True), ("stop",)]
@@ -1081,6 +1036,8 @@ def test_dictation_toggle_hold_and_repeat_behavior(dictation, monkeypatch):
 
 
 def test_dictation_recording_limit_and_cancel(dictation, monkeypatch):
+    from audio_transcriber.dictation import MAX_SECONDS
+
     stopped = []
     monkeypatch.setattr(dictation.mic, "stop", lambda: stopped.append(True))
     dictation._state("recording")
@@ -1090,10 +1047,177 @@ def test_dictation_recording_limit_and_cancel(dictation, monkeypatch):
     calls = []
     monkeypatch.setattr(dictation, "stop_recording", lambda: calls.append(True))
     dictation.state = "recording"
-    dictation.started = time.monotonic() - 121
+    dictation.started = time.monotonic() - MAX_SECONDS - 1
     dictation._tick()
     assert calls == [True]
     dictation.state = "idle"
+
+
+def test_speech_only_double_tap_keeps_recording_until_next_press(dictation, monkeypatch):
+    calls = []
+    dictation.speech_shortcut = type("Shortcut", (), {"enabled": True})()
+    dictation.mode.setCurrentText("Hold to talk")
+    monkeypatch.setattr(
+        dictation, "start_recording", lambda insert: calls.append(("start", insert))
+    )
+    monkeypatch.setattr(dictation, "stop_recording", lambda: calls.append(("stop",)))
+    dictation.activate_shortcut(speech_only=True)
+    assert dictation.take_cleanup() == ("off", "speech-only shortcut")
+    dictation.state = "preparing"
+    dictation.activate_shortcut(speech_only=True)
+    assert not dictation.holding
+    dictation.state = "recording"
+    dictation.activate_shortcut(speech_only=True)
+    assert calls == [("start", True), ("stop",)]
+    dictation.state = "idle"
+    dictation.speech_shortcut = None
+
+
+@pytest.fixture
+def registered_shortcuts(monkeypatch):
+    from PySide6.QtWidgets import QSystemTrayIcon
+
+    from audio_transcriber.desktop_dictation import WindowsInput
+
+    registered = set()
+    monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", lambda: True)
+    monkeypatch.setattr(
+        WindowsInput, "register", lambda _self, ident, hotkey: registered.add(ident)
+    )
+    monkeypatch.setattr(WindowsInput, "unregister", lambda _self, ident: registered.discard(ident))
+    return registered
+
+
+def test_tray_window_can_hide_and_quit_and_only_warms_cleanup_for_a_take(
+    app, window, monkeypatch, registered_shortcuts
+):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    registered = registered_shortcuts
+    monkeypatch.setattr(window, "model_installed", lambda model: bool(model))
+    install_cleanup_placeholder(window)
+    window.show()
+    window.set_tray_dictation(True)
+    assert len(registered) == 2
+    dictation = window.dictation_window
+    assert window._tray_close_requested()
+    assert window.hidden_in_tray and not window.isVisible() and not dictation.isVisible()
+    assert {item["kind"] for item in window.model_selection()} == {"speech"}
+    dictation.take_level = "medium"
+    dictation._state("recording")
+    assert len(registered) == 3
+    assert {item["kind"] for item in window.model_selection()} == {"speech", "cleanup"}
+    assert window.dictation_tray.pill.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+    dictation._idle("Cancelled.")
+    assert len(registered) == 2
+    assert {item["kind"] for item in window.model_selection()} == {"speech"}
+    window.open_dictation()
+    QTest.keyClick(dictation, Qt.Key.Key_Escape)
+    assert not dictation.isVisible() and dictation.enable.isChecked()
+    window._bring_to_front()
+    window.close()
+    assert not registered and window.dictation_tray is None
+
+
+def test_escape_closes_idle_dictation_and_cancels_an_active_take(
+    dictation, registered_shortcuts, monkeypatch
+):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    monkeypatch.setattr(dictation.mic, "stop", lambda: None)
+    dictation.enable.setChecked(True)
+    assert len(registered_shortcuts) == 2
+    QTest.keyClick(dictation, Qt.Key.Key_Escape)
+    assert not dictation.isVisible() and not registered_shortcuts
+
+    dictation.show()
+    dictation.enable.setChecked(True)
+    dictation._state("recording")
+    assert len(registered_shortcuts) == 3
+    QTest.keyClick(dictation, Qt.Key.Key_Escape)
+    assert not dictation.busy
+    assert dictation.isVisible() and "cancelled" in dictation.status.text()
+    assert len(registered_shortcuts) == 2
+
+
+@pytest.mark.parametrize("preference", [None, "off", "on"], ids=["unset", "off", "enabled"])
+def test_windows_startup_respects_saved_tray_opt_in(
+    app, tmp_path, monkeypatch, registered_shortcuts, preference
+):
+    from audio_transcriber import desktop_ui
+
+    monkeypatch.setattr(desktop_ui, "startup_enabled", lambda: True)
+    monkeypatch.setattr(
+        desktop_ui, "set_startup", lambda *_: pytest.fail("Startup should not write the registry")
+    )
+    root = tmp_path / "library"
+    root.mkdir()
+    settings = {} if preference is None else {"tray_dictation": preference}
+    (root / "desktop-settings.json").write_text(json.dumps(settings), encoding="utf-8")
+    window = LectureWindow(root)
+    try:
+        assert window.startup_action.isChecked()
+        window.open_desktop(start_in_tray=True)
+
+        in_tray = preference == "on"
+        assert window.tray_preference == (preference or "")
+        assert window.hidden_in_tray is in_tray
+        assert window.isVisible() is not in_tray
+        assert (window.dictation_tray is not None) is in_tray
+        assert len(registered_shortcuts) == (2 if in_tray else 0)
+    finally:
+        window.close()
+
+
+def test_hidden_quit_does_not_restart_worker_after_dictation_settles(
+    app, window, registered_shortcuts
+):
+    window.tray_preference = "on"
+    window.open_desktop(start_in_tray=True)
+    dictation = window.dictation_window
+    # Settling a normal take restores standby using the real worker process.
+    dictation._state("preparing")
+    dictation._idle("Finished.")
+    app.processEvents()
+    pid = window.worker.process.processId()
+    assert pid and window.hidden_in_tray
+    started = []
+    window.worker.process.started.connect(lambda: started.append(window.worker.process.processId()))
+
+    dictation._state("preparing")
+    assert not window.close()
+    assert window.exiting and window.closing and dictation.cancelled
+    dictation._idle("Cancelled.")
+    try:
+        app.processEvents()
+        app.processEvents()
+        assert not window.worker.running
+        assert started == []
+        assert not registered_shortcuts
+    finally:
+        window.worker.stop()
+
+
+def test_tray_startup_displays_recovery_with_a_bad_timestamp(window, registered_shortcuts):
+    root = window.store.data_dir / "dictation"
+    from audio_transcriber.dictation import DictationHistory
+
+    history = DictationHistory(root)
+    history.save({"id": "bad-date", "text": "Recovered despite invalid date", "created_at": None})
+    history.save(
+        {"id": "valid-date", "text": "Valid neighbor", "created_at": "2099-01-02T12:00:00"}
+    )
+    window.tray_preference = "on"
+    window.open_desktop()
+    assert window.isVisible() and window.dictation_tray is not None
+    dictation = window.dictation_window
+    assert dictation.results.count() == 2
+    assert dictation.text.toPlainText() == "Valid neighbor"
+    dictation.results.setCurrentRow(1)
+    assert "Unknown date" in dictation.results.currentItem().text()
+    assert dictation.text.toPlainText() == "Recovered despite invalid date"
 
 
 def test_dictation_normalization_then_worker(app, dictation, three_second_wav):
@@ -1155,6 +1279,44 @@ def test_dictation_worker_requires_result_identifier(dictation):
     dictation._finished(0, QProcess.ExitStatus.NormalExit)
     assert "no session identifier" in dictation.status.text()
     assert dictation.history.records()[0]["status"] == "failed"
+
+
+@pytest.mark.parametrize("segments", [[], [{"text": "Keep the recognized words."}]])
+def test_dictation_recovers_from_malformed_worker_result(dictation, segments):
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QProcess
+
+    from audio_transcriber.insertion import FocusTarget
+    from audio_transcriber.storage import atomic_json
+
+    dictation.ident = "malformed-result"
+    dictation.created_at = datetime.now(UTC).isoformat()
+    dictation.job = dictation.root / "jobs" / dictation.ident
+    dictation.job.mkdir(parents=True)
+    recording = dictation.job / "recording.wav"
+    recording.write_bytes(b"RIFF")
+    directory = dictation.store.lectures / "test-result"
+    directory.mkdir(parents=True)
+    atomic_json(directory / "raw-transcript.json", {"segments": segments})
+    dictation.output = "session: test-result\n"
+    dictation.intended = FocusTarget(1, 2, "Test", True)
+    dictation.native = SimpleNamespace(insert=lambda *_: pytest.fail("Invalid result inserted"))
+    dictation._state("processing")
+    try:
+        dictation._finished(0, QProcess.ExitStatus.NormalExit)
+        assert not dictation.busy and not dictation.owner.busy
+        assert "Processing failed" in dictation.status.text()
+        assert "raw transcript" in dictation.status.text()
+        (record,) = dictation.history.records()
+        assert record["status"] == "failed"
+        assert "raw transcript" in record["diagnostics"]
+        assert record["raw"] == record["text"] == (segments[0]["text"] if segments else "")
+        assert record["recording"] == str(recording) and recording.read_bytes() == b"RIFF"
+    finally:
+        if dictation.busy:
+            dictation._state("idle")
 
 
 def test_dictation_cancellation_while_preparing_does_not_capture(app, dictation, monkeypatch):
@@ -2562,44 +2724,38 @@ def test_old_dictation_takes_are_deleted_at_startup(app, tmp_path, monkeypatch):
         window.close()
 
 
-def test_corrupt_retention_policy_keeps_old_takes_on_restart(app, tmp_path):
+def test_corrupt_retention_policy_after_never_keeps_old_takes_at_startup(
+    app, tmp_path, monkeypatch, registered_shortcuts
+):
     from datetime import UTC, datetime, timedelta
-
-    from audio_transcriber.storage import atomic_json
 
     library, models = tmp_path / "library", tmp_path / "models"
     root = library / "dictation"
-    atomic_json(root / "settings.json", {"history_days": 0})
-    write_take(root, "old", datetime.now(UTC) - timedelta(days=365))
     window = LectureWindow(library, models)
+    window.open_dictation()
+    dictation = window.dictation_window
+    dictation.keep_days.setCurrentIndex(dictation.keep_days.findData(0))
+    write_take(root, "old", datetime.now(UTC) - timedelta(days=365))
     assert window.prune_dictation() == 0
     window.close()
     (root / "settings.json").write_text('{"history_days":', encoding="utf-8")
+
     window = LectureWindow(library, models)
     try:
         recording = root / "jobs" / "old" / "recording.wav"
         assert recording.read_bytes() == b"RIFF"
         assert (root / "history" / "old.json").is_file()
-        window.open_dictation()
-        window.dictation_window._save_settings()
-        assert window.prune_dictation() == 0 and recording.is_file()
+        window.tray_preference = "on"
+        window.open_desktop()  # Registering shortcuts also saves dictation settings.
+        assert window.prune_dictation() == 0
+        assert recording.is_file()
+        dictation = window.dictation_window
+        monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes)
+        dictation.clear_history()
+        assert not dictation.history.records()
+        assert not recording.exists()
     finally:
         window.close()
-
-
-def test_bad_dictation_timestamp_preserves_recovered_text(window):
-    from audio_transcriber.dictation import DictationHistory
-
-    history = DictationHistory(window.store.data_dir / "dictation")
-    history.save({"id": "bad-date", "text": "Recovered words.", "created_at": None})
-    history.save({"id": "valid", "text": "Valid neighbor.", "created_at": "2099-01-02T12:00:00"})
-    window.open_dictation()
-    dictation = window.dictation_window
-    assert dictation.results.count() == 2
-    assert dictation.text.toPlainText() == "Valid neighbor."
-    dictation.results.setCurrentRow(1)
-    assert "Unknown date" in dictation.results.currentItem().text()
-    assert dictation.text.toPlainText() == "Recovered words."
 
 
 def test_dictation_history_setting_and_clear_now(app, window, dictation, monkeypatch):

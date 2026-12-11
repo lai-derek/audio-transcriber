@@ -11,7 +11,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from audio_transcriber.dictation import DictationHistory, Hotkey, normalize_capture, parse_hotkey
+from audio_transcriber.dictation import (
+    MAX_SECONDS,
+    DictationHistory,
+    Hotkey,
+    normalize_capture,
+    parse_hotkey,
+)
 from audio_transcriber.insertion import FocusTarget
 from audio_transcriber.windows_dictation import Input, WindowsInput
 
@@ -95,9 +101,20 @@ def test_invalid_capture_remains_recoverable(tmp_path, data, message):
 def test_capture_limit_checked_before_read(tmp_path):
     source = tmp_path / "capture.pcm"
     with source.open("wb") as target:
-        target.truncate(120 * 16000 * 2 + 2)
+        target.truncate(MAX_SECONDS * 16000 * 2 + 2)
     with pytest.raises(ValueError, match="limit"):
         normalize_capture(source, tmp_path / "recording.wav", 16000, 1, "int16")
+
+
+def test_capture_longer_than_two_minutes_can_be_normalized(tmp_path):
+    source = tmp_path / "capture.pcm"
+    frames = 121 * 16000 + 15
+    sample = (1500).to_bytes(2, "little", signed=True)
+    source.write_bytes(sample * frames)
+    result = normalize_capture(source, tmp_path / "long.wav", 16000, 1, "int16", require_sound=True)
+    with wave.open(str(result), "rb") as audio:
+        assert audio.getnframes() == frames
+        assert audio.readframes(frames) == sample * frames
 
 
 def test_history_survives_restart_and_bad_neighbor_file(tmp_path):
@@ -351,7 +368,17 @@ def test_history_days_setting_defaults_to_thirty(tmp_path):
         assert history_days(tmp_path) == days
 
 
-@pytest.mark.parametrize("invalid", ["{", "[]", '{"history_days": 5}', '{"history_days": false}'])
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "{",
+        "[]",
+        '"settings"',
+        '{"history_days": 5}',
+        '{"history_days": false}',
+        '{"history_days": "7"}',
+    ],
+)
 def test_invalid_history_policy_suspends_automatic_deletion(tmp_path, invalid):
     from audio_transcriber.dictation import history_days
 
@@ -359,8 +386,15 @@ def test_invalid_history_policy_suspends_automatic_deletion(tmp_path, invalid):
     assert history_days(tmp_path) == 0
 
 
+def test_unreadable_history_policy_suspends_automatic_deletion(tmp_path):
+    from audio_transcriber.dictation import history_days
+
+    (tmp_path / "settings.json").mkdir()
+    assert history_days(tmp_path) == 0
+
+
 WINDOW_CHILD = """
-import ctypes, sys, time
+import ctypes, sys
 from ctypes import wintypes
 user = ctypes.WinDLL("user32")
 user.CreateWindowExW.restype = wintypes.HWND
@@ -370,7 +404,10 @@ user.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCW
 # Hidden (no WS_VISIBLE): it never takes the foreground or any input.
 handle = user.CreateWindowExW(0, "STATIC", "throwaway", 0, 0, 0, 10, 10, None, None, None, None)
 print(int(handle or 0), flush=True)
-time.sleep(30)
+sys.stdin.readline()
+user.DestroyWindow.argtypes = [wintypes.HWND]
+if not user.DestroyWindow(handle):
+    sys.exit(1)
 """
 
 
@@ -382,16 +419,20 @@ def test_program_name_of_a_throwaway_window():
 
     if sys.platform != "win32":
         pytest.skip("Windows process names")
-    child = subprocess.Popen(  # noqa: S603 -- fixed script, this interpreter
-        [sys.executable, "-c", WINDOW_CHILD], stdout=subprocess.PIPE, text=True
-    )
-    try:
-        handle = int(child.stdout.readline())
-        assert handle
-        assert window_process_name(handle).casefold() == Path(sys.executable).name.casefold()
-    finally:
-        child.kill()
-        child.wait()
-        child.stdout.close()
-    assert window_process_name(handle) == ""  # The window is gone with its process.
+    with subprocess.Popen(  # noqa: S603 -- fixed script, this interpreter
+        [sys.executable, "-c", WINDOW_CHILD],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as child:
+        try:
+            handle = int(child.stdout.readline())
+            assert handle
+            assert window_process_name(handle).casefold() == Path(sys.executable).name.casefold()
+            child.stdin.close()
+            assert child.wait(timeout=10) == 0
+        finally:
+            if child.poll() is None:
+                child.kill()
+    assert window_process_name(handle) == ""
     assert window_process_name(0) == ""

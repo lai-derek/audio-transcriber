@@ -184,6 +184,9 @@ def test_a_damaged_load_is_sent_again(app, worker):
     assert worker.statuses == [f"Loaded {SELECTION}."]
     worker.load(SELECTION)  # Already loaded: nothing to send.
     assert not worker.pending
+    worker.load(SELECTION, force=True)  # A job may have loaded another model on demand.
+    assert until(app, lambda: not worker.pending)
+    assert worker.statuses == [f"Loaded {SELECTION}."] * 2
 
 
 def test_a_crash_still_fails_every_waiting_job_and_the_next_one_restarts(app, worker, tmp_path):

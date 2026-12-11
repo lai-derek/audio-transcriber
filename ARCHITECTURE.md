@@ -106,6 +106,9 @@ the recording to mono 16 kHz WAV, and runs speech and cleanup in the same model
 process. The text is saved to the dictation history before Windows Unicode input
 inserts it (`windows_dictation.py`); a changed focus, password field, or failed
 insertion leaves the saved copy to copy manually. No keyboard hook is installed.
+When the app hides in the tray, it retains the dictation speech model and requests
+AI cleanup preloading when a take that needs it starts. Windows focus checks use
+UI Automation directly on a worker thread.
 
 The cleanup level of a take comes from the program that will receive its text
 (`dictation.rule_level`). When a take starts, the window records the focused field

@@ -29,9 +29,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Transcription did not finish; check the messag
 ```
 
 The output contains `session: ...` and `status: ready` on completion. Copy the
-session identifier into `$Session` below. Choose `raw` or `balanced`; `edited`
-requires saved corrections and `ai` requires completed cleanup. Saved `formatted`
-and `summary` versions support text, Markdown, and JSON, without SRT subtitles:
+session identifier into `$Session` below. Use `raw` for the original speech
+recognition output or `balanced` for text that incorporates the library's
+configured custom words. The `edited` layer requires saved corrections, and `ai`
+requires completed cleanup. Saved `formatted` and `summary` versions support
+text, Markdown, and JSON, without SRT subtitles:
 
 ```powershell
 $Data = Join-Path $env:LOCALAPPDATA 'audio-transcriber'

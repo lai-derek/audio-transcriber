@@ -67,6 +67,7 @@ from .desktop_setup import (
 )
 from .dictation import (
     DEFAULT_APP_RULES,
+    DICTATION_RATE,
     HISTORY_DAYS,
     MAX_SECONDS,
     DictationHistory,
@@ -138,7 +139,7 @@ class Microphone:
         if device is None:
             raise OSError("Microphone is unavailable. Refresh the microphone list.")
         fmt = QAudioFormat()
-        fmt.setSampleRate(16000)
+        fmt.setSampleRate(DICTATION_RATE)
         fmt.setChannelCount(1)
         fmt.setSampleFormat(QAudioFormat.SampleFormat.Int16)
         if not device.isFormatSupported(fmt):
@@ -152,7 +153,7 @@ class Microphone:
         self.format = fmt
         self.failure = ""
         self.bytes_written = 0
-        self.limit = min(64 * 1024 * 1024, MAX_SECONDS * fmt.sampleRate() * fmt.bytesPerFrame())
+        self.limit = MAX_SECONDS * fmt.sampleRate() * fmt.bytesPerFrame()
         self.file = path.open("wb")
         self.source = QAudioSource(device, fmt, self.owner)
         self.source.setBufferSize(fmt.bytesForDuration(100000))
@@ -226,20 +227,21 @@ class Microphone:
 class Shortcut(QAbstractNativeEventFilter):
     IDENT = 0x4E53
 
-    def __init__(self, api: WindowsInput, activate: Callable[[], None]) -> None:
+    def __init__(self, api: WindowsInput, activate: Callable[[], None], ident: int = IDENT) -> None:
         super().__init__()
         self.api = api
         self.activate = activate
+        self.ident = ident
         self.enabled = False
         self.hotkey: Hotkey | None = None
 
-    def enable(self, text: str) -> None:
+    def enable(self, text: str | Hotkey) -> None:
         self.disable()
-        hotkey = parse_hotkey(text)
-        self.api.register(self.IDENT, hotkey)
+        hotkey = parse_hotkey(text) if isinstance(text, str) else text
+        self.api.register(self.ident, hotkey)
         app = QApplication.instance()
         if app is None:
-            self.api.unregister(self.IDENT)
+            self.api.unregister(self.ident)
             raise RuntimeError("The desktop application is unavailable.")
         app.installNativeEventFilter(self)
         self.hotkey = hotkey
@@ -247,7 +249,7 @@ class Shortcut(QAbstractNativeEventFilter):
 
     def disable(self) -> None:
         if self.enabled:
-            self.api.unregister(self.IDENT)
+            self.api.unregister(self.ident)
             app = QApplication.instance()
             if app is not None:
                 app.removeNativeEventFilter(self)
@@ -267,7 +269,7 @@ class Shortcut(QAbstractNativeEventFilter):
     ) -> tuple[bool, int]:
         if self.enabled and event_type in (b"windows_dispatcher_MSG", b"windows_generic_MSG"):
             msg = wintypes.MSG.from_address(int(message))
-            if msg.message == 0x0312 and msg.wParam == self.IDENT:
+            if msg.message == 0x0312 and msg.wParam == self.ident:
                 QTimer.singleShot(0, self.activate)
                 return True, 0
         return False, 0
@@ -277,6 +279,7 @@ class DictationWindow(QDialog):
     """Nonmodal controls; never raise the window when a shortcut completes."""
 
     changed = Signal()
+    feedback = Signal(str)
 
     def __init__(self, owner: LectureWindow) -> None:
         super().__init__(owner)
@@ -289,6 +292,8 @@ class DictationWindow(QDialog):
         self.closing = False
         self.cancelled = False
         self.holding = False
+        self.speech_only = False
+        self.lock_until = 0.0
         self.intended: FocusTarget | None = None
         self.job: Path | None = None
         self.ident = ""
@@ -305,10 +310,16 @@ class DictationWindow(QDialog):
         self.mic = Microphone(self)
         self.native: WindowsInput | None = None
         self.shortcut: Shortcut | None = None
+        self.speech_shortcut: Shortcut | None = None
+        self.cancel_shortcut: Shortcut | None = None
         native_error = ""
         try:
             self.native = WindowsInput()
             self.shortcut = Shortcut(self.native, self.activate_shortcut)
+            self.speech_shortcut = Shortcut(
+                self.native, lambda: self.activate_shortcut(True), 0x4E54
+            )
+            self.cancel_shortcut = Shortcut(self.native, self.cancel, 0x4E55)
         except (OSError, RuntimeError) as error:
             native_error = str(error)
         self.timer = QTimer(self)
@@ -321,7 +332,7 @@ class DictationWindow(QDialog):
         description = QLabel(
             "Enable the shortcut, focus a text field in another app, then speak. "
             "Wait for Recording before speaking. Text is saved before insertion. "
-            "Each recording can last up to two minutes."
+            "Each recording can last up to ten minutes."
         )
         description.setWordWrap(True)
         layout.addWidget(description)
@@ -369,10 +380,18 @@ class DictationWindow(QDialog):
         self.hotkey_text.setAccessibleName("Dictation shortcut")
         self.hotkey_text.setToolTip("Keys that start and stop dictation from any app.")
         form.addRow("Shortcut", self.hotkey_text)
+        self.speech_key = QLineEdit("Ctrl+Alt+Shift+Space")
+        self.speech_key.setAccessibleName("Speech-only shortcut")
+        self.speech_key.setToolTip("Dictate with custom words and snippets, skipping AI cleanup.")
+        form.addRow("Speech-only shortcut", self.speech_key)
         self.mode = QComboBox()
         self.mode.addItems(["Toggle", "Hold to talk"])
         self.mode.setItemData(0, "Press once to start, again to stop.", Qt.ItemDataRole.ToolTipRole)
-        self.mode.setItemData(1, "Records while you hold the keys.", Qt.ItemDataRole.ToolTipRole)
+        self.mode.setItemData(
+            1,
+            "Hold to record. Double-tap to keep recording, then press again to stop.",
+            Qt.ItemDataRole.ToolTipRole,
+        )
         form.addRow("Shortcut mode", self.mode)
         self.enable = QCheckBox("Enable global shortcut")
         self.enable.setToolTip("Lets the shortcut work while you are in other apps.")
@@ -494,6 +513,7 @@ class DictationWindow(QDialog):
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
         self.owner.preload_models()
+        self.changed.emit()
 
     @property
     def busy(self) -> bool:
@@ -516,6 +536,7 @@ class DictationWindow(QDialog):
             if index >= 0:
                 self.mode.setCurrentIndex(index)
             self.hotkey_text.setText(str(value.get("hotkey", "Ctrl+Alt+Space")))
+            self.speech_key.setText(str(value.get("speech_hotkey", "Ctrl+Alt+Shift+Space")))
             saved_mic = bytes.fromhex(str(value.get("microphone", "")))
             index = self.microphone.findData(saved_mic)
             if index >= 0:
@@ -525,7 +546,6 @@ class DictationWindow(QDialog):
             pass
         except (OSError, ValueError, AttributeError, RecursionError) as error:
             self.status.setText(f"Could not load dictation settings: {error}")
-        # Enabling is explicit each launch; saved settings cannot register a shortcut silently.
 
     def _save_settings(self, *, retention_days: int | None = None) -> None:
         value: dict[str, object] = {
@@ -534,9 +554,10 @@ class DictationWindow(QDialog):
         }
         value["mode"] = self.mode.currentText()
         value["hotkey"] = self.hotkey_text.text()
+        value["speech_hotkey"] = self.speech_key.text()
         value["microphone"] = bytes(self.microphone.currentData() or b"").hex()
         value["app_rules"] = [{"program": p, "level": level} for p, level in self.app_rules]
-        # Only an explicit choice can enable deletion after a policy read failure.
+        # Only an explicit retention choice may replace an unreadable policy with deletion.
         days = history_days(self.root) if retention_days is None else retention_days
         value["history_days"] = days
         atomic_json(self.settings_path, value)
@@ -555,21 +576,38 @@ class DictationWindow(QDialog):
                 )
             except (OSError, ValueError, RuntimeError) as error:
                 self.enable.setChecked(False)
-                self.status.setText(str(error))
+                self._notice(str(error))
+            else:
+                if self.speech_shortcut is not None and self.speech_key.text().strip():
+                    try:
+                        self.speech_shortcut.enable(self.speech_key.text())
+                    except (OSError, ValueError, RuntimeError) as error:
+                        self._notice(f"Speech-only shortcut unavailable: {error}")
         else:
             self.shortcut.disable()
+            if self.speech_shortcut is not None:
+                self.speech_shortcut.disable()
             if self.state == "recording" and self.holding:
                 self.stop_recording()
         self._buttons()
 
-    def activate_shortcut(self) -> None:
-        if self.closing or self.shortcut is None or not self.shortcut.enabled:
+    @property
+    def active_shortcut(self) -> Shortcut | None:
+        return self.speech_shortcut if self.speech_only else self.shortcut
+
+    def activate_shortcut(self, speech_only: bool = False) -> None:
+        shortcut = self.speech_shortcut if speech_only else self.shortcut
+        if self.closing or self.owner.exiting or shortcut is None or not shortcut.enabled:
             return
-        if self.state == "recording":
-            if self.mode.currentText() == "Toggle":
+        if self.state in ("preparing", "recording") and speech_only == self.speech_only:
+            if self.holding and time.monotonic() <= self.lock_until:
+                self.holding = False  # A second distinct key press locks a short hold.
+            elif self.state == "recording" and not self.holding:
                 self.stop_recording()
         elif self.state == "idle":
             self.holding = self.mode.currentText() == "Hold to talk"
+            self.lock_until = time.monotonic() + 0.30
+            self.speech_only = speech_only
             self.start_recording(insert=True)
 
     def record_or_stop(self) -> None:
@@ -577,10 +615,19 @@ class DictationWindow(QDialog):
             self.stop_recording()
         elif not self.busy:
             self.holding = False
+            self.speech_only = False
             self.start_recording(insert=False)
 
     def _state(self, value: str) -> None:
         self.state = value
+        if self.cancel_shortcut is not None:
+            if value == "idle":
+                self.cancel_shortcut.disable()
+            elif value in ("preparing", "recording") and not self.cancel_shortcut.enabled:
+                try:
+                    self.cancel_shortcut.enable(Hotkey(0, 27))  # Escape only during a take.
+                except OSError, RuntimeError:
+                    pass  # The Cancel button remains available.
         self._buttons()
         self.changed.emit()
 
@@ -625,6 +672,7 @@ class DictationWindow(QDialog):
         self.rules_note.setVisible(not cleanup_ready)
         self.clear_history_button.setEnabled(not self.busy and not self.closing)
         self.hotkey_text.setEnabled(not self.busy and not self.enable.isChecked())
+        self.speech_key.setEnabled(not self.busy and not self.enable.isChecked())
         self.mode.setEnabled(not self.busy and not self.enable.isChecked())
         self.record.setText("Stop recording" if self.state == "recording" else "Record a copy")
         self.record.setEnabled(self.state in ("idle", "recording") and not self.closing)
@@ -632,25 +680,20 @@ class DictationWindow(QDialog):
         self.copy.setEnabled(bool(self.text.toPlainText()))
 
     def start_recording(self, insert: bool) -> None:
-        if self.busy or self.closing:
+        if self.busy or self.closing or self.owner.exiting:
             return
         if self.owner._job_active:
-            self.status.setText("Wait for file processing to finish before recording.")
+            self._notice("Wait for file processing to finish before recording.")
             return
         model = str(self.model.currentData() or "")
         if not model:
-            self.status.setText("Choose an installed speech model first.")
+            self._notice("Choose an installed speech model first.")
             return
         if model in MANIFEST and not self.owner.model_installed(model):
-            self.status.setText("Download the selected speech model from Manage models first.")
-            return
-        if choice(self.cleanup) != "off" and not self.owner.ai_ready(
-            str(self.cleanup_model.currentData())
-        ):
-            self.status.setText("Download the cleanup model first, or set Cleanup to Off.")
+            self._notice("Download the selected speech model from Manage models first.")
             return
         if self.microphone.currentData() is None:
-            self.status.setText("No microphone is available. Connect one and press Refresh.")
+            self._notice("No microphone is available. Connect one and press Refresh.")
             return
         # Background versions of lectures wait; dictation needs the model process first.
         self.owner.pause_background()
@@ -664,7 +707,7 @@ class DictationWindow(QDialog):
             self.job.mkdir(parents=True, exist_ok=False)
             self.created_at = datetime.now(UTC).isoformat()
         except (OSError, ValueError) as error:
-            self.status.setText(f"Could not prepare recording storage: {error}")
+            self._notice(f"Could not prepare recording storage: {error}")
             return
         if insert and self.native is not None:
             self._state("preparing")
@@ -703,9 +746,11 @@ class DictationWindow(QDialog):
 
     def _target_ready(self, target: FocusTarget) -> None:
         self.intended = target
-        if self.holding and self.shortcut is not None and self.shortcut.released():
+        if self._hold_ended():
             self._idle("Hold the shortcut until recording starts, then speak.")
-        elif not target.editable or target.password or target.elevated:
+        elif target.elevated:
+            self._idle("This app runs as administrator. Use Record a copy and paste manually.")
+        elif not target.editable or target.password:
             self._idle(
                 "Focus an editable text field in another app, then try again. "
                 "Password fields are not supported."
@@ -749,17 +794,21 @@ class DictationWindow(QDialog):
             return
         self.level.setValue(self.mic.level)
         elapsed = time.monotonic() - self.started
-        if (
-            elapsed >= MAX_SECONDS
-            or self.holding
-            and self.shortcut is not None
-            and self.shortcut.released()
-        ):
+        if elapsed >= MAX_SECONDS or self._hold_ended():
             self.stop_recording()
         else:
             self.status.setText(
                 f"Recording… {int(elapsed)} s / {MAX_SECONDS} s. Cleanup: {self.cleanup_label()}."
             )
+
+    def _hold_ended(self) -> bool:
+        shortcut = self.active_shortcut
+        return (
+            self.holding
+            and shortcut is not None
+            and time.monotonic() > self.lock_until
+            and shortcut.released()
+        )
 
     def stop_recording(self) -> None:
         if self.state != "recording" or self.job is None:
@@ -780,6 +829,9 @@ class DictationWindow(QDialog):
         )
 
     def _start_worker(self, wav: Path) -> None:
+        if self.owner.exiting:
+            self._idle("Cancelled. Captured audio remains in dictation/jobs.")
+            return
         if self.job is None:
             return
         try:
@@ -831,7 +883,7 @@ class DictationWindow(QDialog):
         )
 
     def _recover_raw_text(self, session_id: str) -> str:
-        """Read usable segment text when the worker's raw transcript is damaged."""
+        """Read any usable segment text when the worker's raw transcript is damaged."""
         try:
             path = self.store.session_dir(session_id) / "raw-transcript.json"
             value = json.loads(path.read_text(encoding="utf-8"))
@@ -968,10 +1020,17 @@ class DictationWindow(QDialog):
         self.timer.stop()
         self.level.setValue(0)
         self.holding = False
+        self.speech_only = False
         self._state("idle")
-        self.status.setText(message)
+        self._notice(message)
+        if self.owner.hidden_in_tray:
+            QTimer.singleShot(0, self.owner._restore_tray_standby)
         if self.closing:
             QTimer.singleShot(0, self.close)
+
+    def _notice(self, message: str) -> None:
+        self.status.setText(message)
+        self.feedback.emit(message)
 
     def _refresh_history(self) -> None:
         self.records = self.history.records()
@@ -1003,6 +1062,8 @@ class DictationWindow(QDialog):
 
         The target is the field focused when the take started; insertion only goes to
         that same field, so it is also the program that receives the text."""
+        if self.speech_only:
+            return "off", "speech-only shortcut"
         if not self.owner.ai_ready(str(self.cleanup_model.currentData())):
             return "off", (
                 "AI features are off" if not self.owner.ai_enabled else "AI model not downloaded"
@@ -1150,6 +1211,11 @@ class DictationWindow(QDialog):
             self.close()
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        if self.owner.dictation_tray is not None and not self.owner.exiting:
+            event.ignore()
+            self.hide()
+            self.changed.emit()
+            return
         self.closing = True
         self.enable.setChecked(False)
         if self.shortcut is not None:

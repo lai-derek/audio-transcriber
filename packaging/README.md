@@ -2,8 +2,9 @@
 
 The installer targets Windows x64 and installs for the current user without
 administrator access. It includes the desktop app, CLI worker, setup guide,
-and runtime notices. A desktop shortcut is selected by default; startup at
-sign-in remains optional. Python and the FFmpeg decoder are bundled. Model weights download through **Manage models**. See the [installed-app setup guide](../docs/USER_GUIDE.md#install-on-windows).
+and runtime notices. A desktop shortcut is selected by default. **Start with
+Windows** is configured in the app. Python and FFmpeg are bundled. Model weights
+download through **Manage models**. See the [installed-app setup guide](../docs/USER_GUIDE.md#install-on-windows).
 
 The [October 4 check](../host-validation/evidence/2026-10-04/audio-transcriber-checkpoint/README.md)
 passed installed transcription/cleanup, model download, GUI workflows,
@@ -55,7 +56,7 @@ Replace the compiler path below with yours:
 if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
 ```
 
-The output is `dist/installer/audio-transcriber-0.6.0-windows-x64.exe`.
+The output is `dist/installer/audio-transcriber-0.7.0-windows-x64.exe`.
 For another bundle location, pass `/DBundleDir=FULL_PATH` before the script.
 `/DAppVersion=VERSION` overrides the installer version; it should match
 `pyproject.toml` for a release. Builds are unsigned.
@@ -111,7 +112,7 @@ release description. The manifest records the local base revision and source
 hashes; a dirty tree needs committing before choosing the release tag's target.
 
 Once those changes are merged and CI passes, create a GitHub release tagged
-`v0.6.0` at that revision and attach all six files listed in the manifest.
+`v0.7.0` at that revision and attach all six files listed in the manifest.
 The README and user guide send readers to the latest release's installer, so
 their install steps only work once a stable release is published. Do not put
 generated release attachments in Git.

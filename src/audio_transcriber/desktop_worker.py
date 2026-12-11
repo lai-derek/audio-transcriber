@@ -91,12 +91,12 @@ class ResidentWorker(QObject):
         QTimer.singleShot(15_000, kill_if_stuck)
         return True
 
-    def load(self, selection: list[dict[str, Any]]) -> None:
-        """Keep exactly these models loaded; unchanged selections send nothing."""
+    def load(self, selection: list[dict[str, Any]], *, force: bool = False) -> None:
+        """Keep this selection loaded. Force a refresh after jobs that loaded other models."""
         self.selection = selection
         if self.restarting:
             return  # The new process loads the latest selection.
-        if selection == self.sent and self.running:
+        if not force and selection == self.sent and self.running:
             return
         self._send({"load": selection})
 
