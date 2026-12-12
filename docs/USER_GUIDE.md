@@ -143,10 +143,10 @@ nothing appears in the list, use the player's own download button if it has one.
 Dictation types what you say into a text field in another app.
 
 1. Click **Live dictation…** and choose your microphone.
-2. Choose **Toggle** or **Hold to talk**, and tick **Enable global shortcut**.
-   By default, the regular shortcut is **Ctrl+Alt+Space**. The speech-only
-   shortcut is **Ctrl+Alt+Shift+Space**. It skips AI cleanup and still applies
-   custom words and snippets.
+2. Choose **Toggle** or **Hold to talk**, and tick **Enable global shortcuts**.
+   The **Dictation shortcut** (**Ctrl+Alt+Space** by default) uses your cleanup
+   setting or the rule for the receiving app. The **Speech-only shortcut**
+   (**Ctrl+Alt+Shift+Space**) skips AI cleanup and still applies custom words and snippets.
 3. Click into a text box in another app, press either shortcut, wait for
    **Recording**, and speak. In **Toggle** mode, press again to stop. In
    **Hold to talk**, release to stop or double-tap to keep recording, then
@@ -218,9 +218,9 @@ so does each take under **Recovered text**. Change the list under **Cleanup by
 program**: **Add program…** asks for the program's file name (Task Manager →
 **Details** lists them, such as `WINWORD.EXE`), the drop-down next to a program
 sets its level, double-clicking a name changes it, and **Restore defaults…** brings
-back the list above. Browsers have no rule because the app can't tell which website
-is open. With **Settings → AI features** off, every program gets **Off** and the
-list does nothing until AI is on again.
+back the list above. A browser rule applies to all sites in that browser. With
+**Settings → AI features** off, every program gets **Off** and the list does
+nothing until AI is on again.
 
 Heavy rewrites the most. Check dictated email and documents before sending them.
 

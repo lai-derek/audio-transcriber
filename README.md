@@ -29,7 +29,7 @@ Transcription alone works on any 64-bit Windows PC.
   MP4 file. Read the result, fix anything by typing, and click **Export**.
 - **Import from a link:** click **Import from link…** and paste a recording's
   address, such as a Canvas lecture page.
-- **Dictate:** open **Live dictation…**, tick **Enable global shortcut**, and
+- **Dictate:** open **Live dictation…**, tick **Enable global shortcuts**, and
   dictate into a text box. Turn on **Settings → Keep dictation running in the tray**
   to use the shortcut with both Audio Transcriber windows closed. Word, email, and
   chat use Medium cleanup by default. Code editors and terminals use Off.

@@ -47,10 +47,12 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QTextEdit,
     QVBoxLayout,
+    QWidget,
 )
 
 from .acquisition import MANIFEST, cpu_only
@@ -344,18 +346,28 @@ class DictationWindow(QDialog):
         self.timer.timeout.connect(self._tick)
         self.started = 0.0
         self.setWindowTitle("Audio Transcriber — Live dictation")
-        self.resize(650, 860)
-        layout = QVBoxLayout(self)
+        screen = self.screen().availableGeometry()
+        self.resize(min(650, screen.width() - 32), min(860, screen.height() - 56))
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        layout = QVBoxLayout(content)
         description = QLabel(
-            "Enable the shortcut, focus a text field in another app, then speak. "
-            "Wait for Recording before speaking. Text is saved before insertion. "
-            "Each recording can last up to ten minutes."
+            "Focus a text field in another app and use a shortcut. Wait for Recording "
+            "before speaking. Takes can last up to ten minutes and are saved in Recovered text."
         )
         description.setWordWrap(True)
         layout.addWidget(description)
         form = QFormLayout()
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         self.microphone = QComboBox()
         self.microphone.setAccessibleName("Microphone")
+        self.microphone.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.microphone.setMinimumContentsLength(16)
         mic_row = QHBoxLayout()
         mic_row.addWidget(self.microphone, 1)
         self.refresh_mics = QPushButton("Refresh")
@@ -363,6 +375,43 @@ class DictationWindow(QDialog):
         self.refresh_mics.clicked.connect(self.load_microphones)
         mic_row.addWidget(self.refresh_mics)
         form.addRow("Microphone", mic_row)
+        self.hotkey_text = QLineEdit("Ctrl+Alt+Space")
+        self.speech_key = QLineEdit("Ctrl+Alt+Shift+Space")
+        for label, field, hint in (
+            (
+                "Dictation shortcut",
+                self.hotkey_text,
+                "Uses your cleanup setting or the rule for the receiving app.",
+            ),
+            (
+                "Speech-only shortcut",
+                self.speech_key,
+                "Skips AI cleanup. Custom words and snippets still apply.",
+            ),
+        ):
+            field.setAccessibleName(label)
+            field.setAccessibleDescription(hint)
+            shortcut_row = QVBoxLayout()
+            shortcut_row.setSpacing(2)
+            shortcut_row.addWidget(field)
+            help_text = QLabel(hint)
+            help_text.setWordWrap(True)
+            shortcut_row.addWidget(help_text)
+            form.addRow(label, shortcut_row)
+        self.mode = QComboBox()
+        self.mode.addItems(["Toggle", "Hold to talk"])
+        self.mode.setItemData(0, "Press once to start, again to stop.", Qt.ItemDataRole.ToolTipRole)
+        self.mode.setItemData(
+            1,
+            "Hold to record. Double-tap to keep recording, then press again to stop.",
+            Qt.ItemDataRole.ToolTipRole,
+        )
+        form.addRow("Shortcut mode", self.mode)
+        self.enable = QCheckBox("Enable global shortcuts")
+        self.enable.setToolTip("Lets both shortcuts work while you are in other apps.")
+        self.enable.toggled.connect(self._enable_shortcut)
+        self.enable.setEnabled(self.shortcut is not None)
+        form.addRow(self.enable)
         self.model = QComboBox()
         self.model.setToolTip(owner.model.toolTip())
         for i in range(owner.model.count()):
@@ -393,28 +442,6 @@ class DictationWindow(QDialog):
         self.cleanup_device.setToolTip("Which part of the computer runs the AI.")
         add_choices(self.cleanup_device, AI_DEVICES, recommended="AUTO")
         form.addRow("Cleanup device", self.cleanup_device)
-        self.hotkey_text = QLineEdit("Ctrl+Alt+Space")
-        self.hotkey_text.setAccessibleName("Dictation shortcut")
-        self.hotkey_text.setToolTip("Keys that start and stop dictation from any app.")
-        form.addRow("Shortcut", self.hotkey_text)
-        self.speech_key = QLineEdit("Ctrl+Alt+Shift+Space")
-        self.speech_key.setAccessibleName("Speech-only shortcut")
-        self.speech_key.setToolTip("Dictate with custom words and snippets, skipping AI cleanup.")
-        form.addRow("Speech-only shortcut", self.speech_key)
-        self.mode = QComboBox()
-        self.mode.addItems(["Toggle", "Hold to talk"])
-        self.mode.setItemData(0, "Press once to start, again to stop.", Qt.ItemDataRole.ToolTipRole)
-        self.mode.setItemData(
-            1,
-            "Hold to record. Double-tap to keep recording, then press again to stop.",
-            Qt.ItemDataRole.ToolTipRole,
-        )
-        form.addRow("Shortcut mode", self.mode)
-        self.enable = QCheckBox("Enable global shortcut")
-        self.enable.setToolTip("Lets the shortcut work while you are in other apps.")
-        self.enable.toggled.connect(self._enable_shortcut)
-        self.enable.setEnabled(self.shortcut is not None)
-        form.addRow(self.enable)
         words = QPushButton("Words and snippets…")
         words.clicked.connect(lambda: owner.open_word_settings(self))
         form.addRow(words)
@@ -422,8 +449,8 @@ class DictationWindow(QDialog):
         rules_box = QGroupBox("Cleanup by program")
         rules_layout = QVBoxLayout(rules_box)
         rules_help = QLabel(
-            "Text typed into these programs gets their cleanup level instead of the one "
-            "above. Browsers have no rule, because the app can't tell websites apart."
+            "Rules override the default cleanup level. A browser rule applies to all sites "
+            "in that browser."
         )
         rules_help.setWordWrap(True)
         rules_layout.addWidget(rules_help)
@@ -457,7 +484,7 @@ class DictationWindow(QDialog):
         self.rules_note.setWordWrap(True)
         rules_layout.addWidget(self.rules_note)
         layout.addWidget(rules_box)
-        self.status = QLabel(native_error or "Ready. Shortcut is disabled until you enable it.")
+        self.status = QLabel(native_error or "Global shortcuts are off.")
         self.status.setWordWrap(True)
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.status)
@@ -476,9 +503,9 @@ class DictationWindow(QDialog):
         self.cancel_button.clicked.connect(self.cancel)
         row.addWidget(self.cancel_button)
         layout.addLayout(row)
-        history_row = QHBoxLayout()
-        history_row.addWidget(QLabel("Recovered text"), 1)
-        history_row.addWidget(QLabel("Delete after"))
+        layout.addWidget(QLabel("Recovered text"))
+        history_settings = QFormLayout()
+        history_settings.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         self.keep_days = QComboBox()
         self.keep_days.setAccessibleName("Delete dictation history after")
         self.keep_days.setToolTip(
@@ -488,11 +515,11 @@ class DictationWindow(QDialog):
         for days in HISTORY_DAYS:
             self.keep_days.addItem(f"{days} days" if days else "Never", days)
         self.keep_days.setCurrentIndex(self.keep_days.findData(history_days(self.root)))
-        history_row.addWidget(self.keep_days)
+        history_settings.addRow("Delete after", self.keep_days)
         self.clear_history_button = QPushButton("Clear dictation history now…")
         self.clear_history_button.clicked.connect(self.clear_history)
-        history_row.addWidget(self.clear_history_button)
-        layout.addLayout(history_row)
+        history_settings.addRow(self.clear_history_button)
+        layout.addLayout(history_settings)
         self.results = QListWidget()
         self.results.setMaximumHeight(110)
         self.results.currentRowChanged.connect(self._show_record)
@@ -509,6 +536,11 @@ class DictationWindow(QDialog):
         self.copy.clicked.connect(self.copy_text)
         row.addWidget(self.copy)
         layout.addLayout(row)
+        scroll.setWidget(content)
+        outer.addWidget(scroll)
+        # The Windows style can squeeze padded form controls below their text height.
+        for widget in (self.refresh_mics, self.hotkey_text, self.speech_key):
+            widget.setMinimumHeight(widget.sizeHint().height())
         self.records: list[dict[str, Any]] = []
         self.load_microphones()
         self._load_settings()
@@ -589,7 +621,7 @@ class DictationWindow(QDialog):
                 self._save_settings()
                 self.shortcut.enable(self.hotkey_text.text())
                 self.status.setText(
-                    "Shortcut enabled. Focus another app's text field before recording."
+                    "Global shortcuts are on. Focus another app's text field before recording."
                 )
             except (OSError, ValueError, RuntimeError) as error:
                 self.enable.setChecked(False)
