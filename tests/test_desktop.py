@@ -848,6 +848,25 @@ def dictation(window):
     result.close()
 
 
+def test_dictation_controls_fit_and_scroll_on_a_short_window(app, dictation):
+    from PySide6.QtWidgets import QScrollArea
+
+    dictation.resize(600, 360)
+    app.processEvents()
+    scroll = dictation.findChild(QScrollArea)
+    assert scroll is not None
+    assert scroll.verticalScrollBar().maximum() > 0
+    assert scroll.horizontalScrollBar().maximum() == 0
+
+    for control in (dictation.refresh_mics, dictation.hotkey_text, dictation.speech_key):
+        assert control.height() >= control.sizeHint().height()
+
+    scroll.ensureWidgetVisible(dictation.copy)
+    app.processEvents()
+    viewport = scroll.viewport()
+    assert viewport.rect().contains(dictation.copy.mapTo(viewport, dictation.copy.rect().center()))
+
+
 def prepare_dictation(dictation, wav):
     import uuid
     from datetime import UTC, datetime
