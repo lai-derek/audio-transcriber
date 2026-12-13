@@ -10,6 +10,9 @@ first, then the AI cleanup model (4.2 GB). <strong>Manage models</strong> shows 
 and downloads continue. An interrupted download continues where it left off. Whisper Small
 and Whisper Base are optional downloads in <strong>Manage models</strong>.</li>
 <li>Once a speech model is ready, choose <strong>Import audio</strong>, or drag audio files onto the window.</li>
+<li>If the first AI download is still running, you can read and correct the transcript while you wait.
+With the default settings the app adds notes and a summary when the model is ready.
+For damaged files, check the model in <strong>Manage models</strong> and choose <strong>Download or repair</strong>.</li>
 <li>Read the result, then use <strong>Copy all</strong> or <strong>Export</strong> to save text, Markdown, subtitles, or data.</li>
 </ol>
 <p>Python, Git, and a separate FFmpeg installation are unnecessary. MP3, M4A, and MP4 decoding is included.</p>
@@ -22,12 +25,14 @@ On Transcript, Notes, and Summary, click the <strong>▶ 12:34</strong> time at 
 <strong>Ctrl+Enter</strong> plays from the text cursor, and <strong>Ctrl+Space</strong> plays and pauses.
 <strong>Copy all</strong> and exports leave those times out.</p>
 <p>Type in <strong>Original</strong> to save corrections in an <strong>Edited</strong> tab, then continue
-editing there. Transcript, Notes, and Summary also save changes as you type. On AI versions,
+editing there. Keep one blank line between timestamped paragraphs. Choose <strong>Clean up</strong>
+on Edited to generate new results from your corrections. Transcript, Notes, and Summary save
+your changes as separate copies. On AI versions,
 <strong>Undo my edits</strong> brings back the AI's version. <strong>Ctrl + mouse wheel</strong>
 changes the text size.</p>
 <h2>AI cleanup</h2>
-<p>When the cleanup model finishes downloading, Medium cleanup and Mixed formatting
-turn on. The <strong>Lecture | Dictation</strong> switch next to Import audio sets how recordings are cleaned;
+<p>The defaults are Medium cleanup and Mixed formatting.
+The <strong>Lecture | Dictation</strong> switch next to Import audio sets how recordings are cleaned;
 flipping it re-cleans the selected lecture. <strong>Clean up</strong> and <strong>Format</strong> switch a lecture
 to another level or style (the style applies to Notes and Summary);
 the other note and summary styles are prepared in the background, so those switches are instant.

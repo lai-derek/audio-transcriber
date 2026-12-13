@@ -40,23 +40,32 @@ def usable(result: SavedResult) -> bool:
     return result.current_prompt and result.source_available
 
 
-def find_cleanup(results: list[SavedResult], level: str, mode: str) -> SavedResult | None:
+def find_cleanup(
+    results: list[SavedResult], level: str, mode: str, edit: str | None = None
+) -> SavedResult | None:
     """The newest usable cleanup at `level`; `results` comes from saved_results(..., "ai")."""
-    return next((r for r in results if r.style == level and r.mode == mode and usable(r)), None)
+    return next(
+        (
+            r
+            for r in results
+            if r.style == level and r.mode == mode and r.source_revision_id == edit and usable(r)
+        ),
+        None,
+    )
 
 
 def find_derived(
-    results: list[SavedResult], ai_revision: str | None, style: str | None = None
+    results: list[SavedResult],
+    ai_revision: str | None,
+    style: str | None = None,
+    source: str = "ai",
 ) -> SavedResult | None:
-    """The newest usable notes (or summary) made from that cleanup, in `style` if given.
-    Without a cleanup, notes made directly from the original transcript."""
+    """Find the newest result matching the source layer, revision and requested style."""
     for result in results:
         # Summaries made before styles existed were outlines (structured).
         if style is not None and (result.style or "structured") != style or not usable(result):
             continue
-        if ai_revision is not None and result.source_revision_id == ai_revision:
-            return result
-        if ai_revision is None and result.source_layer in ("raw", "balanced"):
+        if result.source_layer == source and result.source_revision_id == ai_revision:
             return result
     return None
 
@@ -139,7 +148,8 @@ def background_plan(
     for level in LEVELS if levels else ():
         if level == current.get("style"):
             continue
-        saved = find_cleanup(cleanups, level, mode)
+        edit = current.get("source_revision_id")
+        saved = find_cleanup(cleanups, level, mode, edit)
         if saved is None:
             # Its note styles and summary are planned once this cleanup is saved.
             jobs.append(
@@ -157,6 +167,7 @@ def background_plan(
                     "--summary",
                     "off",
                     "--save-only",
+                    *(["--edited-revision", edit] if edit else []),
                 ]
             )
         else:

@@ -42,8 +42,10 @@ Every lecture keeps separate versions, so a later step never overwrites an
 earlier one:
 
 - **Original** (raw) and **Balanced** are written once.
-- **Edited** holds typed corrections to Original as numbered revisions with the
-  source hash; a stale editor cannot overwrite a newer revision.
+- **Edited** holds typed corrections to Original as revisions with the source
+  hash. A multi-segment edit publishes one pointer after all its revision files
+  are written. Generated results record the source layer and revision so that
+  an earlier result cannot stand in for a new correction.
 - **Transcript** (AI cleanup), **Notes**, and **Summary** each keep the latest
   complete result plus a history of earlier ones. Results for each cleanup level
   and notes style are saved, so switching between them is instant.
@@ -98,8 +100,10 @@ selected models and exit when the app closes or their input pipe closes. When
 lecture and dictation use the same speech model, each process can hold its own
 copy while both are active. Turning AI off unloads its model. Uninstalling it
 restarts the lecture worker and deletes the files between processes. Jobs check
-a stop file between cuts or text blocks, so **Pause** stops safely and **Resume**
-continues from the last checkpoint.
+a stop file between cuts or text blocks. Speech resumes at the last checkpoint.
+For foreground AI work the desktop saves the current step and any follow-ups
+in the lecture's `pending-ai.json`. Resume restarts that step after checking the
+current AI setting and model availability. The final successful step clears the file.
 
 Live dictation captures native PCM with Qt (`desktop_dictation.py`). Once a
 model-sized window is available, the speech worker reads the flushed frames,

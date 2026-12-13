@@ -243,7 +243,7 @@ class ModelDialog(QDialog):
         ai_row.addWidget(self.uninstall_ai)
         layout.addLayout(ai_row)
         buttons = QHBoxLayout()
-        self.download = QPushButton("Download")
+        self.download = QPushButton("Download or repair")
         self.download.clicked.connect(self.start)
         buttons.addWidget(self.download)
         self.remove = QPushButton("Remove…")
@@ -284,8 +284,10 @@ class ModelDialog(QDialog):
             item = self.models.item(row)
             model_id = str(item.data(Qt.ItemDataRole.UserRole))
             state = (
-                " · Installed"
+                " · Files present"
                 if self.owner.model_installed(model_id)
+                else " · Needs repair"
+                if (self.owner.model_root / model_id).exists()
                 else " · Partly downloaded"
                 if partial_download(self.owner.model_root, model_id)
                 else ""
@@ -325,7 +327,7 @@ class ModelDialog(QDialog):
 
     def downloading(self, model_id: str) -> bool:
         """Whether the running download will still fetch (or is fetching) this model."""
-        if not self.task or model_id in self.skipped:
+        if not self.task or self.task.cancelled.is_set() or model_id in self.skipped:
             return False
         queue = self.queue
         return model_id in queue[queue.index(self.current) if self.current in queue else 0 :]
@@ -422,7 +424,7 @@ class ModelDialog(QDialog):
         self.detail.setText(
             f"{spec.id}\nLicense: {spec.license}. "
             + (
-                "Download checks or repairs these files. Replaced files are kept in a "
+                "Download or repair verifies these files. Replaced files are kept in a "
                 ".previous- folder. "
                 if (self.owner.model_root / spec.id).is_dir()
                 else ""
@@ -509,12 +511,14 @@ class ModelDialog(QDialog):
         self.status.setText(f"Checking the files for {name}…" if active else f"Downloading {name}…")
 
     def installed(self, model_id: str) -> None:
+        self.owner.damaged_models.discard((self.owner.model_root, model_id))
         self.model_item(model_id).setCheckState(Qt.CheckState.Unchecked)
         if MANIFEST[model_id].task == "speech":
             selected = str(self.owner.model.currentData() or "")
             if not self.owner.model_installed(selected):
                 self.owner.model.setCurrentIndex(self.owner.model.findData(model_id))
             self.owner.adopt_default_speech()
+            QTimer.singleShot(0, self.owner._next_import)
         else:
             self.owner.enable_ai_defaults()  # Nothing changes while AI features are off.
         self.owner._save_settings()
@@ -525,6 +529,16 @@ class ModelDialog(QDialog):
     def failed(self, message: str) -> None:
         self.status.setText(f"{model_label(self.current)}: {message}")
         self.owner.status.setText(f"Model download did not finish. {message}")
+        if not self.owner.exiting:
+            self.stop_waiting()
+
+    def stop_waiting(self) -> None:
+        if self.owner.pending_setup_ai:
+            self.owner.pending_setup_ai.clear()
+            self.owner._save_ai_setting()
+            self.owner.refresh()
+        if not self.owner.model.currentData():
+            self.owner._stop_import_queue()
 
     def all_installed(self, done: list[str]) -> None:
         self.status.setText(
@@ -551,6 +565,7 @@ class ModelDialog(QDialog):
         """Stop by choice: keep the progress, and do not restart setup automatically."""
         if self.task:
             self.task.cancelled.set()
+            self.stop_waiting()
             self.status.setText("Stopping download…")
             self.owner.finish_model_setup()
 

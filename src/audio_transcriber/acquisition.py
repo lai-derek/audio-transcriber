@@ -694,8 +694,8 @@ def _fetch_ranges(
     parts.unlink(missing_ok=True)
 
 
-def verify_installed(models_root: Path, spec: ModelSpec) -> Path | None:
-    """Return the install directory when complete and intact; otherwise None."""
+def check_model_files(models_root: Path, spec: ModelSpec) -> Path | None:
+    """Check the installed layout and sizes without reading weights on the UI thread."""
     final_dir = models_root / spec.id
     if not final_dir.is_dir():
         return None
@@ -708,11 +708,21 @@ def verify_installed(models_root: Path, spec: ModelSpec) -> Path | None:
             return None
         if path.stat().st_size != expected.size:
             raise AcquisitionError(f"installed {expected.name} has an unexpected size")
-        if _sha256(path) != expected.sha256:
-            raise AcquisitionError(f"installed {expected.name} fails its integrity check")
     extra = {p.name for p in final_dir.iterdir()} - {f.name for f in spec.files}
     if extra:
         raise AcquisitionError(f"installed model contains unexpected files: {sorted(extra)}")
+    return final_dir
+
+
+def verify_installed(models_root: Path, spec: ModelSpec) -> Path | None:
+    final_dir = check_model_files(models_root, spec)
+    if final_dir is not None:
+        for expected in spec.files:
+            if _sha256(final_dir / expected.name) != expected.sha256:
+                raise AcquisitionError(
+                    f"{spec.id} fails its integrity check ({expected.name}). "
+                    "Use Download or repair in Manage models."
+                )
     return final_dir
 
 

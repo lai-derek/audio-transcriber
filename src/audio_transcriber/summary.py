@@ -273,13 +273,14 @@ def summarize_session(
     publish: bool = True,
     source_revision: str | None = None,
     style: str = "structured",
+    source_layer: str | None = None,
 ) -> Path:
     """Summarize the current cleanup or speech transcript in the chosen layout.
 
     source_revision summarizes a saved AI cleanup instead; publish=False keeps the
     result in history only.
     """
-    from .versions import read_saved, save_result, saved_path
+    from .versions import generation_source, save_result
 
     if style not in STYLES:
         raise CleanupError("summary style must be prose, mixed, or structured")
@@ -288,16 +289,14 @@ def summarize_session(
         raise CleanupError("finish transcription before summarizing")
     cancelled = cancel_requested or (lambda: False)
     directory = store.session_dir(session_id)
-    if source_revision:
-        source_layer = "ai"
-        source_path = saved_path(store, session_id, "ai", source_revision)
-        source = read_saved(source_path)
-    else:
-        source_layer = (
-            "ai" if (directory / "ai-transcript.json").is_file() else session.speech_layer
-        )
-        source_path = directory / f"{source_layer}-transcript.json"
-        source = store.load_transcript(session_id, source_layer)
+    source_layer = source_layer or (
+        "ai"
+        if source_revision or (directory / "ai-transcript.json").is_file()
+        else session.speech_layer
+    )
+    source_path, source, revision = generation_source(
+        store, session_id, source_layer, source_revision
+    )
     source_hash = sha256_file(source_path)
     text = "\n".join(segment.text for segment in source.segments)
     parts = split_text(text, PART_CHARS)
@@ -383,7 +382,7 @@ def summarize_session(
         "style": style,
         "source_layer": source_layer,
         "source_sha256": source_hash,
-        "source_revision_id": (source.transformation or {}).get("revision_id"),
+        "source_revision_id": revision,
         "source_provenance": source.provenance.__dict__,
         "model_revision": spec.revision,
         "model_integrity": spec.integrity,

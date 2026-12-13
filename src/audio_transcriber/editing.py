@@ -153,6 +153,26 @@ def save_segment_edit(
     base_layer: str,
     expected_revision: str | None,
 ) -> EditRevision:
+    return save_segment_edits(
+        store,
+        session_id,
+        [(segment_index, text, uncertain)],
+        base_layer=base_layer,
+        expected_revision=expected_revision,
+    )
+
+
+def save_segment_edits(
+    store: SessionStore,
+    session_id: str,
+    changes: list[tuple[int, str, bool]],
+    *,
+    base_layer: str,
+    expected_revision: str | None,
+) -> EditRevision:
+    """Publish all changes from one document together, keeping per-segment history."""
+    if not changes:
+        raise EditError("No changed segments to save")
     if base_layer not in ("raw", "balanced"):
         raise EditError("Start an Edited version from Raw or Balanced")
     folder = store.session_dir(session_id) / "edits"
@@ -174,36 +194,40 @@ def save_segment_edit(
                 raise EditError("An Edited version already exists with a different source layer")
             transcript = previous.transcript
             base_hash = previous.base_sha256
-        if not 0 <= segment_index < len(transcript.segments):
-            raise EditError("Select a valid transcript segment")
-        old = transcript.segments[segment_index]
-        text = text.strip()
-        if text == old.text and uncertain == old.uncertain:
-            raise EditError("No text or uncertainty change to save")
-        segments = list(transcript.segments)
-        segments[segment_index] = Segment(old.start, old.end, text, None, uncertain)
-        edited = Transcript(tuple(segments), transcript.provenance, utc_now())
-        new_revision = uuid.uuid4().hex
-        if (folder / f"{new_revision}.json").exists():
-            raise FileExistsError("Edit revision already exists; retry saving")
-        record = EditRevision(new_revision, revision, base_layer, base_hash, segment_index, edited)
-        atomic_json(
-            folder / f"{new_revision}.json",
-            {
-                "schema_version": 1,
-                "session_id": session_id,
-                "revision": new_revision,
-                "parent": revision,
-                "base_layer": base_layer,
-                "base_sha256": base_hash,
-                "changed_segment": segment_index,
-                "created_at": edited.created_at,
-                "provenance": asdict(edited.provenance),
-                "segments": [asdict(segment) for segment in edited.segments],
-                "author": "user",
-                "operation": "manual-segment-edit",
-            },
-        )
+        for segment_index, text, uncertain in changes:
+            if not 0 <= segment_index < len(transcript.segments):
+                raise EditError("Select a valid transcript segment")
+            old = transcript.segments[segment_index]
+            text = text.strip()
+            if text == old.text and uncertain == old.uncertain:
+                raise EditError("No text or uncertainty change to save")
+            segments = list(transcript.segments)
+            segments[segment_index] = Segment(old.start, old.end, text, None, uncertain)
+            edited = Transcript(tuple(segments), transcript.provenance, utc_now())
+            new_revision = uuid.uuid4().hex
+            if (folder / f"{new_revision}.json").exists():
+                raise FileExistsError("Edit revision already exists; retry saving")
+            record = EditRevision(
+                new_revision, revision, base_layer, base_hash, segment_index, edited
+            )
+            atomic_json(
+                folder / f"{new_revision}.json",
+                {
+                    "schema_version": 1,
+                    "session_id": session_id,
+                    "revision": new_revision,
+                    "parent": revision,
+                    "base_layer": base_layer,
+                    "base_sha256": base_hash,
+                    "changed_segment": segment_index,
+                    "created_at": edited.created_at,
+                    "provenance": asdict(edited.provenance),
+                    "segments": [asdict(segment) for segment in edited.segments],
+                    "author": "user",
+                    "operation": "manual-segment-edit",
+                },
+            )
+            revision, transcript = new_revision, edited
         # Publish only after the full immutable revision exists. If this write
         # fails, the prior pointer/history remain valid; the new file is an orphan.
         session.edited_transcript = f"edits/{new_revision}.json"

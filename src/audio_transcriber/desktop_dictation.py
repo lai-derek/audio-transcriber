@@ -544,6 +544,8 @@ class DictationWindow(QDialog):
         self.records: list[dict[str, Any]] = []
         self.load_microphones()
         self._load_settings()
+        self.preferred_cleanup = choice(self.cleanup)
+        self.cleanup.currentIndexChanged.connect(self._remember_cleanup)
         self._fill_rules()
         self.keep_days.currentIndexChanged.connect(self._keep_days_changed)
         self._refresh_history()
@@ -596,12 +598,16 @@ class DictationWindow(QDialog):
         except (OSError, ValueError, AttributeError, RecursionError) as error:
             self.status.setText(f"Could not load dictation settings: {error}")
 
+    def _remember_cleanup(self) -> None:
+        self.preferred_cleanup = choice(self.cleanup)
+
     def _save_settings(self, *, retention_days: int | None = None) -> None:
         value: dict[str, object] = {
             name: choice(getattr(self, name))
             for name in ("model", "device", "cleanup", "cleanup_model", "cleanup_device")
         }
         value["mode"] = self.mode.currentText()
+        value["cleanup"] = self.preferred_cleanup
         value["hotkey"] = self.hotkey_text.text()
         value["speech_hotkey"] = self.speech_key.text()
         value["microphone"] = bytes(self.microphone.currentData() or b"").hex()
@@ -703,8 +709,9 @@ class DictationWindow(QDialog):
             if not self.owner.ai_enabled
             else "Download the AI cleanup model from Manage models first."
         )
-        if not cleanup_ready and not self.busy:
-            select(self.cleanup, "off")
+        if not self.busy:
+            with QSignalBlocker(self.cleanup):
+                select(self.cleanup, self.preferred_cleanup if cleanup_ready else "off")
         for widget in (self.rules, self.add_rule, self.restore_rules):
             widget.setEnabled(not self.busy and cleanup_ready)
         self.remove_rule.setEnabled(
@@ -1106,6 +1113,8 @@ class DictationWindow(QDialog):
         if self.state != "processing":
             return
         self._read_output()
+        if code:
+            self.owner._check_model_failure(self.output or worker_error)
         text = raw = ""
         snippet = False
         error = ""

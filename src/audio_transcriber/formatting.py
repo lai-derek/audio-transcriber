@@ -357,24 +357,18 @@ def format_session(
     source_revision formats a saved (not current) AI cleanup; publish=False keeps
     the result in history only, so background runs never replace what is shown.
     """
-    from .versions import read_saved, save_result, saved_path
+    from .versions import generation_source, save_result
 
-    if style not in STYLES or source_layer not in ("raw", "balanced", "ai"):
+    if style not in STYLES or source_layer not in ("raw", "balanced", "ai", "edited"):
         raise CleanupError("invalid formatting style or source layer")
-    if source_revision and source_layer != "ai":
-        raise CleanupError("a saved source revision must be an AI cleanup")
     if store.load_session(session_id).status != "ready":
         raise CleanupError("finish transcription before formatting")
     if style != "prose" and model is None:
         raise CleanupError("structured formatting requires a downloaded text model")
     cancelled = cancel_requested or (lambda: False)
-    directory = store.session_dir(session_id)
-    if source_revision:
-        source_path = saved_path(store, session_id, "ai", source_revision)
-        source = read_saved(source_path)
-    else:
-        source_path = directory / f"{source_layer}-transcript.json"
-        source = store.load_transcript(session_id, source_layer)
+    source_path, source, revision = generation_source(
+        store, session_id, source_layer, source_revision
+    )
     source_hash = sha256_file(source_path)
     uses_model = style != "prose"
     groups = notes_blocks(source.segments) if uses_model else source_blocks(source.segments)
@@ -426,7 +420,7 @@ def format_session(
         "style": style,
         "source_layer": source_layer,
         "source_sha256": source_hash,
-        "source_revision_id": (source.transformation or {}).get("revision_id"),
+        "source_revision_id": revision,
         "source_provenance": source.provenance.__dict__,
         "device_fallback": getattr(model, "fallback_reason", None) if uses_model else None,
         "timing": "source block intervals; notes are not aligned subtitles",

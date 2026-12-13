@@ -21,6 +21,7 @@ The DevTools connection is a pair of anonymous pipes inherited by the browser
 from __future__ import annotations
 
 import json
+import ntpath
 import os
 import re
 import shutil
@@ -329,7 +330,7 @@ def _ffmpeg_input(url: str, headers: RequestHeaders) -> Iterator[tuple[str, Requ
 def safe_filename(title: str, fallback: str = "Linked recording") -> str:
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", title)
     name = re.sub(r"\s+", " ", name).strip(" .")[:80].strip(" .")
-    if not name or name.split(".")[0].upper() in {"CON", "PRN", "AUX", "NUL"}:
+    if not name or ntpath.isreserved(name):
         return fallback
     return name
 

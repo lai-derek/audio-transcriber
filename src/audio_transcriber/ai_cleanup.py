@@ -955,6 +955,7 @@ def cleanup_session(
     cancel_requested: Callable[[], bool] | None = None,
     progress: Callable[[int, int], None] | None = None,
     publish: bool = True,
+    source_revision: str | None = None,
 ) -> Path:
     """Clean the speech transcript. publish=False keeps the result in history only."""
     spec = get_spec(model_id)
@@ -963,10 +964,13 @@ def cleanup_session(
     session = store.load_session(session_id)
     if session.status != "ready":
         raise CleanupError("finish transcription before running AI cleanup")
-    source_layer = session.speech_layer
-    source_path = store.session_dir(session_id) / f"{source_layer}-transcript.json"
+    from .versions import generation_source, save_result
+
+    source_layer = "edited" if source_revision else session.speech_layer
+    source_path, source, revision = generation_source(
+        store, session_id, source_layer, source_revision
+    )
     source_hash = sha256_file(source_path)
-    source = store.load_transcript(session_id, source_layer)
     output, records = clean_segments(
         source.segments, model, mode, style, cancel_requested, progress
     )
@@ -982,6 +986,7 @@ def cleanup_session(
         "mode": mode,
         "style": style,
         "source_layer": source_layer,
+        "source_revision_id": revision,
         "source_sha256": source_hash,
         "speech_provenance": source.provenance.__dict__,
         "model_revision": spec.revision,
@@ -1010,8 +1015,6 @@ def cleanup_session(
         "segments": [s.__dict__ for s in output],
         "transformation": metadata,
     }
-    from .versions import save_result
-
     # Publish only a complete result. Older versions and raw data stay recoverable.
     return save_result(store, session_id, "ai", payload, publish)
 

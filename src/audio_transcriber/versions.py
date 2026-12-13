@@ -105,6 +105,31 @@ def read_saved(path: Path) -> Transcript:
     )
 
 
+def generation_source(
+    store: SessionStore, session_id: str, layer: str, revision: str | None = None
+) -> tuple[Path, Transcript, str | None]:
+    """Resolve one immutable edit or saved cleanup, or the requested current layer."""
+    directory = store.session_dir(session_id)
+    if layer == "edited":
+        from .editing import load_revision
+
+        edit = load_revision(store, session_id, revision)
+        return directory / "edits" / f"{edit.revision}.json", edit.transcript, edit.revision
+    if revision:
+        if layer != "ai":
+            raise CleanupError("a saved source revision must be an AI cleanup or an edit")
+        path = saved_path(store, session_id, layer, revision)
+        return path, read_saved(path), revision
+    if layer not in ("raw", "balanced", "ai"):
+        raise CleanupError("unknown transcript source")
+    transcript = store.load_transcript(session_id, layer)
+    return (
+        directory / f"{layer}-transcript.json",
+        transcript,
+        (transcript.transformation or {}).get("revision_id"),
+    )
+
+
 def _prompt_versions() -> dict[str, str]:
     from .ai_cleanup import PROMPT_VERSION as CLEANUP
     from .formatting import PROMPT_VERSION as FORMAT
@@ -177,6 +202,10 @@ def saved_results(store: SessionStore, session_id: str, layer: str) -> list[Save
         if source_layer == "ai" and source_revision:
             # A saved cleanup stays usable while its history entry exists.
             available = (directory / HISTORY["ai"] / f"{source_revision}.json").is_file()
+        elif source_layer == "edited" and source_revision:
+            available = (
+                _hash_or_none(directory / "edits" / f"{source_revision}.json") == source_hash
+            )
         else:
             if source_layer not in source_hashes:
                 source_hashes[source_layer] = _hash_or_none(
