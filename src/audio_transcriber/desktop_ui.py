@@ -1219,6 +1219,8 @@ class LectureWindow(QMainWindow):
         return self.processing or bool(self.setup_dialog and self.setup_dialog.task)
 
     def model_installed(self, model_id: str) -> bool:
+        if self.setup_dialog and model_id in self.setup_dialog.pending_installs:
+            return False
         spec = MANIFEST.get(model_id)
         if spec is None or (self.model_root, model_id) in self.damaged_models:
             return False

@@ -196,6 +196,9 @@ class ModelDialog(QDialog):
         # no longer wanted (AI features turned off): skipped, or stopped if under way.
         self.queue: list[str] = []
         self.skipped: set[str] = set()
+        # New files can appear before the UI receives the worker's downloaded
+        # signal. Keep those models unavailable until installed() restores settings.
+        self.pending_installs: set[str] = set()
         self.setWindowTitle("Manage models")
         self.resize(560, 340)
         layout = QVBoxLayout(self)
@@ -337,6 +340,8 @@ class ModelDialog(QDialog):
         self.skipped.discard(model_id)
         if self.task:
             if model_id not in self.queue:
+                if not self.owner.model_installed(model_id):
+                    self.pending_installs.add(model_id)
                 self.queue.append(model_id)  # The running loop reaches it.
             return
         for row in range(self.models.count()):
@@ -450,6 +455,7 @@ class ModelDialog(QDialog):
             return
         root = self.owner.model_root
         self.queue, self.skipped = queue, set()
+        self.pending_installs = {m for m in queue if not self.owner.model_installed(m)}
         skipped = self.skipped
 
         def run(task: DownloadTask) -> list[str]:
@@ -511,6 +517,7 @@ class ModelDialog(QDialog):
         self.status.setText(f"Checking the files for {name}…" if active else f"Downloading {name}…")
 
     def installed(self, model_id: str) -> None:
+        self.pending_installs.discard(model_id)
         self.owner.damaged_models.discard((self.owner.model_root, model_id))
         self.model_item(model_id).setCheckState(Qt.CheckState.Unchecked)
         if MANIFEST[model_id].task == "speech":
@@ -552,6 +559,7 @@ class ModelDialog(QDialog):
 
     def finished_task(self) -> None:
         task, self.task = self.task, None
+        self.pending_installs.clear()
         if task:
             task.deleteLater()
         self.models.setEnabled(True)

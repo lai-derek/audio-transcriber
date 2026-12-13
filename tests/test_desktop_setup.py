@@ -52,7 +52,7 @@ def wait(app, predicate):
     assert predicate()
 
 
-def fake_downloads(monkeypatch, calls, fail=None, before_install=None):
+def fake_downloads(monkeypatch, calls, fail=None, before_install=None, after_install=None):
     """Install the manifest's file names (empty) instead of downloading."""
     from audio_transcriber.acquisition import MANIFEST, AcquisitionError
 
@@ -66,6 +66,8 @@ def fake_downloads(monkeypatch, calls, fail=None, before_install=None):
         folder.mkdir(parents=True, exist_ok=True)
         for entry in MANIFEST[model_id].files:
             (folder / entry.name).touch()
+        if after_install:
+            after_install(model_id)
         progress(4, 4)
         return folder
 
@@ -91,6 +93,8 @@ def test_speech_finishes_before_optional_model(tmp_path, three_second_wav, monke
     owner = LectureWindow(data)
     owner.background_enabled = False
     release = threading.Event()
+    files_ready = threading.Event()
+    notify_ui = threading.Event()
 
     def hold(model_id, cancelled):
         if model_id == DEFAULT_MODEL:
@@ -98,7 +102,14 @@ def test_speech_finishes_before_optional_model(tmp_path, three_second_wav, monke
                 if cancelled():
                     raise DownloadInterrupted("stopped")
 
-    fake_downloads(monkeypatch, [], DEFAULT_MODEL if outcome == "failed" else None, hold)
+    def before_notification(model_id):
+        if outcome == "restart" and model_id == DEFAULT_MODEL:
+            files_ready.set()
+            assert notify_ui.wait(10)
+
+    fake_downloads(
+        monkeypatch, [], DEFAULT_MODEL if outcome == "failed" else None, hold, before_notification
+    )
     use_fixture_model(monkeypatch, owner, tmp_path, NOTES_FIXTURE)
     try:
         owner.first_launch()
@@ -126,6 +137,13 @@ def test_speech_finishes_before_optional_model(tmp_path, three_second_wav, monke
             owner.first_launch()
             dialog = owner.setup_dialog
         release.set()
+        if outcome == "restart":
+            # Let the startup timer run after the files land but before the
+            # download worker tells the UI to restore the saved import settings.
+            assert files_ready.wait(10)
+            app.processEvents()
+            assert owner.pending_setup_ai == [sid] and not owner.processing
+            notify_ui.set()
         wait(
             app, lambda: dialog.task is None and not owner.processing and not owner.pending_setup_ai
         )
@@ -144,6 +162,7 @@ def test_speech_finishes_before_optional_model(tmp_path, three_second_wav, monke
             assert choice(owner.cleanup_style) == "off" and choice(owner.format_style) == "prose"
     finally:
         release.set()
+        notify_ui.set()
         wait(app, lambda: not owner.busy)
         owner.close()
 
