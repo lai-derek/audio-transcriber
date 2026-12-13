@@ -11,6 +11,21 @@ import pytest
 STUB_DIR = Path(__file__).parent / ".stubs"
 
 
+@pytest.fixture
+def tiny_desktop_models(monkeypatch):
+    """Use empty synthetic weights for the desktop's manifest-size checks."""
+    from dataclasses import replace
+
+    from audio_transcriber import desktop_ui
+    from audio_transcriber.acquisition import check_model_files
+
+    def check(root, spec):
+        files = tuple(replace(entry, size=0) for entry in spec.files)
+        return check_model_files(root, replace(spec, files=files))
+
+    monkeypatch.setattr(desktop_ui, "check_model_files", check)
+
+
 def enable_python_stub_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
     """Launch test decoder scripts through Python where shebangs are not executable."""
     if os.name != "nt":

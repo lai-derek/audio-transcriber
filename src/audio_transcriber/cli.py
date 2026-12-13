@@ -129,13 +129,16 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="summary layout (default: the --formatting style, or structured when off)",
     )
+    cleanup.add_argument(
+        "--edited-revision", help="use this saved transcript correction as the source"
+    )
     add_save_only_argument(cleanup)
 
     formatting = subparsers.add_parser(
         "format", help="save a complete transcript with a separate layout"
     )
     formatting.add_argument("session_id")
-    formatting.add_argument("--source", choices=("raw", "balanced", "ai"), default="ai")
+    formatting.add_argument("--source", choices=("raw", "balanced", "ai", "edited"), default="ai")
     formatting.add_argument("--style", choices=FORMAT_STYLES, default="prose")
     formatting.add_argument("--model", default=DEFAULT_MODEL)
     formatting.add_argument("--device", choices=("AUTO", "CPU", "GPU", "NPU"), default="AUTO")
@@ -144,6 +147,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     summary = subparsers.add_parser("summarize", help="save a written summary of a session")
     summary.add_argument("session_id")
+    summary.add_argument("--source", choices=("raw", "balanced", "ai", "edited"))
     summary.add_argument("--model", default=DEFAULT_MODEL)
     summary.add_argument("--device", choices=("AUTO", "CPU", "GPU", "NPU"), default="AUTO")
     summary.add_argument("--stop-file", type=Path, default=None)
@@ -253,7 +257,7 @@ def add_save_only_argument(parser: argparse.ArgumentParser, source_revision: boo
         parser.add_argument(
             "--source-revision",
             default=None,
-            help="use this saved AI cleanup (a revision id) instead of the current one",
+            help="use a saved revision ID from the ai or edited source",
         )
 
 
@@ -740,6 +744,7 @@ def run_cleanup(args: argparse.Namespace, store: SessionStore, data_dir: Path) -
             save_only,
             getattr(args, "source_revision", None),
             getattr(args, "style", "structured"),
+            getattr(args, "source", None),
         )
     if args.command == "cleanup":
         path = cleanup_session(
@@ -753,6 +758,7 @@ def run_cleanup(args: argparse.Namespace, store: SessionStore, data_dir: Path) -
             cancelled,
             lambda done, total: print(f"cleanup_blocks: {done}/{total}", flush=True),
             publish=not save_only,
+            source_revision=getattr(args, "edited_revision", None),
         )
         transcript = read_saved(path)
         revision = (transcript.transformation or {})["revision_id"]
@@ -764,8 +770,8 @@ def run_cleanup(args: argparse.Namespace, store: SessionStore, data_dir: Path) -
         records = (transcript.transformation or {}).get("blocks", [])
         if any(record["used_source"] for record in records):
             print("Some blocks retained source text after validation warnings; review the result.")
-        # A saved-only cleanup is not current, so later steps read it by revision.
-        source_revision = revision if save_only else None
+        # Keep both follow-up steps tied to this exact cleanup.
+        source_revision = revision
         status = 0
         if getattr(args, "formatting", "off") != "off":
             format_args = argparse.Namespace(
@@ -852,6 +858,7 @@ def run_summary(
     save_only: bool = False,
     source_revision: str | None = None,
     style: str = "structured",
+    source_layer: str | None = None,
 ) -> int:
     print("work_stage: summarize", flush=True)
     path = summarize_session(
@@ -865,6 +872,7 @@ def run_summary(
         publish=not save_only,
         source_revision=source_revision,
         style=style,
+        source_layer=source_layer,
     )
     info = read_saved(path).transformation or {}
     print(f"Summary ready: {path}")

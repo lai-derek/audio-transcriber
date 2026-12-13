@@ -24,6 +24,8 @@ from audio_transcriber.editing import revision_history  # noqa: E402
 from audio_transcriber.models import Segment  # noqa: E402
 from audio_transcriber.storage import sha256_file  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("tiny_desktop_models")
+
 
 @pytest.fixture(scope="module")
 def app():
@@ -701,6 +703,16 @@ def test_cleanup_progress_names_each_stage_and_keeps_cleanup_when_summary_fails(
     wait_finished(app, window)
     session = next(iter(window.sessions.values()))
     window.job_kind, window.active_id, window.stop_file = "cleanup", session.id, None
+    window.job_arguments = [
+        "cleanup",
+        session.id,
+        "--model",
+        window.cleanup_model.currentData(),
+        "--formatting",
+        "mixed",
+        "--summary",
+        "on",
+    ]
     window.cleanup_written, window.ai_stage = False, ""
     stages = []
     for line in (
@@ -717,6 +729,8 @@ def test_cleanup_progress_names_each_stage_and_keeps_cleanup_when_summary_fails(
     window._finished(1, QProcess.ExitStatus.NormalExit)
     assert window.status.text().startswith("AI cleanup is ready. The summary failed")
     assert "Write a summary" in window.status.text()
+    marker = window.store.session_dir(session.id) / "pending-ai.json"
+    assert PausedAIJob.read(marker, session.id).arguments[:2] == ["summarize", session.id]
 
 
 def test_ai_job_on_the_cpu_after_a_gpu_failure_says_so(window):
@@ -1705,6 +1719,7 @@ def test_stopped_transcription_and_paused_ai_step_offer_resume(window):
     done = Session(id="done", title="Done", status="ready", source_audio="")
     assert not window.resumable(done)
     window.paused_jobs["done"] = PausedAIJob(["summarize", "done", "--model", "m"], [], "", "AUTO")
+    install_cleanup_placeholder(window)
     assert window.resumable(done)
     assert window.status_label(done) == "Ready · AI step paused"
 
@@ -3076,3 +3091,267 @@ def test_dictation_history_setting_and_clear_now(app, window, dictation, monkeyp
     dictation.keep_days.setCurrentIndex(dictation.keep_days.findData(0))
     write_take(dictation.root, "ancient", now - timedelta(days=4000))
     assert window.prune_dictation() == 0  # Never.
+
+
+def test_separator_draft_survives_navigation_export_and_save_failure(
+    app, window, three_second_wav, tmp_path, monkeypatch
+):
+    from PySide6.QtGui import QTextCursor
+
+    from audio_transcriber import editing
+
+    for _ in range(2):
+        window.start_import(three_second_wav)
+        wait_finished(app, window)
+    sid = window.selected_id()
+    store = window.store
+    raw = store.session_dir(sid) / "raw-transcript.json"
+    payload = json.loads(raw.read_text("utf-8"))
+    payload["segments"] = [
+        {"start": 0, "end": 1, "text": "First"},
+        {"start": 1, "end": 3, "text": "Second"},
+    ]
+    raw.write_text(json.dumps(payload), encoding="utf-8")
+    window.rendered_key = None
+    window.show_selected()
+    cursor = QTextCursor(window.transcript.document().findBlockByNumber(1))
+    cursor.insertText("Professor Okafor")
+    draft = window.transcript.toPlainText()
+    destination = tmp_path / "corrected.txt"
+    asked = []
+
+    def choose(*args):
+        asked.append(args[2])
+        return str(destination), ""
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", choose)
+    window.export_as("text")
+    window.library.setCurrentRow(1 - window.library.currentRow())
+    assert window.selected_id() == sid
+    assert not window.close()
+    assert window.dirty and window.transcript.toPlainText() == draft
+    assert not asked and not destination.exists()
+    assert not store.load_session(sid).edited_transcript
+    corrected = draft.replace("First\nProfessor Okafor\n", "First Professor Okafor\n\n")
+    window.transcript.setPlainText(corrected.replace("Second", "Corrected second"))
+    real_write = editing.atomic_json
+    writes = []
+
+    def fail_second(path, value):
+        writes.append(path)
+        if len(writes) == 2:
+            raise OSError("disk full")
+        real_write(path, value)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(editing, "atomic_json", fail_second)
+        assert not window._save_edits() and window.dirty
+        assert not store.load_session(sid).edited_transcript
+    window.export_as("text")
+    assert "Professor Okafor" in destination.read_text("utf-8")
+    assert "Edited" in asked[0] and window._layer() == "Edited"
+    window.close()
+    reopened = LectureWindow(store.data_dir)
+    try:
+        assert "Corrected second" in reopened.transcript.toPlainText()
+        assert "Professor Okafor" in reopened.transcript.toPlainText()
+        assert store.load_transcript(sid, "raw").segments[0].text == "First"
+    finally:
+        reopened.close()
+
+
+def test_batch_import_rejected_without_model_and_failed_start_keeps_no_stale_tail(
+    app, window, three_second_wav, tmp_path, monkeypatch
+):
+    from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
+    from PySide6.QtGui import QDropEvent
+
+    files = [tmp_path / f"{letter}.wav" for letter in "ABC"]
+    for path in files:
+        path.write_bytes(three_second_wav.read_bytes())
+    window.model.setCurrentIndex(0)
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile(str(path)) for path in files[:2]])
+    drop = QDropEvent(
+        QPointF(),
+        Qt.DropAction.CopyAction,
+        mime,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    window.dropEvent(drop)
+    assert drop.isAccepted() and not window.import_queue
+    assert "select the files again" in window.status.text()
+    select(window.model, "mock")
+
+    def failed():
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(window, "_save_settings", failed)
+        window.queue_imports(files[:2])
+    assert not window.import_queue and "disk full" in window.status.text()
+    window.queue_imports(files[2:])
+    wait_finished(app, window)
+    assert [s.title for s in window.sessions.values()] == ["C.wav"]
+
+
+def test_resume_summary_requires_ai_after_reopen(
+    app, window, three_second_wav, tmp_path, monkeypatch
+):
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    sid = window.selected_id()
+    entered, release = gate_text_model(monkeypatch, window, tmp_path, "summary")
+    install_cleanup_placeholder(window)
+    window.start_summary("mixed")
+    wait_for_file(app, entered)
+    window.pause()
+    release.touch()
+    wait_finished(app, window)
+    window.set_ai_enabled(False)
+    window.resume_selected()
+    assert not window.processing
+    window.close()
+    reopened = LectureWindow(window.store.data_dir, window.model_root)
+    try:
+        assert sid in reopened.paused_jobs and not reopened.resume_button.isEnabled()
+        reopened.resume_selected()
+        path = reopened.store.session_dir(sid) / "summary-transcript.json"
+        assert not reopened.processing and not path.exists()
+        reopened.set_ai_enabled(True)
+        reopened.resume_selected()
+        wait_finished(app, reopened)
+        assert path.is_file() and sid not in reopened.paused_jobs
+        assert not (path.parent / "pending-ai.json").exists()
+    finally:
+        reopened.close()
+
+
+def test_regenerate_from_edited_revision_ignores_older_cache(
+    app, window, three_second_wav, tmp_path, monkeypatch
+):
+    from audio_transcriber.editing import current_revision
+    from audio_transcriber.versions import saved_results
+
+    use_fixture_model(
+        monkeypatch,
+        window,
+        tmp_path,
+        """
+class Fixture:
+    def generate(self, text, mode, style):
+        return "- " + text if mode == "summary" else text
+""",
+    )
+    install_cleanup_placeholder(window)
+    select(window.cleanup_style, "light")
+    select(window.format_style, "prose")
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    sid = window.selected_id()
+    store = window.store
+    raw = store.load_transcript(sid, "raw")
+    window._show_layer("Formatted")
+    window.transcript.setPlainText("My own study notes")
+    assert window._save_edits()
+    window._show_layer("Raw")
+    window.transcript.setPlainText(
+        window.transcript.toPlainText().replace("synthetic transcript", "Professor Okafor")
+    )
+    window.pick_format("prose")
+    wait_finished(app, window)
+    edit = current_revision(store, sid)
+    assert edit
+    for layer in ("formatted", "summary"):
+        t = store.load_transcript(sid, layer)
+        assert "Professor Okafor" in t.text
+        assert t.transformation["source_revision_id"] == edit
+        assert t.transformation["source_layer"] == "edited"
+        assert next(r for r in saved_results(store, sid, layer) if r.is_current).source_available
+    # Switching style on Notes must not reintroduce the old AI cleanup.
+    window._show_layer("Formatted")
+    window.start_summary("mixed")
+    wait_finished(app, window)
+    assert "Professor Okafor" in store.load_transcript(sid, "summary").text
+    window.pick_cleanup("light")
+    wait_finished(app, window)
+    ai = store.load_transcript(sid, "ai")
+    assert ai.transformation["source_revision_id"] == edit
+    assert ai.transformation["source_layer"] == "edited"
+    for layer in ("ai", "formatted", "summary"):
+        assert "Professor Okafor" in store.load_transcript(sid, layer).text
+    assert store.load_transcript(sid, "raw") == raw
+    assert store.load_transcript(sid, "edited").segments[0].start == raw.segments[0].start
+    window._show_layer("Formatted")
+    file = tmp_path / "notes.txt"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (str(file), ""))
+    window.export_as("text")
+    assert "Professor Okafor" in file.read_text("utf-8")
+    assert "My own study notes" in (store.session_dir(sid) / "formatted-user.json").read_text(
+        "utf-8"
+    )
+    window.close()
+    reopened = LectureWindow(store.data_dir)
+    try:
+        assert "Professor Okafor" in reopened.transcript.toPlainText()
+    finally:
+        reopened.close()
+
+
+def test_bad_restart_record_does_not_hide_the_recording(window, app, three_second_wav):
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    sid = window.selected_id()
+    store = window.store
+    window.close()
+    path = store.session_dir(sid) / "pending-ai.json"
+    path.write_text(
+        json.dumps(
+            {
+                "arguments": ["cleanup", sid, "--model", window.cleanup_model.currentData()],
+                "followups": [],
+                "device": "CPU",
+                "keep_layer": "",
+            }
+        ),
+        encoding="utf-8",
+    )
+    reopened = LectureWindow(store.data_dir)
+    try:
+        assert "Could not read the saved processing step" in reopened.status.text()
+        assert not reopened.paused_jobs and not reopened.resume_button.isEnabled()
+        assert "synthetic transcript" in reopened.transcript.toPlainText()
+    finally:
+        reopened.close()
+
+
+def test_export_filename_and_subtitle_timing(window, app, three_second_wav, tmp_path, monkeypatch):
+    use_fixture_model(monkeypatch, window, tmp_path, NOTES_FIXTURE)
+    install_cleanup_placeholder(window)
+    select(window.cleanup_style, "light")
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    session = window.sessions[window.selected_id()]
+    session.title = "Physics: Energy / work?.wav"
+    asked = []
+
+    def choose(*args):
+        asked.append(args[2])
+        return "", ""
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", choose)
+    window._show_layer("Raw")
+    window.export_as("srt")
+    window._show_layer("AI")
+    assert "Approximate" in window.export_actions["srt"].toolTip()
+    window.export_as("srt")
+    window.transcript.setPlainText("My replacement")
+    assert window._save_edits()
+    window.export_as("srt")
+    window.export_as("text")
+    assert asked == [
+        "Physics Energy work - Original.srt",
+        "Physics Energy work - Transcript.srt",
+        "Physics Energy work - Transcript (edited copy).txt",
+    ]

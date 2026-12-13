@@ -23,18 +23,28 @@ speech, then 4.2 GB for AI cleanup. Leave several more GB of disk space free.
 going. If you don't want the AI features, turn off **Settings → AI features**;
 the AI model then isn't downloaded (see [Turn AI off](#turn-ai-off-or-remove-models)).
 
-You can start transcribing as soon as the speech model is ready. If a download
-is interrupted, it continues the next time the app opens. If a model seems
-broken, select it in **Manage models** and click **Download** again.
+You can start transcribing as soon as the speech model is ready. If a transcript
+finishes during the first AI download, you can read and correct it while you
+wait. With the default settings, cleanup, notes, and the summary start
+automatically when the model is ready. Closing the app during setup keeps your
+place. **Stop download** cancels the waiting work. If setup fails, finish the
+download and use **Clean up** on the recording to run those steps.
 
-After the download, everything runs offline.
+If a model says **Needs repair** or won't load, check its box in **Manage
+models** and choose **Download or repair**. The app verifies the files and
+downloads replacements if needed.
+
+Once the models are installed, local files, dictation, AI processing, playback,
+and export work offline. Link imports, downloads, and update checks need internet access.
 
 ## Transcribe a recording
 
 1. Click **Import audio…** and choose a WAV, MP3, M4A, or MP4 file. You can also
    drag files onto the window. Several files import one after another.
 2. Wait for the transcript. **Pause** stops after the current part; select the
-   lecture and click **Resume** to continue later.
+   lecture and click **Resume** to continue later, even after reopening the app.
+   Speech resumes from its last checkpoint. A paused AI step restarts that step
+   and keeps earlier results. To resume an AI step, leave AI features on.
 3. Read and correct the text (see below).
 4. Click **Export** to save it as text, Markdown, subtitles (SRT), or data
    (JSON). **Copy all** copies the version you're looking at.
@@ -53,7 +63,14 @@ The available versions of each lecture appear as tabs:
 | **Summary** | A short overview of the main points. |
 
 Type in Original, Edited, Transcript, Notes, or Summary to correct the text.
-Changes save automatically. **Undo my edits**
+Changes save automatically. On Original and Edited, type after each timestamp
+and leave one blank line between paragraphs. If you see **Not saved**, move any
+text on a separator line into a timestamped paragraph before leaving the tab.
+
+To use your corrections in new results, open **Edited** and choose **Clean up**
+to regenerate the transcript, notes, and summary, or **Format** to generate
+notes directly from Edited. Corrections to a generated Transcript, Notes, or
+Summary are separate copies and only change that document. **Undo my edits**
 brings back the AI's version, and **Revision history** shows earlier edits.
 
 On **Original**, **Words**, or **Edited**, click a line to move the recording there. On
@@ -66,8 +83,10 @@ match gets no link of its own. Summary points that combine several parts of the
 recording often have none. From the keyboard, **Ctrl+Enter** plays from the
 line, passage, heading, or point the text cursor is in, and
 **Ctrl+Space** plays or pauses. The links stay in your edited copy, but
-**Copy all** and exports leave them out. Subtitles need **Original** or
-**Edited** because those keep exact times.
+**Copy all** and exports leave them out. For SRT subtitles, **Original**,
+**Words**, and **Edited** use the source segment times. A generated **Transcript**
+has approximate timing for whole passages. Notes, summaries, and typed copies
+of AI documents have no subtitle timing.
 
 ## AI cleanup, notes, and summaries
 

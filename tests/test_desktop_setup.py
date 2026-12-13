@@ -14,6 +14,8 @@ from audio_transcriber.desktop_setup import choice  # noqa: E402
 from audio_transcriber.desktop_ui import LectureWindow  # noqa: E402
 from audio_transcriber.updates import Release  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("tiny_desktop_models")
+
 PARAKEET = "parakeet-tdt-0.6b-v2-int8"
 SMALL = "whisper-small.en-int4-ov"
 BASE = "whisper-base.en-int4-ov"
@@ -50,22 +52,119 @@ def wait(app, predicate):
     assert predicate()
 
 
-def fake_downloads(monkeypatch, calls, fail=None):
+def fake_downloads(monkeypatch, calls, fail=None, before_install=None, after_install=None):
     """Install the manifest's file names (empty) instead of downloading."""
     from audio_transcriber.acquisition import MANIFEST, AcquisitionError
 
     def download(model_id, root, *, progress, cancelled, checking=None):
         calls.append(model_id)
+        if before_install:
+            before_install(model_id, cancelled)
         if model_id == fail:
             raise AcquisitionError("network down")
         folder = root / model_id
         folder.mkdir(parents=True, exist_ok=True)
         for entry in MANIFEST[model_id].files:
             (folder / entry.name).touch()
+        if after_install:
+            after_install(model_id)
         progress(4, 4)
         return folder
 
     monkeypatch.setattr("audio_transcriber.desktop_setup.download_model", download)
+
+
+@pytest.mark.parametrize(
+    "outcome", ["complete", "restart", "off", "cancel", "failed", "saved choices"]
+)
+def test_speech_finishes_before_optional_model(tmp_path, three_second_wav, monkeypatch, outcome):
+    import threading
+
+    from test_desktop import NOTES_FIXTURE, use_fixture_model
+
+    from audio_transcriber.acquisition import DownloadInterrupted
+    from audio_transcriber.ai_cleanup import DEFAULT_MODEL
+    from audio_transcriber.desktop_setup import select
+
+    app = QApplication.instance() or QApplication([])
+    data = tmp_path / "library"
+    if outcome == "saved choices":
+        write_settings(data, {"cleanup_style": "off", "format_style": "prose"})
+    owner = LectureWindow(data)
+    owner.background_enabled = False
+    release = threading.Event()
+    files_ready = threading.Event()
+    notify_ui = threading.Event()
+
+    def hold(model_id, cancelled):
+        if model_id == DEFAULT_MODEL:
+            while not release.wait(0.02):
+                if cancelled():
+                    raise DownloadInterrupted("stopped")
+
+    def before_notification(model_id):
+        if outcome == "restart" and model_id == DEFAULT_MODEL:
+            files_ready.set()
+            assert notify_ui.wait(10)
+
+    fake_downloads(
+        monkeypatch, [], DEFAULT_MODEL if outcome == "failed" else None, hold, before_notification
+    )
+    use_fixture_model(monkeypatch, owner, tmp_path, NOTES_FIXTURE)
+    try:
+        owner.first_launch()
+        dialog = owner.setup_dialog
+        wait(app, lambda: dialog.current == DEFAULT_MODEL and owner.model.currentData() == PARAKEET)
+        owner.model.addItem("Fixture", "mock")
+        select(owner.model, "mock")
+        owner.queue_imports([three_second_wav])
+        wait(app, lambda: bool(owner.sessions) and not owner.processing)
+        sid = owner.selected_id()
+        directory = owner.store.session_dir(sid)
+        assert (directory / "raw-transcript.json").is_file()
+        if outcome != "saved choices":
+            assert owner.pending_setup_ai == [sid] and "Waiting for the AI" in owner.details.text()
+        if outcome == "off":
+            owner.set_ai_enabled(False)
+        elif outcome == "cancel":
+            dialog.cancel_download()
+        elif outcome == "restart":
+            owner.close()
+            wait(app, lambda: dialog.task is None)
+            owner = LectureWindow(data)
+            owner.background_enabled = False
+            assert owner.pending_setup_ai == [sid]
+            owner.first_launch()
+            dialog = owner.setup_dialog
+        release.set()
+        if outcome == "restart":
+            # Let the startup timer run after the files land but before the
+            # download worker tells the UI to restore the saved import settings.
+            assert files_ready.wait(10)
+            app.processEvents()
+            assert owner.pending_setup_ai == [sid] and not owner.processing
+            notify_ui.set()
+        wait(
+            app, lambda: dialog.task is None and not owner.processing and not owner.pending_setup_ai
+        )
+        app.processEvents()
+        for layer, history in (
+            ("ai", "ai-cleanup"),
+            ("formatted", "formatting"),
+            ("summary", "summary"),
+        ):
+            expected = outcome in ("complete", "restart") or (
+                outcome == "saved choices" and layer == "formatted"
+            )
+            assert (directory / f"{layer}-transcript.json").exists() == expected
+            assert len(list((directory / f"{history}-history").glob("*.json"))) == int(expected)
+        if outcome == "saved choices":
+            assert choice(owner.cleanup_style) == "off" and choice(owner.format_style) == "prose"
+    finally:
+        release.set()
+        notify_ui.set()
+        wait(app, lambda: not owner.busy)
+        owner.close()
 
 
 def test_first_launch_downloads_parakeet_and_ai_and_enables_ai(window, monkeypatch):
@@ -425,6 +524,33 @@ def test_ai_off_skips_downloading_and_loading_and_survives_a_restart(window, mon
         reopened.close()
 
 
+def test_model_repair_after_bad_size_or_worker_hash_failure(window, monkeypatch):
+    from audio_transcriber.acquisition import MANIFEST
+    from audio_transcriber.ai_cleanup import DEFAULT_MODEL
+
+    app, owner = window
+    install(owner.model_root, PARAKEET, DEFAULT_MODEL)
+    file = owner.model_root / DEFAULT_MODEL / MANIFEST[DEFAULT_MODEL].files[0].name
+    file.write_bytes(b"wrong size")
+    owner.manage_models()
+    dialog = owner.setup_dialog
+    item = dialog.model_item(DEFAULT_MODEL)
+    assert "Needs repair" in item.text() and not owner.cleanup_available
+    file.write_bytes(b"")
+    dialog.refresh()
+    assert "Files present" in item.text()
+    owner._model_status(
+        f"Could not load {DEFAULT_MODEL}: {DEFAULT_MODEL} fails its integrity check"
+    )
+    assert "Needs repair" in item.text() and not owner.cleanup_available
+    calls = []
+    fake_downloads(monkeypatch, calls)
+    dialog.download_now(DEFAULT_MODEL)
+    wait(app, lambda: dialog.task is None)
+    assert calls == [DEFAULT_MODEL]
+    assert owner.cleanup_available and "Files present" in item.text()
+
+
 def test_startup_without_the_ai_model_loads_no_ai(window):
     from audio_transcriber.ai_cleanup import DEFAULT_MODEL
 
@@ -557,7 +683,6 @@ def test_uninstall_removes_the_model_and_its_cache_and_waits_for_work(window, mo
     app, owner = window
     install(owner.model_root, PARAKEET, DEFAULT_MODEL)
     owner.enable_ai_defaults()
-    (owner.model_root / DEFAULT_MODEL / "openvino_model.bin").write_bytes(b"x" * 4096)
     partial = owner.model_root / f".partial-{DEFAULT_MODEL}-0123456789abcdef"
     partial.mkdir()
     (partial / "piece").write_bytes(b"y" * 100)

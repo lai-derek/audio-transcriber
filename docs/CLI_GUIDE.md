@@ -133,6 +133,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Cleanup did not finish; check the message abov
 .\.venv\Scripts\python.exe -m audio_transcriber.cli --data-dir "$Data" export "$Session" --layer ai --format markdown
 ```
 
+To clean a particular saved transcript correction, pass `--edited-revision ID`
+to `cleanup`. The Edited JSON export gives the ID in `edit_provenance.revision`.
+Both `format` and `summarize` accept `--source edited` for the latest correction.
+Add `--source-revision ID` to select a specific revision of `edited` or `ai`.
+
 For an existing UTF-8 text file, run from the source folder and replace the
 input path. This uses the same downloaded model and library:
 
@@ -165,7 +170,8 @@ automatically; a chained job reuses its loaded model. Notes condense about 3,000
 source characters at a time; a line giving a number the recording never said ends
 with "⚠ check this number".
 
-Export Formatted as text, Markdown, or JSON; use Raw/Edited for SRT subtitles.
+Export Formatted as text, Markdown, or JSON. Raw, Balanced and Edited keep the
+source segment times for SRT. Generated AI text has approximate block times.
 JSON includes the source layer and hash, settings, and per-block warnings.
 Completed versions are retained in `formatting-history`; cancelled or failed jobs
 keep the previous complete version.

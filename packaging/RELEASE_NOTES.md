@@ -1,4 +1,4 @@
-# Audio Transcriber 0.7.2 — Windows x64
+# Audio Transcriber 0.7.3 — Windows x64
 
 Audio Transcriber turns lecture recordings into text on your own computer. It
 can also tidy the text, write study notes and a summary, and type what you say
@@ -6,7 +6,7 @@ into other apps.
 
 ## Install
 
-Download `audio-transcriber-0.7.2-windows-x64.exe` and run it. The installer
+Download `audio-transcriber-0.7.3-windows-x64.exe` and run it. The installer
 isn't signed, so Windows may say **Windows protected your PC**; choose **More
 info → Run anyway**. Everything the app needs is included. On first launch it
 downloads its models (631 MB for speech, then 4.2 GB for AI cleanup);
@@ -25,7 +25,24 @@ Afterwards, change the period (7, 30, or 90 days, or **Never**) under **Delete
 after** in the dictation window. **Clear dictation history now…** deletes every
 take at once.
 
-## New in 0.7.2
+## New in 0.7.3
+
+- **Transcript corrections.** Text typed between timestamps now stays visible
+  with a **Not saved** warning until you move it into a timestamped paragraph.
+  Edits to several paragraphs save together.
+- **Updated notes and summaries.** Choose **Clean up** on the **Edited** tab
+  to regenerate results from your corrections. **Format** on that tab makes
+  notes directly from the corrected text. The original stays available.
+- **First-time setup.** You can read the transcript while the AI model downloads.
+  With the default settings, cleanup, notes, and a summary follow automatically.
+  If a batch cannot start, the app tells you when to select the files again.
+- **Recovery.** Reopen the app and choose **Resume** to restart a paused AI
+  step. Steps that need AI wait until you turn it back on. If a model is
+  damaged, select it in **Manage models** and choose **Download or repair**.
+- **Exports.** Suggested filenames include the lecture title and tab name.
+  The subtitle menu explains when timing is approximate or unavailable.
+
+## Also included from 0.7.2
 
 - **Live dictation fits shorter displays.** The window scrolls to keep the
   controls and recovered text reachable, including at higher display scaling.
@@ -101,4 +118,4 @@ experimental, and the AI can get names and numbers wrong, so check important
 text against the recording.
 
 `SHA256SUMS.txt` contains attachment checksums. Third-party sources and rebuild
-instructions are in `audio-transcriber-0.7.2-library-sources.zip`.
+instructions are in `audio-transcriber-0.7.3-library-sources.zip`.
