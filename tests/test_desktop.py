@@ -358,6 +358,11 @@ def test_invalid_model_does_not_start(app, window, three_second_wav):
     assert "failed" in window.status.text()
     assert not window.sessions
     assert window.import_button.isEnabled()
+    assert window.resume_button.isEnabled() and window.resume_button.text() == "Retry"
+    select(window.model, "mock")
+    window.resume_button.click()
+    wait_finished(app, window)
+    assert len(window.sessions) == 1 and next(iter(window.sessions.values())).status == "ready"
 
 
 def test_bad_metadata_and_settings_are_visible(app, tmp_path):
@@ -488,6 +493,7 @@ def test_desktop_ai_cleanup_worker_review_export_and_reopen(
 
     assert window.model.findData(DEFAULT_MODEL) == -1
     assert window.cleanup_model.findData(DEFAULT_MODEL) >= 0
+    window.mode_buttons["dictation"].click()
     window.start_import(three_second_wav)
     wait_finished(app, window)
     session = next(iter(window.sessions.values()))
@@ -504,7 +510,6 @@ class Fixture:
 """,
     )
     placeholder = install_cleanup_placeholder(window)
-    window.cleanup_mode.setCurrentIndex(window.cleanup_mode.findData("dictation"))
     select(window.cleanup_style, "medium")
     select(window.cleanup_device, "NPU")
     window.start_cleanup()
@@ -574,10 +579,11 @@ def test_automatic_cleanup_failure_preserves_raw(app, window, three_second_wav):
     wait_finished(app, window)
     session = next(iter(window.sessions.values()))
     assert session.status == "ready"
-    assert window.status.text().startswith("Transcript remains ready. Cleanup failed (exit 1).")
+    assert window.status.text().startswith("AI cleanup failed.")
     assert "damaged or incomplete" in window.status.text()
     assert "Manage models" in window.status.text()
     assert "\n" not in window.status.text()
+    assert window.resume_button.text() == "Retry"
     assert window.layer.currentText() == "Raw"
     assert window.export_button.isEnabled()
 
@@ -727,10 +733,12 @@ def test_cleanup_progress_names_each_stage_and_keeps_cleanup_when_summary_fails(
     window.output += "AI cleanup is ready. The summary failed: model stopped\n"
     window.format_style.setCurrentIndex(window.format_style.findData("off"))
     window._finished(1, QProcess.ExitStatus.NormalExit)
-    assert window.status.text().startswith("AI cleanup is ready. The summary failed")
-    assert "Write a summary" in window.status.text()
+    assert window.status.text().startswith("Summary failed. model stopped.")
+    assert "press Retry" in window.status.text()
     marker = window.store.session_dir(session.id) / "pending-ai.json"
-    assert PausedAIJob.read(marker, session.id).arguments[:2] == ["summarize", session.id]
+    failed = PausedAIJob.read(marker, session.id)
+    assert failed.arguments[:2] == ["summarize", session.id]
+    assert failed.failure == "model stopped"
 
 
 def test_ai_job_on_the_cpu_after_a_gpu_failure_says_so(window):
@@ -782,11 +790,14 @@ def test_pause_at_speech_completion_does_not_start_cleanup(app, window, three_se
     select(window.cleanup_style, "light")
     assert choice(window.cleanup_style) == "light"
     window.job_kind = "transcription"
+    window.stop_file = window.store.data_dir / "jobs" / "pause-before-finished.stop"
     window.stop_file.touch()
     window._finished(0, QProcess.ExitStatus.NormalExit)
     assert not window.busy
     session = next(iter(window.sessions.values()))
     assert not (window.store.session_dir(session.id) / "ai-transcript.json").exists()
+    assert window.paused_jobs[session.id].arguments[0] == "cleanup"
+    assert window.resume_button.text() == "Resume"
 
 
 def test_automatic_prose_formatting_with_cleanup_off(app, window, three_second_wav):
@@ -1718,7 +1729,10 @@ def test_stopped_transcription_and_paused_ai_step_offer_resume(window):
     assert window.status_label(stale) == "Stopped"
     done = Session(id="done", title="Done", status="ready", source_audio="")
     assert not window.resumable(done)
-    window.paused_jobs["done"] = PausedAIJob(["summarize", "done", "--model", "m"], [], "", "AUTO")
+    model = choice(window.cleanup_model)
+    window.paused_jobs["done"] = PausedAIJob(
+        ["summarize", "done", "--model", model], [], "", "AUTO"
+    )
     install_cleanup_placeholder(window)
     assert window.resumable(done)
     assert window.status_label(done) == "Ready · AI step paused"
@@ -1839,10 +1853,12 @@ def test_background_prepares_every_version_and_picks_are_instant(
 
     window.background_enabled = False
     before = current_info(window.store, session_id, "ai")["revision_id"]
+    window.mode_buttons["dictation"].click()
     window.redo_all()
     wait_finished(app, window)
     after = current_info(window.store, session_id, "ai")
     assert after["revision_id"] != before and after["style"] == "heavy"
+    assert after["mode"] == "lecture"  # Redo all regenerates the applied mode.
     plan = background_plan(window.store, session_id, "m", "mixed", window.redo_since[session_id])
     levels_planned = sorted(job[job.index("--style") + 1] for job in plan if job[0] == "cleanup")
     assert levels_planned == ["light", "medium"]
@@ -2169,11 +2185,9 @@ def test_tabs_order_and_format_applies_to_notes_and_summary(
     assert current_info(window.store, session_id, "summary")["style"] == "mixed"
 
 
-def test_recording_type_switch_is_remembered_and_recleans_the_selected_lecture(
+def test_recording_type_is_only_a_preference_until_redo_and_redo_reuses_results(
     app, window, three_second_wav, tmp_path, monkeypatch
 ):
-    import json
-
     from audio_transcriber.desktop_versions import current_info
 
     use_fixture_model(monkeypatch, window, tmp_path, NOTES_FIXTURE)
@@ -2183,15 +2197,218 @@ def test_recording_type_switch_is_remembered_and_recleans_the_selected_lecture(
     window.start_import(three_second_wav)
     wait_finished(app, window)
     session_id = window.selected_id()
-    assert current_info(window.store, session_id, "ai")["mode"] == "lecture"
+    layers = ("ai", "formatted", "summary")
+
+    def revisions():
+        return tuple(
+            current_info(window.store, session_id, layer)["revision_id"] for layer in layers
+        )
+
+    lecture = revisions()
+    window.transcript.insertPlainText("My synthetic correction.")
+    draft = window.transcript.toPlainText()
+    tab = window._layer()
+    assert window.dirty
     window.mode_buttons["dictation"].click()
-    wait_finished(app, window)
-    assert current_info(window.store, session_id, "ai")["mode"] == "dictation"
+    assert not window.processing and revisions() == lecture
+    assert window.dirty and window._layer() == tab and window.transcript.toPlainText() == draft
+    assert "Applied cleanup: Lecture" in window.mode_status.text()
+    assert "Use Redo to apply Dictation" in window.mode_status.text()
     saved = json.loads(window.settings_path.read_text(encoding="utf-8"))
     assert saved["cleanup_mode"] == "dictation"
-    window.mode_buttons["lecture"].click()  # Saved in Lecture mode already: no new job.
-    assert not window.busy
+    window.redo_button.click()
+    wait_finished(app, window)
+    dictation = revisions()
+    assert dictation != lecture
+    assert current_info(window.store, session_id, "ai")["mode"] == "dictation"
+    for layer in ("formatted", "summary"):
+        assert current_info(window.store, session_id, layer)["source_revision_id"] == dictation[0]
+
+    alternate = "Separate Dictation correction."
+    window.transcript.insertPlainText(alternate)
+    assert window._save_edits()
+    alternate_draft = window.transcript.toPlainText()
+    window.mode_buttons["lecture"].click()
+    assert not window.processing and revisions() == dictation
+    window.redo_button.click()
+    assert not window.processing and revisions() == lecture
     assert current_info(window.store, session_id, "ai")["mode"] == "lecture"
+    window.redo_button.click()
+    assert not window.processing and revisions() == lecture
+    layer = window._layer()
+    assert window.transcript.toPlainText() == draft
+    window.close()
+    reopened = LectureWindow(tmp_path / "library", tmp_path / "models")
+    reopened.background_enabled = False
+    try:
+        from audio_transcriber.export import write_export
+
+        for mode, expected in (("dictation", alternate_draft), ("lecture", draft)):
+            reopened.set_recording_type(mode)
+            reopened.redo_selected()
+            assert not reopened.processing
+            reopened._show_layer(layer)
+            assert reopened.transcript.toPlainText() == expected
+            path = write_export(reopened.store, session_id, layer.lower(), "text", overwrite=True)
+            exported = path.read_text(encoding="utf-8")
+            assert (alternate in exported) == (mode == "dictation")
+            assert ("My synthetic correction." in exported) == (mode == "lecture")
+    finally:
+        reopened.close()
+
+
+def test_cached_redo_does_not_restart_superseded_background_mode(
+    app, window, three_second_wav, tmp_path, monkeypatch
+):
+    use_fixture_model(monkeypatch, window, tmp_path, NOTES_FIXTURE)
+    install_cleanup_placeholder(window)
+    select(window.cleanup_style, "medium")
+    select(window.format_style, "mixed")
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    window.set_recording_type("dictation")
+    window.redo_selected()
+    wait_finished(app, window)
+    sid = window.selected_id()
+    window.background_enabled = True
+    window.background_prepare["levels"] = True
+    window.schedule_background(sid)
+    done = []
+    monkeypatch.setattr(window.worker, "run", lambda _cmd, _read, callback: done.append(callback))
+    window._run_background_next()
+    assert window.bg_job and len(done) == 1
+    window.set_recording_type("lecture")
+    window.redo_selected()
+    assert not window.processing and window.bg_stop.exists()
+    done.pop()(130, False)
+    assert window.background
+    for _, args in window.background:
+        if "--mode" in args:
+            assert args[args.index("--mode") + 1] == "lecture"
+    window.background.clear()
+
+
+@pytest.mark.parametrize("failure", ["before_callback", "marker", "both_records", "persistent"])
+def test_automatic_ai_handoff_survives_restart(
+    app, window, three_second_wav, tmp_path, monkeypatch, failure
+):
+    from audio_transcriber import desktop_ui
+
+    use_fixture_model(monkeypatch, window, tmp_path, NOTES_FIXTURE)
+    install_cleanup_placeholder(window)
+    select(window.cleanup_style, "medium")
+    select(window.format_style, "mixed")
+    # Hold the real speech worker's completion callback at the ready boundary.
+    completed = []
+    with monkeypatch.context() as gate:
+        gate.setattr(window, "_job_done", lambda code, crashed: completed.append((code, crashed)))
+        window.start_import(three_second_wav)
+        deadline = time.monotonic() + 15
+        while not completed and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(0.01)
+    assert completed == [(0, False)]
+    window.timer.stop()
+    window._job_active = False
+    window.refresh()
+    sid = window.selected_id()
+    folder = window.store.session_dir(sid)
+    assert (folder / "pending-setup-ai.json").is_file()
+    if failure != "before_callback":
+        window.pending_setup_ai = [sid]
+        window._save_settings()
+        write = desktop_ui.atomic_json
+        failed = []
+
+        def fail_marker(path, value):
+            if path.name == "pending-ai.json" and (not failed or failure == "persistent"):
+                failed.append(path)
+                raise OSError("synthetic write failure")
+            write(path, value)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(desktop_ui, "atomic_json", fail_marker)
+            if failure == "persistent":
+                # Model setup previously persisted the queue and retired the speech marker.
+                (folder / "pending-setup-ai.json").unlink()
+            window._next_import()
+        assert failed and not window.processing
+        assert not window.resume_button.isHidden() and window.resume_button.text() == "Retry"
+        if failure == "persistent":
+            window._next_import()
+            assert window.pending_setup_ai == [sid]
+            assert not (folder / "pending-ai.json").exists()
+        else:
+            assert (folder / "pending-ai.json").is_file()
+        if failure == "both_records":
+            window.pending_setup_ai = [sid]
+            write(folder / "pending-setup-ai.json", {})
+    window.close()
+    reopened = LectureWindow(tmp_path / "library", tmp_path / "models")
+    reopened.background_enabled = False
+    try:
+        if failure in ("before_callback", "persistent"):
+            assert reopened.pending_setup_ai == [sid]
+            reopened._next_import()
+        else:
+            assert sid in reopened.paused_jobs and not reopened.pending_setup_ai
+            assert reopened.resume_button.text() == "Retry"
+            reopened.resume_button.click()
+        wait_finished(app, reopened)
+        assert not reopened.pending_setup_ai and not reopened.paused_jobs
+        assert not (folder / "pending-ai.json").exists()
+        assert not (folder / "pending-setup-ai.json").exists()
+        for layer in ("ai", "formatted", "summary"):
+            assert (folder / f"{layer}-transcript.json").is_file()
+    finally:
+        reopened.close()
+
+
+def test_redo_uses_latest_edited_transcript_and_rebuilds_only_stale_notes(
+    app, window, three_second_wav, tmp_path, monkeypatch
+):
+    from audio_transcriber.desktop_versions import current_info
+    from audio_transcriber.editing import save_segment_edit
+    from audio_transcriber.versions import saved_path
+
+    use_fixture_model(monkeypatch, window, tmp_path, NOTES_FIXTURE)
+    install_cleanup_placeholder(window)
+    select(window.cleanup_style, "medium")
+    select(window.format_style, "mixed")
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    session_id = window.selected_id()
+    original = current_info(window.store, session_id, "ai")["revision_id"]
+    edit = save_segment_edit(
+        window.store,
+        session_id,
+        0,
+        "Synthetic source correction.",
+        False,
+        base_layer="raw",
+        expected_revision=None,
+    )
+    window.refresh()
+    window.redo_button.click()
+    wait_finished(app, window)
+    cleaned = current_info(window.store, session_id, "ai")
+    assert cleaned["revision_id"] != original and cleaned["source_layer"] == "edited"
+    assert cleaned["source_revision_id"] == edit.revision
+
+    notes = current_info(window.store, session_id, "formatted")
+    summary = current_info(window.store, session_id, "summary")
+    stale = saved_path(window.store, session_id, "formatted", notes["revision_id"])
+    data = json.loads(stale.read_text(encoding="utf-8"))
+    data["transformation"]["model_revision"] = "obsolete-model"
+    stale.write_text(json.dumps(data), encoding="utf-8")
+    window.redo_button.click()
+    assert window.job_arguments[0] == "format" and not window.followups
+    wait_finished(app, window)
+    assert current_info(window.store, session_id, "ai") == cleaned
+    assert current_info(window.store, session_id, "summary") == summary
+    regenerated = current_info(window.store, session_id, "formatted")
+    assert regenerated["revision_id"] != notes["revision_id"]
+    assert regenerated["source_revision_id"] == cleaned["revision_id"]
 
 
 @pytest.fixture
@@ -2221,6 +2438,37 @@ def slow_speech(monkeypatch, window, tmp_path):
     window.worker.stop()
     yield go
     go.touch()
+
+
+def test_cancel_speech_keeps_checkpoint_and_import_mode(
+    app, window, tmp_path, slow_speech, monkeypatch
+):
+    from conftest import write_wav
+
+    window.start_import(write_wav(tmp_path / "cancel.wav", 150))
+    deadline = time.monotonic() + 15
+    while not getattr(window, "job_percent", None) and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    session_id = window.active_id
+    assert window.progress.format().startswith("Transcribing:")
+    assert window.job_percent > 0
+    window.mode_buttons["dictation"].click()
+    window.cancel_button.click()
+    slow_speech.touch()
+    wait_finished(app, window)
+    path = window.store.checkpoint_path(session_id)
+    assert json.loads(path.read_text(encoding="utf-8"))["completed_chunks"]
+    assert window.status_label(window.sessions[session_id]) == "Cancelled"
+    assert window.sessions[session_id].diagnostics["cleanup_mode"] == "lecture"
+    use_fixture_model(monkeypatch, window, tmp_path, NOTES_FIXTURE)
+    install_cleanup_placeholder(window)
+    select(window.cleanup_style, "medium")
+    window.resume_button.click()
+    wait_finished(app, window)
+    assert window.sessions[session_id].status == "ready" and not path.exists()
+    assert choice(window.cleanup_mode) == "dictation"
+    assert window.store.load_transcript(session_id, "ai").transformation["mode"] == "lecture"
 
 
 @pytest.mark.parametrize("external_resume", [False, True])
@@ -2347,6 +2595,132 @@ def wait_for_file(app, path):
         app.processEvents()
         time.sleep(0.01)
     assert path.is_file()
+
+
+@pytest.mark.parametrize(
+    ("failed_mode", "retry_command"), [("format", "format"), ("summary", "summarize")]
+)
+def test_retry_after_reopening_keeps_stages_that_already_finished(
+    app, window, three_second_wav, tmp_path, monkeypatch, failed_mode, retry_command
+):
+    from audio_transcriber.desktop_versions import current_info
+
+    allow_retry = tmp_path / "allow-retry"
+    use_fixture_model(
+        monkeypatch,
+        window,
+        tmp_path,
+        f"""
+from pathlib import Path
+
+class Fixture:
+    device = 'CPU'
+
+    def generate(self, text, mode, style):
+        if mode == {failed_mode!r} and not Path({str(allow_retry)!r}).exists():
+            raise RuntimeError('fixture processing error')
+        return '- ' + text if mode == 'format' else text
+""",
+    )
+    install_cleanup_placeholder(window)
+    select(window.cleanup_style, "medium")
+    select(window.format_style, "mixed")
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    session_id = window.selected_id()
+    cleaned = current_info(window.store, session_id, "ai")
+    notes = current_info(window.store, session_id, "formatted")
+    assert cleaned and bool(notes) == (failed_mode == "summary")
+    assert not current_info(window.store, session_id, "summary")
+    assert window.resume_button.text() == "Retry"
+    assert "fixture processing error" in window.status.text()
+    window.close()
+
+    reopened = LectureWindow(window.store.data_dir, window.model_root)
+    reopened.background_enabled = False
+    try:
+        assert reopened.resume_button.isEnabled() and reopened.resume_button.text() == "Retry"
+        assert "fixture processing error" in reopened.details.text()
+        allow_retry.touch()
+        reopened.resume_button.click()
+        assert reopened.job_arguments[0] == retry_command
+        wait_finished(app, reopened)
+        assert current_info(reopened.store, session_id, "ai") == cleaned
+        formatted = current_info(reopened.store, session_id, "formatted")
+        assert formatted["source_revision_id"] == cleaned["revision_id"]
+        if notes:
+            assert formatted == notes
+        summary = current_info(reopened.store, session_id, "summary")
+        assert summary["source_revision_id"] == cleaned["revision_id"]
+        assert not (reopened.store.session_dir(session_id) / "pending-ai.json").exists()
+    finally:
+        reopened.close()
+
+
+def test_cancel_during_notes_keeps_cleanup_and_discards_summary_across_restart(
+    app, window, three_second_wav, tmp_path, monkeypatch
+):
+    from audio_transcriber.desktop_versions import current_info
+
+    entered, release = gate_text_model(monkeypatch, window, tmp_path, "format")
+    install_cleanup_placeholder(window)
+    select(window.cleanup_style, "medium")
+    select(window.format_style, "mixed")
+    window.start_import(three_second_wav)
+    wait_for_file(app, entered)
+    session_id = window.selected_id()
+    cleaned = current_info(window.store, session_id, "ai")
+    assert cleaned
+    window.cancel_button.click()
+    assert "Cancelling" in window.status.text()
+    release.touch()
+    wait_finished(app, window)
+    assert "cancelled" in window.status.text()
+    assert not window.resume_button.isVisibleTo(window)
+    directory = window.store.session_dir(session_id)
+    assert (directory / "raw-transcript.json").exists()
+    assert not (directory / "pending-ai.json").exists()
+    window.close()
+
+    reopened = LectureWindow(window.store.data_dir, window.model_root)
+    try:
+        app.processEvents()
+        assert not (reopened.paused_jobs or reopened.bg_job or reopened.background)
+        assert "Processing cancelled" in reopened.details.text()
+        assert current_info(reopened.store, session_id, "ai") == cleaned
+        assert not current_info(reopened.store, session_id, "formatted")
+        assert not current_info(reopened.store, session_id, "summary")
+        reopened.background_enabled = False
+        reopened.redo_button.click()
+        assert reopened.job_arguments[0] == "format"
+        wait_finished(app, reopened)
+        assert current_info(reopened.store, session_id, "ai") == cleaned
+        assert current_info(reopened.store, session_id, "summary")
+    finally:
+        reopened.close()
+
+
+def test_cancel_background_preparation_for_selected_recording(
+    app, window, three_second_wav, tmp_path, monkeypatch
+):
+    use_fixture_model(monkeypatch, window, tmp_path, NOTES_FIXTURE)
+    install_cleanup_placeholder(window)
+    select(window.cleanup_style, "medium")
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    session_id = window.selected_id()
+    entered, release = gate_text_model(monkeypatch, window, tmp_path, "format")
+    window.background_enabled = True
+    window.schedule_background(session_id)
+    wait_for_file(app, entered)
+    assert window.bg_job[0] == session_id and window.cancel_button.isVisibleTo(window)
+    window.cancel_button.click()
+    release.touch()
+    wait_background(app, window)
+    assert not window.cancel_button.isVisibleTo(window)
+    assert "Processing cancelled" in window.details.text()
+    assert not window.resume_button.isVisibleTo(window)
+    assert (window.store.session_dir(session_id) / "summary-transcript.json").exists()
 
 
 @pytest.mark.parametrize(

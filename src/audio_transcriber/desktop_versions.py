@@ -13,6 +13,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
+from .acquisition import MANIFEST
 from .ai_cleanup import STYLES as LEVELS
 from .storage import SessionStore
 from .versions import SavedResult, saved_results
@@ -30,9 +31,10 @@ def current_info(store: SessionStore, session_id: str, layer: str) -> dict[str, 
     if not path.is_file():
         return {}
     try:
-        value = json.loads(path.read_text(encoding="utf-8")).get("transformation")
+        payload = json.loads(path.read_text(encoding="utf-8"))
     except OSError, ValueError:
         return {}
+    value = payload.get("transformation") if isinstance(payload, dict) else None
     return value if isinstance(value, dict) else {}
 
 
@@ -40,18 +42,32 @@ def usable(result: SavedResult) -> bool:
     return result.current_prompt and result.source_available
 
 
+def matches_model(result: SavedResult, model: str) -> bool:
+    spec = MANIFEST.get(model)
+    return spec is None or (result.model == model and result.model_revision == spec.revision)
+
+
 def find_cleanup(
-    results: list[SavedResult], level: str, mode: str, edit: str | None = None
+    results: list[SavedResult],
+    level: str,
+    mode: str,
+    edit: str | None = None,
+    *,
+    source: str | None = None,
+    model: str = "",
 ) -> SavedResult | None:
     """The newest usable cleanup at `level`; `results` comes from saved_results(..., "ai")."""
-    return next(
-        (
-            r
-            for r in results
-            if r.style == level and r.mode == mode and r.source_revision_id == edit and usable(r)
-        ),
-        None,
-    )
+    matches = [
+        r
+        for r in results
+        if r.style == level
+        and r.mode == mode
+        and r.source_revision_id == edit
+        and (source is None or r.source_layer == source)
+        and usable(r)
+        and matches_model(r, model)
+    ]
+    return next((r for r in matches if r.is_current), matches[0] if matches else None)
 
 
 def find_derived(
@@ -59,15 +75,23 @@ def find_derived(
     ai_revision: str | None,
     style: str | None = None,
     source: str = "ai",
+    *,
+    model: str = "",
 ) -> SavedResult | None:
     """Find the newest result matching the source layer, revision and requested style."""
+    matches = []
     for result in results:
         # Summaries made before styles existed were outlines (structured).
         if style is not None and (result.style or "structured") != style or not usable(result):
             continue
-        if result.source_layer == source and result.source_revision_id == ai_revision:
-            return result
-    return None
+        uses_model = (result.layer, result.style) != ("formatted", "prose")
+        if (
+            result.source_layer == source
+            and result.source_revision_id == ai_revision
+            and (not uses_model or matches_model(result, model))
+        ):
+            matches.append(result)
+    return next((r for r in matches if r.is_current), matches[0] if matches else None)
 
 
 def made_after(result: SavedResult, since: datetime | None) -> bool:
@@ -112,7 +136,7 @@ def background_plan(
         # Each style's notes, then its summary, in the background order.
         jobs: list[list[str]] = []
         for style in BACKGROUND_STYLES:
-            if want_notes and find_derived(made_notes, ai_revision, style) is None:
+            if want_notes and find_derived(made_notes, ai_revision, style, model=model) is None:
                 jobs.append(
                     [
                         "format",
@@ -128,7 +152,10 @@ def background_plan(
                         "--save-only",
                     ]
                 )
-            if want_summaries and find_derived(made_summaries, ai_revision, style) is None:
+            if (
+                want_summaries
+                and find_derived(made_summaries, ai_revision, style, model=model) is None
+            ):
                 jobs.append(
                     [
                         "summarize",
@@ -149,7 +176,9 @@ def background_plan(
         if level == current.get("style"):
             continue
         edit = current.get("source_revision_id")
-        saved = find_cleanup(cleanups, level, mode, edit)
+        saved = find_cleanup(
+            cleanups, level, mode, edit, source=current.get("source_layer"), model=model
+        )
         if saved is None:
             # Its note styles and summary are planned once this cleanup is saved.
             jobs.append(

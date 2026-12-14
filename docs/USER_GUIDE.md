@@ -45,6 +45,10 @@ and export work offline. Link imports, downloads, and update checks need interne
    lecture and click **Resume** to continue later, even after reopening the app.
    Speech resumes from its last checkpoint. A paused AI step restarts that step
    and keeps earlier results. To resume an AI step, leave AI features on.
+   If a step fails, the status names the step and gives the error. **Retry**
+   starts from the failed step. **Cancel processing** stops after the current
+   part and clears pending AI work for that recording. Completed versions and
+   saved speech progress stay in the library.
 3. Read and correct the text (see below).
 4. Click **Export** to save it as text, Markdown, subtitles (SRT), or data
    (JSON). **Copy all** copies the version you're looking at.
@@ -61,6 +65,12 @@ The available versions of each lecture appear as tabs:
 | **Transcript** | The AI-cleaned text. |
 | **Notes** | Study notes with headings. |
 | **Summary** | A short overview of the main points. |
+
+Use **Hide library** or **Ctrl+B** to make more room for the text. Choose
+**Pop out** to move the text and playback controls into a separate window
+you can resize or maximize. **Dock back** or close that window to return to
+the main view. Use **−** and **+** to change the text size, or click the
+percentage to reset it.
 
 Type in Original, Edited, Transcript, Notes, or Summary to correct the text.
 Changes save automatically. On Original and Edited, type after each timestamp
@@ -102,9 +112,13 @@ above its text:
 - **Format** chooses the style of Notes and Summary: **Mostly prose**,
   **Mixed** (headings with short paragraphs), or **Mostly structured**
   (headings with bullet points). **Write a summary** makes a new summary.
-- **Lecture** and **Dictation**, at the top of the window: Lecture keeps
-  everything that was said. Dictation keeps only the correction when the
-  speaker corrects themselves ("no, I mean…").
+- **Lecture** keeps everything that was said. **Dictation** keeps only the
+  correction when the speaker corrects themselves ("no, I mean…"). The switch
+  sets the mode for new imports. To apply it to the selected recording, click
+  **Redo** beside the processing controls. The window shows the mode already
+  applied. Redo uses the latest Edited transcript when available and reuses
+  matching saved results. **Redo all** in the cleanup and formatting menus
+  regenerates the current mode's results and prepares other enabled styles again.
 
 The settings for new recordings are under **Settings → Cleanup for new
 imports** and **Formatting for new imports**. Choose **Off** to skip a step.
@@ -144,10 +158,12 @@ a direct link to an audio or video file, or with a page that plays the
 recording, such as a Canvas or BruinLearn lecture page.
 
 1. Click **Import from link…** and paste the address.
-2. If the page needs you to sign in, the app offers to open Chrome. Sign in,
-   then play the recording. The app remembers the sign-in for next time.
-3. When the recording appears in the list with its length, select it and click
-   **Download and import**.
+2. Direct audio and video links start downloading automatically. If the app
+   needs a browser, choose **Open Google Chrome** or **Open Microsoft Edge**.
+   Sign in if asked and press **Play** on the recording you want to transcribe.
+   The app's browser profile remembers your sign-in.
+3. Leave the browser open until the download finishes. In Audio Transcriber,
+   select the recording by its title and length and click **Download and import**.
 
 To use Edge instead of Chrome, choose **Settings → Browser for link imports**.
 **Settings → Reset browser sign-in…** signs the app's browser out. If a
@@ -233,10 +249,10 @@ level is chosen when you start speaking, from the program that has the text box:
 | Everything else, including web browsers | The **Cleanup** setting above |
 
 The status line says which level was used and why, such as **Medium (Word)**, and
-so does each take under **Recovered text**. Change the list under **Cleanup by
-program**: **Add program…** asks for the program's file name (Task Manager →
-**Details** lists them, such as `WINWORD.EXE`), the drop-down next to a program
-sets its level, double-clicking a name changes it, and **Restore defaults…** brings
+so does each take under **Recovered text**. Under **Cleanup by program**, choose
+**Add…** and enter the program's file name. You can find it in Task Manager →
+**Details**, for example `WINWORD.EXE`. Use the drop-down to set its level,
+double-click a name to change it, or choose **Restore defaults** to bring
 back the list above. A browser rule applies to all sites in that browser. With
 **Settings → AI features** off, every program gets **Off** and the list does
 nothing until AI is on again.
@@ -248,7 +264,7 @@ Heavy rewrites the most. Check dictated email and documents before sending them.
 Recordings and their recovered text are kept for **30 days**, then deleted when
 the app starts or during its hourly check. To change that, choose 7, 30, or 90
 days or **Never** under **Delete after** in the dictation window. **Clear
-dictation history now…** deletes every take. Deleted takes can't be restored.
+history…** deletes every take. Deleted takes can't be restored.
 
 When you update from 0.5.0 or earlier, takes older than 30 days are deleted the first time the
 app opens, before you can change the setting. To keep them, copy their text from

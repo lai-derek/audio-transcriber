@@ -167,6 +167,32 @@ def test_export_uses_edits_only_for_the_selected_version(ready, layer):
     )
 
 
+@pytest.mark.parametrize("undo_latest", [True, False])
+def test_undo_only_discards_one_versions_edits(ready, undo_latest):
+    store, session = ready
+    sid = session.id
+    first = save_user_text(store, sid, "formatted", "Lecture edits", None, based_on_revision="a")
+    second = save_user_text(store, sid, "formatted", "Dictation edits", None, based_on_revision="b")
+    with pytest.raises(UserTextConflict):
+        save_user_text(store, sid, "formatted", "Stale edits", None, based_on_revision="a")
+
+    if undo_latest:
+        discard_user_text(store, sid, "formatted")
+        kept, discarded = first, second
+    else:
+        discard_user_text(store, sid, "formatted", expected_revision=first.revision_id)
+        kept, discarded = second, first
+
+    assert load_user_text(store, sid, "formatted") == kept
+    assert (
+        load_user_text(store, sid, "formatted", based_on_revision=discarded.based_on_revision)
+        is None
+    )
+    with pytest.raises(UserTextConflict):
+        discard_user_text(store, sid, "formatted", expected_revision=discarded.revision_id)
+    assert load_user_text(store, sid, "formatted") == kept
+
+
 @pytest.mark.parametrize(
     "damage",
     [
@@ -247,6 +273,22 @@ def test_one_unreadable_file_does_not_hide_the_other_results(ready, monkeypatch)
     monkeypatch.setattr("audio_transcriber.versions.sha256_file", unreadable)
     [result] = saved_results(store, session.id, "formatted")
     assert result.source_revision_id == heavy and result.source_available
+
+
+def test_derived_version_cannot_reuse_changed_ai_history_with_the_same_revision_id(ready):
+    from audio_transcriber.versions import saved_path
+
+    store, session = ready
+    ai_revision = revision(clean(store, session, "medium"))
+    notes = revision(format_session(store, session.id, "mixed", "ai", Fixture(), DEFAULT_MODEL))
+    source = saved_path(store, session.id, "ai", ai_revision)
+    value = json.loads(source.read_text(encoding="utf-8"))
+    value["segments"][0]["text"] = "Changed text with the same revision ID."
+    atomic_json(source, value)
+    [result] = saved_results(store, session.id, "formatted")
+    assert result.source_revision_id == ai_revision and not result.source_available
+    with pytest.raises(CleanupError, match="source|made from"):
+        use_saved(store, session.id, "formatted", notes)
 
 
 @pytest.mark.parametrize("layer", ["formatted", "ai"])
