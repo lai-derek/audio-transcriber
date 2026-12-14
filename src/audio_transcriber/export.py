@@ -127,19 +127,14 @@ def write_export(
     When the user has their own copy of an AI version, the export is that copy
     (what the app shows), unless use_user_copy is False.
     """
-    user = None
-    if use_user_copy and layer in ("ai", "formatted", "summary"):
-        from .versions import load_user_text
+    content = prepare_export(store, session_id, layer, fmt, use_user_copy=use_user_copy)
+    return _publish(store, session_id, layer, fmt, content, overwrite, out_path)
 
-        user = load_user_text(store, session_id, layer)
-        if user is not None:
-            current = store.load_transcript(session_id, layer)
-            revision_id = (current.transformation or {}).get("revision_id")
-            if user.based_on_revision != revision_id:
-                user = None
-    if user is not None:
-        content = render_user_copy(store, session_id, layer, fmt, user)
-        return _publish(store, session_id, layer, fmt, content, overwrite, out_path)
+
+def prepare_export(
+    store: Any, session_id: str, layer: str, fmt: str, *, use_user_copy: bool = True
+) -> str:
+    """Freeze the selected version before a save dialog can yield to other events."""
     revision = None
     if layer == "edited":
         from .editing import load_revision
@@ -148,6 +143,13 @@ def write_export(
         transcript = revision.transcript
     else:
         transcript = store.load_transcript(session_id, layer)
+    if use_user_copy and layer in ("ai", "formatted", "summary"):
+        from .versions import load_user_text
+
+        revision_id = (transcript.transformation or {}).get("revision_id")
+        user = load_user_text(store, session_id, layer, based_on_revision=revision_id)
+        if user is not None:
+            return render_user_copy(store, session_id, layer, fmt, user)
     session = store.load_session(session_id)
     content = render(transcript, layer, fmt, session.title)
     if revision is not None and fmt == "json":
@@ -162,7 +164,7 @@ def write_export(
             "changed_segment": revision.changed_segment,
         }
         content = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
-    return _publish(store, session_id, layer, fmt, content, overwrite, out_path)
+    return content
 
 
 def render_user_copy(store: Any, session_id: str, layer: str, fmt: str, user: Any) -> str:

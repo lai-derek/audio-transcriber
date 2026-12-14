@@ -42,6 +42,8 @@ class SavedResult:
     is_current: bool  # It is the version published as <layer>-transcript.json.
     current_prompt: bool  # Made with today's instructions for its kind.
     source_available: bool  # Its source still exists unchanged, so it can be used.
+    model: str = ""
+    model_revision: str = ""
 
 
 @dataclass(frozen=True)
@@ -179,19 +181,21 @@ def saved_results(store: SessionStore, session_id: str, layer: str) -> list[Save
     prompt = _prompt_versions()[layer]
     # Results made before source_revision_id was recorded: match the AI file by hash.
     ai_by_hash: dict[str, str] = {}
+    source_hashes: dict[Path, str | None] = {}
     if layer != "ai":
         ai_history = directory / HISTORY["ai"]
         if ai_history.is_dir():
             for ai_path in ai_history.glob("*.json"):
                 ai_hash = _hash_or_none(ai_path)
+                source_hashes[ai_path] = ai_hash
                 if ai_hash is not None and SAFE_ID.fullmatch(ai_path.stem):
                     ai_by_hash[ai_hash] = ai_path.stem
-    source_hashes: dict[str, str | None] = {}
     results = []
     for path in history.glob("*.json"):
         try:
             data = path.read_bytes()
-            info = _usable_info(path.stem, json.loads(data.decode("utf-8")))
+            value = json.loads(data.decode("utf-8"))
+            info = _usable_info(path.stem, value)
         except OSError, ValueError, KeyError, TypeError, RecursionError:
             continue  # An unreadable record is skipped, never fatal.
         source_layer = info.get("source_layer", "raw")
@@ -200,18 +204,13 @@ def saved_results(store: SessionStore, session_id: str, layer: str) -> list[Save
         if source_layer == "ai" and not source_revision:
             source_revision = ai_by_hash.get(source_hash)
         if source_layer == "ai" and source_revision:
-            # A saved cleanup stays usable while its history entry exists.
-            available = (directory / HISTORY["ai"] / f"{source_revision}.json").is_file()
+            source_file = directory / HISTORY["ai"] / f"{source_revision}.json"
         elif source_layer == "edited" and source_revision:
-            available = (
-                _hash_or_none(directory / "edits" / f"{source_revision}.json") == source_hash
-            )
+            source_file = directory / "edits" / f"{source_revision}.json"
         else:
-            if source_layer not in source_hashes:
-                source_hashes[source_layer] = _hash_or_none(
-                    directory / f"{source_layer}-transcript.json"
-                )
-            available = source_hashes[source_layer] == source_hash
+            source_file = directory / f"{source_layer}-transcript.json"
+        if source_file not in source_hashes:
+            source_hashes[source_file] = _hash_or_none(source_file)
         results.append(
             SavedResult(
                 layer=layer,
@@ -225,7 +224,9 @@ def saved_results(store: SessionStore, session_id: str, layer: str) -> list[Save
                 created_at=info.get("created_at", ""),
                 is_current=hashlib.sha256(data).hexdigest() == current_hash,
                 current_prompt=info.get("prompt_version") == prompt,
-                source_available=available,
+                source_available=source_hashes[source_file] == source_hash,
+                model=value["provenance"]["model"],
+                model_revision=info.get("model_revision", ""),
             )
         )
     return sorted(results, key=lambda r: r.created_at, reverse=True)
@@ -255,11 +256,52 @@ def _user_path(store: SessionStore, session_id: str, layer: str) -> Path:
     return store.session_dir(session_id) / f"{layer}-user.json"
 
 
-def load_user_text(store: SessionStore, session_id: str, layer: str) -> UserText | None:
+def _read_user_copy(path: Path) -> dict[str, Any]:
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict) or not isinstance(value.get("other_copies", {}), dict):
+        raise ValueError("invalid edited copy index")
+    return value
+
+
+def _user_heads(path: Path) -> dict[str, str]:
+    """Index only active copies. History also contains edits the user explicitly undid."""
+    if not path.is_file():
+        return {}
+    value = _read_user_copy(path)
+    heads: dict[str, str] = value.get("other_copies", {})
+    heads[value.get("based_on_revision") or ""] = value["revision_id"]
+    return heads
+
+
+def _history_copy(path: Path, layer: str, revision: str) -> dict[str, Any]:
+    if not isinstance(revision, str) or not SAFE_ID.fullmatch(revision):
+        raise ValueError("invalid edited copy revision")
+    record = path.parent / f"{layer}-user-history" / f"{revision}.json"
+    value = _read_user_copy(record)
+    if value["revision_id"] != revision:
+        raise ValueError("edited copy revision mismatch")
+    return value
+
+
+def load_user_text(
+    store: SessionStore,
+    session_id: str,
+    layer: str,
+    *,
+    based_on_revision: str | None | Literal[False] = False,
+) -> UserText | None:
+    """Read the active copy for a generated revision, or the latest copy if unspecified."""
     path = _user_path(store, session_id, layer)
     if not path.is_file():
         return None
-    value = json.loads(path.read_text(encoding="utf-8"))
+    value = _read_user_copy(path)
+    if based_on_revision is not False and value.get("based_on_revision") != based_on_revision:
+        revision = value.get("other_copies", {}).get(based_on_revision or "")
+        if not revision:
+            return None
+        value = _history_copy(path, layer, revision)
+        if value.get("based_on_revision") != based_on_revision:
+            raise ValueError("edited copy belongs to another version")
     return UserText(
         layer,
         str(value["text"]),
@@ -286,15 +328,15 @@ def save_user_text(
     import uuid
 
     path = _user_path(store, session_id, layer)
-    existing = load_user_text(store, session_id, layer)
-    if (existing.revision_id if existing else None) != expected_revision:
-        raise UserTextConflict("this version was changed elsewhere; reload it before saving")
     if based_on_revision is False:
         current = store.session_dir(session_id) / f"{layer}-transcript.json"
         based_on_revision = None
         if current.is_file():
             info = json.loads(current.read_text(encoding="utf-8")).get("transformation") or {}
             based_on_revision = info.get("revision_id")
+    heads = _user_heads(path)
+    if heads.pop(based_on_revision or "", None) != expected_revision:
+        raise UserTextConflict("this version was changed elsewhere; reload it before saving")
     copy = UserText(layer, text, uuid.uuid4().hex, based_on_revision, utc_now())
     value = {
         "schema_version": 1,
@@ -309,10 +351,30 @@ def save_user_text(
     history = store.session_dir(session_id) / f"{layer}-user-history"
     history.mkdir(exist_ok=True)
     atomic_json(history / f"{copy.revision_id}.json", value)
+    if heads:
+        value["other_copies"] = heads
     atomic_json(path, value)
     return copy
 
 
-def discard_user_text(store: SessionStore, session_id: str, layer: str) -> None:
+def discard_user_text(
+    store: SessionStore, session_id: str, layer: str, *, expected_revision: str | None = None
+) -> None:
     """Show the AI version again; the discarded copy stays in the user history."""
-    _user_path(store, session_id, layer).unlink(missing_ok=True)
+    path = _user_path(store, session_id, layer)
+    heads = _user_heads(path)
+    if expected_revision is None:
+        if not heads:
+            return
+        expected_revision = next(reversed(heads.values()))
+    remaining = {base: rev for base, rev in heads.items() if rev != expected_revision}
+    if len(remaining) == len(heads):
+        raise UserTextConflict("this copy changed elsewhere; reload before undoing")
+    if not remaining:
+        path.unlink()
+        return
+    _, revision = remaining.popitem()
+    value = _history_copy(path, layer, revision)
+    if remaining:
+        value["other_copies"] = remaining
+    atomic_json(path, value)

@@ -48,7 +48,7 @@ from .media import (
     wav_needs_conversion,
 )
 from .models import InferenceProvenance, Segment, Session, Transcript
-from .storage import SessionStore, remove_checkpoint
+from .storage import SessionStore, atomic_json, remove_checkpoint
 
 # "recording" is left only by earlier versions that stopped before decoding began.
 RESUMABLE_STATUSES = {"interrupted", "processing", "failed", "recording"}
@@ -63,6 +63,8 @@ class BatchOptions:
     ffmpeg_path: str | None = None
     chunk_strategy: str = "fixed"
     audio_only: bool = False  # Keep only the audio of an imported video.
+    cleanup_mode: str = "lecture"
+    desktop_followup: bool = False
 
 
 EngineProvider = Callable[[str], Any]
@@ -156,6 +158,7 @@ def _run_settings(options: BatchOptions) -> dict[str, Any]:
         "chunk_seconds": options.chunk_seconds,
         "overlap_seconds": options.overlap_seconds,
         "chunk_strategy": options.chunk_strategy,
+        "cleanup_mode": options.cleanup_mode,
     }
 
 
@@ -289,6 +292,7 @@ class BatchRunner:
         options: BatchOptions,
         dictionary: Any | None = None,
         cancel_requested: Callable[[], bool] | None = None,
+        work_stage: Callable[[str], None] | None = None,
     ):
         self.store = store
         self.engine_provider = engine_provider
@@ -296,6 +300,7 @@ class BatchRunner:
         self.options = options
         self.dictionary = dictionary
         self.cancel_requested = cancel_requested
+        self.work_stage = work_stage
 
     # -- public API -----------------------------------------------------------------
 
@@ -471,6 +476,8 @@ class BatchRunner:
         previous_chunk: Callable[[ChunkWindow], ChunkResult | None] | None,
     ) -> Session:
         checkpoint.total_chunks = len(windows)
+        if self.work_stage:
+            self.work_stage("transcribe")
         recognizer = ChunkRecognizer(
             self.engine_provider, self.options.requested_device, self.benchmarks
         )
@@ -517,6 +524,8 @@ class BatchRunner:
             save_checkpoint(self.store.checkpoint_path(session.id), checkpoint)
         if reused:
             session.diagnostics["live_chunks_reused"] = reused
+        if self.work_stage:
+            self.work_stage("finalize")
         self._finalize(session, checkpoint)
         return session
 
@@ -615,6 +624,10 @@ class BatchRunner:
         session.diagnostics["fallback_events"] = checkpoint.fallback_events
         session.diagnostics["chunk_records"] = checkpoint.chunk_records
         session.diagnostics["inference_seconds"] = provenance.inference_seconds
+        if self.options.desktop_followup:
+            # The desktop can exit before it sees the ready session. Leave a durable
+            # handoff until the UI has saved the concrete AI step or waiting queue.
+            atomic_json(self.store.session_dir(session.id) / "pending-setup-ai.json", {})
         session.status = "ready"
         self.store.save_session(session)
 

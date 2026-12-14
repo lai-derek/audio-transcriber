@@ -222,6 +222,7 @@ def add_run_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--cleanup-model", default=DEFAULT_MODEL)
     parser.add_argument("--cleanup-device", choices=("AUTO", "CPU", "GPU", "NPU"), default="AUTO")
     parser.add_argument("--cleanup-mode", choices=("lecture", "dictation"), default="lecture")
+    parser.add_argument("--desktop-followup", action="store_true", help=argparse.SUPPRESS)
     add_summary_argument(parser)
     parser.add_argument(
         "--stop-file",
@@ -550,7 +551,12 @@ def run_dictation_chunk(args: argparse.Namespace, data_dir: Path) -> int:
     return 0
 
 
+def speech_stage(stage: str) -> None:
+    print(f"work_stage: {stage}", flush=True)
+
+
 def run_transcribe(args: argparse.Namespace, store: SessionStore, data_dir: Path) -> int:
+    speech_stage("prepare")
     model_root = getattr(args, "model_root", None)
     provider = make_engine_provider(args.model, data_dir, model_root)
     requested, benchmarks = resolve_device(args.device, provider, args.model, data_dir, model_root)
@@ -571,6 +577,8 @@ def run_transcribe(args: argparse.Namespace, store: SessionStore, data_dir: Path
         ffmpeg_path=args.ffmpeg,
         chunk_strategy=chunk_strategy,
         audio_only=args.audio_only,
+        cleanup_mode=args.cleanup_mode,
+        desktop_followup=args.desktop_followup,
     )
     stop_file = getattr(args, "stop_file", None)
     dictation_library = getattr(args, "dictation_library", None)
@@ -582,6 +590,7 @@ def run_transcribe(args: argparse.Namespace, store: SessionStore, data_dir: Path
         options,
         dictionary=settings.dictionary() if settings.words else None,
         cancel_requested=stop_file.exists if stop_file else None,
+        work_stage=speech_stage,
     )
     session = runner.run_new(args.input, live.read if live is not None else None)
     report_session(session)
@@ -596,6 +605,7 @@ def run_transcribe(args: argparse.Namespace, store: SessionStore, data_dir: Path
 
 
 def run_resume(args: argparse.Namespace, store: SessionStore, data_dir: Path) -> int:
+    speech_stage("prepare")
     model_root = getattr(args, "model_root", None)
     provider = make_engine_provider(args.model, data_dir, model_root)
     requested, benchmarks = resolve_device(args.device, provider, args.model, data_dir, model_root)
@@ -607,6 +617,8 @@ def run_resume(args: argparse.Namespace, store: SessionStore, data_dir: Path) ->
         overlap_seconds=args.overlap_seconds,
         ffmpeg_path=args.ffmpeg,
         chunk_strategy=chunk_strategy,
+        cleanup_mode=args.cleanup_mode,
+        desktop_followup=args.desktop_followup,
     )
     stop_file = getattr(args, "stop_file", None)
     settings = load_word_settings(data_dir)
@@ -617,6 +629,7 @@ def run_resume(args: argparse.Namespace, store: SessionStore, data_dir: Path) ->
         options,
         dictionary=settings.dictionary() if settings.words else None,
         cancel_requested=stop_file.exists if stop_file else None,
+        work_stage=speech_stage,
     )
     session = runner.resume(args.session_id)
     report_session(session)
@@ -763,7 +776,7 @@ def run_cleanup(args: argparse.Namespace, store: SessionStore, data_dir: Path) -
         transcript = read_saved(path)
         revision = (transcript.transformation or {})["revision_id"]
         print(f"AI cleanup ready: {path}")
-        print(f"saved_revision: ai {revision}")
+        print(f"saved_revision: ai {revision}", flush=True)
         print(f"cleanup_device: {getattr(model, 'device', args.device)}")
         if getattr(model, "fallback_reason", None):
             print(f"cleanup_fallback: {model.fallback_reason}")
@@ -876,7 +889,7 @@ def run_summary(
     )
     info = read_saved(path).transformation or {}
     print(f"Summary ready: {path}")
-    print(f"saved_revision: summary {info['revision_id']}")
+    print(f"saved_revision: summary {info['revision_id']}", flush=True)
     if info.get("warnings"):
         print("The summary has validation warnings; review it against the transcript.")
     return 0
@@ -911,7 +924,9 @@ def run_format(
     )
     transcript = read_saved(path)
     print(f"Formatted transcript ready: {path}")
-    print(f"saved_revision: formatted {(transcript.transformation or {})['revision_id']}")
+    print(
+        f"saved_revision: formatted {(transcript.transformation or {})['revision_id']}", flush=True
+    )
     print(f"format_device: {transcript.provenance.actual_device}")
     if any(record["used_source"] for record in (transcript.transformation or {}).get("blocks", [])):
         print("Some layouts were rejected; those blocks use complete source text in prose.")

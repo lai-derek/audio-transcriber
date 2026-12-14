@@ -75,7 +75,8 @@ def fake_downloads(monkeypatch, calls, fail=None, before_install=None, after_ins
 
 
 @pytest.mark.parametrize(
-    "outcome", ["complete", "restart", "off", "cancel", "failed", "saved choices"]
+    "outcome",
+    ["complete", "restart", "off", "cancel", "cancel processing", "failed", "saved choices"],
 )
 def test_speech_finishes_before_optional_model(tmp_path, three_second_wav, monkeypatch, outcome):
     import threading
@@ -124,10 +125,18 @@ def test_speech_finishes_before_optional_model(tmp_path, three_second_wav, monke
         assert (directory / "raw-transcript.json").is_file()
         if outcome != "saved choices":
             assert owner.pending_setup_ai == [sid] and "Waiting for the AI" in owner.details.text()
+        if outcome in ("complete", "restart"):
+            owner.mode_buttons["dictation"].click()
+            assert not owner.processing
         if outcome == "off":
             owner.set_ai_enabled(False)
         elif outcome == "cancel":
             dialog.cancel_download()
+        elif outcome == "cancel processing":
+            assert owner.cancel_button.isVisibleTo(owner)
+            owner.cancel_button.click()
+            assert not owner.pending_setup_ai
+            assert dialog.current == DEFAULT_MODEL  # Other recordings may need this model.
         elif outcome == "restart":
             owner.close()
             wait(app, lambda: dialog.task is None)
@@ -158,8 +167,14 @@ def test_speech_finishes_before_optional_model(tmp_path, three_second_wav, monke
             )
             assert (directory / f"{layer}-transcript.json").exists() == expected
             assert len(list((directory / f"{history}-history").glob("*.json"))) == int(expected)
+        if outcome in ("complete", "restart"):
+            assert choice(owner.cleanup_mode) == "dictation"
+            assert owner.store.load_transcript(sid, "ai").transformation["mode"] == "lecture"
         if outcome == "saved choices":
             assert choice(owner.cleanup_style) == "off" and choice(owner.format_style) == "prose"
+        if outcome == "cancel processing":
+            assert owner.cleanup_available
+            assert "Processing cancelled" in owner.details.text()
     finally:
         release.set()
         notify_ui.set()

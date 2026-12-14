@@ -14,6 +14,7 @@ from typing import cast
 
 from PySide6.QtCore import (
     QByteArray,
+    QEvent,
     QMimeData,
     QPoint,
     QProcess,
@@ -103,6 +104,11 @@ from .desktop_setup import (
     size_text,
 )
 from .desktop_storage import StorageDialog, ai_cache_locations
+from .desktop_text_view import (
+    PopoutTextWindow,
+    WrappingControls,
+    ensure_usable_splitter,
+)
 from .desktop_trash import TrashDialog
 from .desktop_tray import DictationTray
 from .desktop_versions import (
@@ -111,6 +117,12 @@ from .desktop_versions import (
     current_info,
     find_cleanup,
     find_derived,
+)
+from .desktop_widgets import (
+    clamp_rect_to_screen,
+    encode_geometry,
+    restore_usable_geometry,
+    screen_for_rect,
 )
 from .desktop_words import WordSettingsDialog
 from .desktop_worker import ResidentWorker
@@ -124,7 +136,7 @@ from .editing import (
     save_segment_edit,
     save_segment_edits,
 )
-from .export import ExportError, write_export
+from .export import ExportError, prepare_export
 from .formatting import (
     PLAY_LINK,
     linked_notes,
@@ -148,7 +160,7 @@ from .media import resolve_ffmpeg
 from .models import Segment, Session
 from .pipeline import RESUMABLE_STATUSES
 from .reclaim import folder_bytes, model_folders, remove_model
-from .storage import SAFE_ID, SessionStore, atomic_json
+from .storage import SAFE_ID, SessionStore, atomic_json, atomic_write, safe_child
 from .summary import summary_review_message
 from .trash import BUSY_STATUSES, TRASH_DAYS, TrashError, empty_trash, trash_lecture
 from .versions import (
@@ -162,6 +174,13 @@ from .versions import (
 from .windows_startup import set_startup, startup_enabled
 
 AI_STAGES = {"cleanup": "Cleaning up", "format": "Formatting", "summarize": "Writing summary"}
+AI_STEP_NAMES = {"cleanup": "AI cleanup", "format": "Notes", "summarize": "Summary"}
+SPEECH_STAGES = {
+    "prepare": "Preparing audio and speech model",
+    "transcribe": "Transcribing",
+    "finalize": "Saving transcript",
+}
+RECORDING_MODES = {"lecture": "Lecture", "dictation": "Dictation"}
 # Shown while an Automatic AI device job runs on the CPU because the GPU failed.
 CPU_FALLBACK_NOTE = " The GPU could not run the AI, so it is using the CPU, which is slower."
 
@@ -172,12 +191,13 @@ class PausedAIJob:
     followups: list[list[str]]
     keep_layer: str
     device: str
+    failure: str = ""
 
     @classmethod
     def read(cls, path: Path, session_id: str) -> PausedAIJob:
         value = json.loads(path.read_text(encoding="utf-8"))
         job = cls(**value)
-        if not isinstance(job.followups, list):
+        if not isinstance(job.followups, list) or not isinstance(job.failure, str):
             raise ValueError("invalid saved follow-up steps")
         allowed = {
             "--model",
@@ -539,6 +559,10 @@ class LectureWindow(QMainWindow):
         self.stop_file: Path | None = None
         self.output = ""
         self._job_active = False
+        self.cancel_requested = False
+        self.failed_import: list[str] | None = None
+        self.speech_failure: tuple[str, str] | None = None
+        self.speech_stage = SPEECH_STAGES["prepare"]
         self.dictation_window: DictationWindow | None = None
         self.closing = False
         self.exiting = False
@@ -554,6 +578,8 @@ class LectureWindow(QMainWindow):
         self.job_kind = "transcription"
         self.cleanup_written = False
         self.ai_step = ""
+        self.ai_completed_step = ""
+        self.job_cleaned_revision = ""
         self.ai_stage = ""
         self.job_on_cpu = False  # This AI job's GPU failed and it runs on the CPU.
         self.bg_on_cpu = False  # The same, for the running background version.
@@ -584,6 +610,7 @@ class LectureWindow(QMainWindow):
         }
         self.bg_job: tuple[str, list[str]] | None = None
         self.bg_stop: Path | None = None
+        self.bg_superseded = False
         self.bg_output = ""
         # Dictation speech can run while the lecture/cleanup process loads AI.
         self.worker = ResidentWorker(self)
@@ -599,13 +626,14 @@ class LectureWindow(QMainWindow):
         self.timer.timeout.connect(self.refresh)
         self.setWindowTitle("Audio Transcriber — Lecture library")
         self.resize(1100, 760)
+        self.setMinimumHeight(420)
         central = QWidget()
         layout = QVBoxLayout(central)
         layout.setContentsMargins(20, 18, 20, 18)
         self.manage_models_button = QPushButton("Manage models…")
         self.manage_models_button.setToolTip("Download or repair the speech and AI models.")
         self.manage_models_button.clicked.connect(self.manage_models)
-        controls = QHBoxLayout()
+        controls = WrappingControls()
         # Rarely changed choices (models, devices, recording type) live in the Settings
         # menu; these dropdowns stay the source of truth but are not shown in the window.
         self.model = QComboBox()
@@ -646,8 +674,7 @@ class LectureWindow(QMainWindow):
         self.dictation_button.setToolTip("Speak and have the text typed into any app.")
         self.dictation_button.clicked.connect(self.open_dictation)
         controls.addWidget(self.dictation_button)
-        # Lecture | Dictation: remembered for new imports; also applies to the selected
-        # lecture. Dictation keeps only the correction when the speaker corrects themselves.
+        # The switch sets the preference. Redo applies it to an existing recording.
         controls.addSpacing(16)
         self.mode_buttons: dict[str, QPushButton] = {}
         mode_group = QButtonGroup(self)
@@ -663,7 +690,7 @@ class LectureWindow(QMainWindow):
         ):
             button = QPushButton(label)
             button.setCheckable(True)
-            button.setToolTip(tip + " Used for new imports and the selected lecture.")
+            button.setToolTip(tip + " Used for new imports. Use Redo to apply it here.")
             button.clicked.connect(lambda _=False, v=value: self.set_recording_type(v))
             mode_group.addButton(button)
             mode_row.addWidget(button)
@@ -678,6 +705,15 @@ class LectureWindow(QMainWindow):
         self.resume_button.setToolTip("Continue the selected lecture from where it stopped.")
         self.resume_button.clicked.connect(self.resume_selected)
         controls.addWidget(self.resume_button)
+        self.redo_button = QPushButton("Redo")
+        self.redo_button.clicked.connect(self.redo_selected)
+        controls.addWidget(self.redo_button)
+        self.cancel_button = QPushButton("Cancel processing")
+        self.cancel_button.setToolTip(
+            "Stop this recording's processing after the current part. Keep completed work."
+        )
+        self.cancel_button.clicked.connect(self.cancel_processing)
+        controls.addWidget(self.cancel_button)
         controls.addStretch(1)
         self.background_label = QLabel()
         self.background_label.setToolTip(
@@ -685,7 +721,6 @@ class LectureWindow(QMainWindow):
             "picking one later is instant. Anything you start yourself runs first."
         )
         self.background_label.hide()
-        controls.addWidget(self.background_label)
         controls.addWidget(self.manage_models_button)
         layout.addLayout(controls)
         self.cleanup_model = QComboBox()
@@ -757,9 +792,22 @@ class LectureWindow(QMainWindow):
         )
         self.cleanup_hint.setWordWrap(True)
         layout.addWidget(self.cleanup_hint)
+        library_bar = QHBoxLayout()
+        library_bar.setContentsMargins(0, 0, 0, 0)
+        self.library_toggle_button = QPushButton("Hide library")
+        self.library_toggle_button.setObjectName("libraryToggle")
+        self.library_toggle_button.setAccessibleName("Toggle lecture library")
+        self.library_toggle_button.setStyleSheet("padding: 4px 10px;")
+        self.library_toggle_button.clicked.connect(self.toggle_library)
+        library_bar.addWidget(self.library_toggle_button)
+        library_bar.addStretch(1)
+        self.background_label.setWordWrap(True)
+        library_bar.addWidget(self.background_label)
+        layout.addLayout(library_bar)
         self.split = QSplitter()
         split = self.split
-        library_panel = QWidget()
+        self.library_panel = QWidget()
+        library_panel = self.library_panel
         library_layout = QVBoxLayout(library_panel)
         library_layout.setContentsMargins(0, 0, 0, 0)
         self.library_search = QLineEdit()
@@ -794,12 +842,16 @@ class LectureWindow(QMainWindow):
         self.library_stack.addWidget(self.library)
         library_layout.addWidget(self.library_stack, 1)
         split.addWidget(library_panel)
-        viewer = QWidget()
+        split.setCollapsible(0, True)
+        split.splitterMoved.connect(self._splitter_moved)
+        self.viewer_pane = QWidget()
+        viewer = self.viewer_pane
         right = QVBoxLayout(viewer)
+        right.setContentsMargins(0, 0, 0, 0)
         self.details = QLabel("Import audio or select a lecture from the library.")
         self.details.setWordWrap(True)
         right.addWidget(self.details)
-        tools = QHBoxLayout()
+        tools = WrappingControls()
         self.layer = QComboBox()
         self.layer.setAccessibleName("Transcript layer")
         self.layer.setObjectName("transcriptLayer")
@@ -831,6 +883,26 @@ class LectureWindow(QMainWindow):
         self.search.setClearButtonEnabled(True)
         self.search.returnPressed.connect(self.find_text)
         tools.addWidget(self.search, 1)
+        self.zoom_out_button = QPushButton("−")
+        self.zoom_out_button.setObjectName("zoomOut")
+        self.zoom_out_button.setAccessibleName("Zoom out")
+        self.zoom_out_button.setToolTip("Smaller text (Ctrl+- or Ctrl+scroll down)")
+        self.zoom_out_button.setStyleSheet("padding: 7px 9px;")
+        self.zoom_out_button.clicked.connect(lambda: self.set_text_size(self.text_size - 1))
+        tools.addWidget(self.zoom_out_button)
+        self.zoom_reset_button = QPushButton("100%")
+        self.zoom_reset_button.setObjectName("zoomReset")
+        self.zoom_reset_button.setAccessibleName("Reset zoom")
+        self.zoom_reset_button.setStyleSheet("padding: 7px 9px;")
+        self.zoom_reset_button.clicked.connect(lambda: self.set_text_size(DEFAULT_TEXT_SIZE))
+        tools.addWidget(self.zoom_reset_button)
+        self.zoom_in_button = QPushButton("+")
+        self.zoom_in_button.setObjectName("zoomIn")
+        self.zoom_in_button.setAccessibleName("Zoom in")
+        self.zoom_in_button.setToolTip("Larger text (Ctrl++ or Ctrl+scroll up)")
+        self.zoom_in_button.setStyleSheet("padding: 7px 9px;")
+        self.zoom_in_button.clicked.connect(lambda: self.set_text_size(self.text_size + 1))
+        tools.addWidget(self.zoom_in_button)
         self.copy_button = QPushButton("Copy all")
         self.copy_button.setToolTip("Copy the version shown, ready to paste into notes or a doc.")
         self.copy_button.clicked.connect(self.copy_all)
@@ -876,7 +948,7 @@ class LectureWindow(QMainWindow):
         self.cursor_segment = -1
         self.playing_segment = -1
         right.addWidget(self.player)
-        edit_controls = QHBoxLayout()
+        edit_controls = WrappingControls()
         # Typing in the text replaces the old edit dialog; the method stays for the
         # one-segment flow (uncertainty flag) and its tests.
         self.edit_button = QPushButton("Edit selected segment…")
@@ -979,12 +1051,44 @@ class LectureWindow(QMainWindow):
         self.saved_label = QLabel("")
         self.saved_label.setStyleSheet("color: palette(placeholder-text);")
         tabs_row.addWidget(self.saved_label)
+        self.popout_button = QPushButton("Pop out")
+        self.popout_button.setObjectName("popoutButton")
+        self.popout_button.setAccessibleName("Pop out text view")
+        self.popout_button.setToolTip("Open the active text tab in a separate resizable window.")
+        self.popout_button.setStyleSheet("padding: 5px 10px;")
+        self.popout_button.clicked.connect(self.toggle_popout)
+        tabs_row.addWidget(self.popout_button)
         page.addLayout(tabs_row)
         page.addWidget(self.transcript, 1)
         right.addLayout(page, 1)
-        split.addWidget(viewer)
+        self.popout_placeholder = QWidget()
+        placeholder_layout = QVBoxLayout(self.popout_placeholder)
+        placeholder_layout.addStretch(1)
+        self.popout_status_label = QLabel("Text view is open in a separate window.")
+        self.popout_status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.popout_status_label.setWordWrap(True)
+        placeholder_layout.addWidget(self.popout_status_label)
+        placeholder_buttons = QVBoxLayout()
+        self.show_popout_button = QPushButton("Show text window")
+        self.show_popout_button.setObjectName("showPopoutButton")
+        self.show_popout_button.clicked.connect(self.show_popout_window)
+        placeholder_buttons.addWidget(self.show_popout_button, 0, Qt.AlignmentFlag.AlignCenter)
+        self.dock_back_button = QPushButton("Dock back")
+        self.dock_back_button.setObjectName("dockBackButton")
+        self.dock_back_button.clicked.connect(self.dock_text_view)
+        placeholder_buttons.addWidget(self.dock_back_button, 0, Qt.AlignmentFlag.AlignCenter)
+        placeholder_layout.addLayout(placeholder_buttons)
+        placeholder_layout.addStretch(2)
+        self.viewer_host = QStackedWidget()
+        self.viewer_host.addWidget(self.viewer_pane)
+        self.viewer_host.addWidget(self.popout_placeholder)
+        split.addWidget(self.viewer_host)
+        split.setCollapsible(1, False)
         split.setStretchFactor(1, 3)
         layout.addWidget(split, 1)
+        self.mode_status = QLabel()
+        self.mode_status.setWordWrap(True)
+        layout.addWidget(self.mode_status)
         self.progress = QProgressBar()
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
@@ -992,6 +1096,7 @@ class LectureWindow(QMainWindow):
         layout.addWidget(self.progress)
         self.status = QLabel(settings_error or "Ready.")
         self.status.setWordWrap(True)
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.status)
         self.updates = UpdateDialog(self)
@@ -1011,6 +1116,29 @@ class LectureWindow(QMainWindow):
         trash.setToolTip(f"Restore deleted lectures within {TRASH_DAYS} days.")
         file_menu.addSeparator()
         file_menu.addAction("Exit", self.close)
+        view_menu = self.menuBar().addMenu("View")
+        view_menu.setToolTipsVisible(True)
+        self.library_action = view_menu.addAction("Show library")
+        self.library_action.setCheckable(True)
+        self.library_action.setChecked(True)
+        self.library_action.setShortcut(QKeySequence("Ctrl+B"))
+        self.library_action.setToolTip("Show or hide the lecture library sidebar.")
+        self.library_action.triggered.connect(
+            lambda checked: self.set_library_collapsed(not checked)
+        )
+        self.popout_action = view_menu.addAction("Pop out text view")
+        self.popout_action.setToolTip("Open the active text tab in a separate resizable window.")
+        self.popout_action.triggered.connect(self.toggle_popout)
+        view_menu.addSeparator()
+        self.zoom_in_action = view_menu.addAction("Zoom in")
+        self.zoom_in_action.setShortcut(QKeySequence("Ctrl++"))
+        self.zoom_in_action.triggered.connect(lambda: self.set_text_size(self.text_size + 1))
+        self.zoom_out_action = view_menu.addAction("Zoom out")
+        self.zoom_out_action.setShortcut(QKeySequence("Ctrl+-"))
+        self.zoom_out_action.triggered.connect(lambda: self.set_text_size(self.text_size - 1))
+        self.zoom_reset_action = view_menu.addAction("Reset zoom")
+        self.zoom_reset_action.setShortcut(QKeySequence("Ctrl+0"))
+        self.zoom_reset_action.triggered.connect(lambda: self.set_text_size(DEFAULT_TEXT_SIZE))
         settings_menu = self.menuBar().addMenu("Settings")
         settings_menu.setToolTipsVisible(True)
         self.choice_menus = [
@@ -1139,9 +1267,6 @@ class LectureWindow(QMainWindow):
             ("F3", self.find_text),
             ("Ctrl+Space", self.player.toggle),
             ("Ctrl+=", lambda: self.set_text_size(self.text_size + 1)),
-            ("Ctrl++", lambda: self.set_text_size(self.text_size + 1)),
-            ("Ctrl+-", lambda: self.set_text_size(self.text_size - 1)),
-            ("Ctrl+0", lambda: self.set_text_size(DEFAULT_TEXT_SIZE)),
         ):
             QShortcut(QKeySequence(keys), self, slot)
         delete_key = QShortcut(QKeySequence(QKeySequence.StandardKey.Delete), self.library)
@@ -1155,16 +1280,35 @@ class LectureWindow(QMainWindow):
         except OSError:
             pass  # Retry on the next launch.
         self.tray: QSystemTrayIcon | None = None
+        self.popout_window: PopoutTextWindow | None = None
+        self.popped_out = False
+        self._closing_popout = False
+        self.popout_geometry = settings.get("popout_geometry", "")
+        self.library_collapsed = False
+        self.expanded_library_split = QByteArray()
         # Size, layout, text size, and the last lecture and version come back next time.
         self.text_size = DEFAULT_TEXT_SIZE
         try:
             self.text_size = int(settings.get("text_size", DEFAULT_TEXT_SIZE))
-            if settings.get("window_geometry"):
-                self.restoreGeometry(QByteArray.fromHex(settings["window_geometry"].encode()))
-            if settings.get("library_split"):
-                self.split.restoreState(QByteArray.fromHex(settings["library_split"].encode()))
         except ValueError:
-            pass  # A damaged layout setting just means the default layout.
+            pass  # A damaged text size just means the default size.
+        restore_usable_geometry(
+            self,
+            settings.get("window_geometry", ""),
+            default_size=(1100, 760),
+            min_size=(560, 420),
+        )
+        if settings.get("library_split"):
+            try:
+                raw_split = QByteArray.fromHex(settings["library_split"].encode())
+                if not raw_split.isEmpty() and self.split.restoreState(raw_split):
+                    self.expanded_library_split = raw_split
+            except ValueError:
+                pass  # A damaged layout setting just means the default layout.
+        if settings.get("library_collapsed") == "on":
+            self.set_library_collapsed(True)
+        else:
+            ensure_usable_splitter(self.split, min_left=260, min_right=240)
         self.set_text_size(self.text_size)
         self.restore_lecture = settings.get("last_lecture", "")
         self.restore_version = settings.get("last_version", "")
@@ -1179,14 +1323,28 @@ class LectureWindow(QMainWindow):
         self.dictation_prune_timer.timeout.connect(self.prune_dictation)
         self.dictation_prune_timer.start()
         self.refresh()
-        for session_id in self.sessions:
+        for session_id, item in self.sessions.items():
             marker = self.store.session_dir(session_id) / "pending-ai.json"
-            if marker.is_file():
+            handoff = marker.with_name("pending-setup-ai.json")
+            cancelled = self._cancelled_marker(session_id).exists()
+            if marker.is_file() and not cancelled:
                 try:
                     self.paused_jobs[session_id] = PausedAIJob.read(marker, session_id)
                 except (OSError, ValueError, TypeError, KeyError, RecursionError) as error:
                     self.status.setText(f"Could not read the saved processing step: {error}")
-        if self.paused_jobs:
+            if cancelled or session_id in self.paused_jobs or not self.ai_enabled:
+                # An interrupted handoff may leave both records. The specific step wins.
+                if session_id in self.pending_setup_ai:
+                    self.pending_setup_ai.remove(session_id)
+                if handoff.is_file():
+                    try:
+                        handoff.unlink()
+                    except OSError as error:
+                        self.status.setText(f"Could not clear a saved setup request: {error}")
+            elif item.status == "ready" and handoff.is_file():
+                if session_id not in self.pending_setup_ai:
+                    self.pending_setup_ai.append(session_id)
+        if self.paused_jobs or self.pending_setup_ai:
             self.refresh()
         if expired:
             self.status.setText(
@@ -1693,6 +1851,9 @@ class LectureWindow(QMainWindow):
         self.player.player.stop()
         if self.dictation_window is not None:
             self.dictation_window.hide()
+        if self.popout_window is not None:
+            self._remember_popout_geometry()
+            self.popout_window.hide()
         self.hide()
         if self.dictation_tray is not None:
             self.dictation_tray.refresh()
@@ -1721,6 +1882,8 @@ class LectureWindow(QMainWindow):
             self.set_tray_dictation(True)
         if self._save_edits():
             self._hide_to_tray()
+        elif self.popped_out and self.popout_window is not None:
+            self.show_popout_window()
         return True
 
     def _folder_labels(self) -> None:
@@ -1945,19 +2108,36 @@ class LectureWindow(QMainWindow):
     def _next_import(self) -> None:
         if self.processing or self.closing or self.exiting:
             return
-        while self.pending_setup_ai and self.cleanup_available:
+        for session_id in self.pending_setup_ai.copy():
+            if not self.cleanup_available:
+                break
+            if session_id in self.paused_jobs:
+                # Saving the specific job may still be failing. Keep its durable queue entry.
+                continue
             if not self._save_edits():
                 return
-            session_id = self.pending_setup_ai.pop(0)
             session = self.sessions.get(session_id)
-            if session and session.status == "ready" and session_id not in self.paused_jobs:
+            if (
+                session
+                and session.status == "ready"
+                and not self._cancelled_marker(session_id).exists()
+            ):
                 if self.preferred_cleanup != "off":
                     self._run_cleanup(session_id)
-                elif self.preferred_format in ("mixed", "structured"):
+                    return
+                if self.preferred_format in ("mixed", "structured"):
                     layer = "edited" if session.edited_transcript else session.speech_layer
                     self._run_formatting(session_id, layer)
-                if self._job_active:
                     return
+            if session:
+                try:
+                    (self.store.session_dir(session_id) / "pending-setup-ai.json").unlink(
+                        missing_ok=True
+                    )
+                except OSError as error:
+                    self.status.setText(f"Could not clear a saved setup request: {error}")
+                    return
+            self.pending_setup_ai.remove(session_id)
         if not self.import_queue:
             return
         if not self.model.currentData():
@@ -2028,6 +2208,8 @@ class LectureWindow(QMainWindow):
         self.showNormal()
         self.raise_()
         self.activateWindow()
+        if self.popped_out and self.popout_window is not None:
+            self.show_popout_window()
         self.preload_models()
 
     # -- transcript box -------------------------------------------------------------
@@ -2039,6 +2221,186 @@ class LectureWindow(QMainWindow):
     def set_text_size(self, size: int) -> None:
         self.text_size = max(10, min(32, size))
         self.transcript.setStyleSheet(f"QTextEdit {{ font-size: {self.text_size}px; }}")
+        percent = round(self.text_size * 100 / DEFAULT_TEXT_SIZE)
+        self.zoom_reset_button.setText(f"{percent}%")
+        self.zoom_reset_button.setToolTip(
+            f"Reset text size to default (Ctrl+0). Now: {self.text_size} px ({percent}%)."
+        )
+        self.zoom_out_button.setEnabled(self.text_size > 10)
+        self.zoom_in_button.setEnabled(self.text_size < 32)
+        self.zoom_out_action.setEnabled(self.text_size > 10)
+        self.zoom_in_action.setEnabled(self.text_size < 32)
+
+    def _splitter_moved(self, _pos: int, _index: int) -> None:
+        sizes = self.split.sizes()
+        if len(sizes) == 2 and sizes[0] == 0 and not self.library_collapsed:
+            self.set_library_collapsed(True)
+        elif not self.library_collapsed and len(sizes) == 2 and sizes[0] > 0:
+            self.expanded_library_split = self.split.saveState()
+
+    def toggle_library(self) -> None:
+        self.set_library_collapsed(not self.library_collapsed)
+
+    def set_library_collapsed(self, collapsed: bool) -> None:
+        if collapsed == self.library_collapsed:
+            return
+        if collapsed:
+            sizes = self.split.sizes()
+            if len(sizes) == 2 and sizes[0] > 0:
+                self.expanded_library_split = self.split.saveState()
+            self.library_collapsed = True
+            self.library_panel.hide()
+            self.library_toggle_button.setText("Show library")
+            self.library_toggle_button.setToolTip("Show the lecture library sidebar (Ctrl+B).")
+            with QSignalBlocker(self.library_action):
+                self.library_action.setChecked(False)
+            return
+        self.library_collapsed = False
+        self.library_panel.show()
+        if not self.expanded_library_split.isEmpty():
+            self.split.restoreState(self.expanded_library_split)
+        ensure_usable_splitter(self.split, min_left=260, min_right=240)
+        self.library_toggle_button.setText("Hide library")
+        self.library_toggle_button.setToolTip(
+            "Collapse the lecture library to give the transcript more width (Ctrl+B)."
+        )
+        with QSignalBlocker(self.library_action):
+            self.library_action.setChecked(True)
+
+    def _remember_popout_geometry(self, encoded: str = "") -> None:
+        if encoded:
+            self.popout_geometry = encoded
+        elif self.popout_window is not None and (
+            self.popout_window.isVisible() or not self.popout_geometry
+        ):
+            self.popout_geometry = encode_geometry(self.popout_window)
+
+    def _active_view_parent(self) -> QWidget:
+        if self.popped_out and self.popout_window is not None and self.popout_window.isVisible():
+            return self.popout_window
+        return self
+
+    def toggle_popout(self) -> None:
+        if self.popped_out:
+            self.dock_text_view()
+        else:
+            self.pop_out_text_view()
+
+    def pop_out_text_view(self) -> None:
+        """Move the live transcript editor and its controls into an independent window."""
+        if self.popped_out:
+            self.show_popout_window()
+            return
+        if self.popout_window is None:
+            self.popout_window = PopoutTextWindow(
+                on_dock=self.dock_text_view,
+                on_geometry_changed=self._remember_popout_geometry,
+                on_search=self._focus_search,
+                on_find_next=self.find_text,
+                on_toggle_play=self.player.toggle,
+                on_zoom=lambda step: self.set_text_size(self.text_size + step),
+                on_reset_zoom=lambda: self.set_text_size(DEFAULT_TEXT_SIZE),
+                is_closing_app=lambda: self._closing_popout,
+            )
+        anchor = self.frameGeometry() if self.isVisible() else None
+        restore_usable_geometry(
+            self.popout_window,
+            self.popout_geometry,
+            default_size=(820, 720),
+            min_size=(480, 340),
+            anchor_rect=anchor,
+        )
+        self.popped_out = True
+        self.viewer_host.setCurrentWidget(self.popout_placeholder)
+        self.popout_window.attach_view(self.viewer_pane)
+        self._sync_view_controls()
+        if self.popout_window.windowState() & Qt.WindowState.WindowMaximized:
+            self.popout_window.showMaximized()
+        else:
+            self.popout_window.show()
+            self.popout_window.ensure_on_screen()
+        self.popout_window.raise_()
+        self.popout_window.activateWindow()
+        self.transcript.setFocus()
+
+    def dock_text_view(self) -> None:
+        """Return the live transcript editor and its controls to the main window."""
+        if not self.popped_out:
+            return
+        self._remember_popout_geometry()
+        self.popped_out = False
+        if self.popout_window is not None:
+            self.popout_window.detach_view(self.viewer_pane)
+            self.popout_window.hide()
+        if self.viewer_host.indexOf(self.viewer_pane) < 0:
+            self.viewer_host.insertWidget(0, self.viewer_pane)
+        self.viewer_host.setCurrentWidget(self.viewer_pane)
+        self.viewer_pane.show()
+        self._sync_view_controls()
+        if not self.hidden_in_tray and not self.exiting:
+            if self.isMinimized():
+                self.showNormal()
+            self.raise_()
+            self.activateWindow()
+
+    def show_popout_window(self) -> None:
+        if not self.popped_out or self.popout_window is None:
+            return
+        if self.popout_window.isMinimized():
+            self.popout_window.showNormal()
+        elif self.popout_window.windowState() & Qt.WindowState.WindowMaximized:
+            self.popout_window.showMaximized()
+        else:
+            self.popout_window.show()
+        self.popout_window.ensure_on_screen()
+        self.popout_window.raise_()
+        self.popout_window.activateWindow()
+
+    def _sync_view_controls(self) -> None:
+        session = self.sessions.get(self.selected_id() or "")
+        ready = session is not None and session.status == "ready"
+        tab_name = VERSION_TABS.get(self._layer(), "")
+        if self.popped_out:
+            self.popout_button.setText("Dock back")
+            self.popout_button.setAccessibleName("Dock text view back")
+            self.popout_button.setToolTip("Move the text view back into the main window.")
+            self.popout_button.setEnabled(True)
+            self.popout_action.setText("Dock text view")
+            self.popout_action.setEnabled(True)
+            if session is not None:
+                title = display_title(session.title)
+                detail = f"{title} — {tab_name}" if ready and tab_name else title
+                window_title = f"{detail} · Audio Transcriber"
+                placeholder_text = f"“{detail}” is open in a separate window."
+            else:
+                window_title = "Text view · Audio Transcriber"
+                placeholder_text = "Text view is open in a separate window."
+            if self.popout_window is not None:
+                self.popout_window.setWindowTitle(window_title)
+            self.popout_status_label.setText(placeholder_text)
+        else:
+            self.popout_button.setText("Pop out")
+            self.popout_button.setAccessibleName("Pop out text view")
+            target = f" ({tab_name})" if ready and tab_name else ""
+            tip = f"Open the active text tab{target} in a separate resizable window."
+            self.popout_button.setToolTip(tip)
+            self.popout_button.setEnabled(ready)
+            self.popout_action.setText("Pop out text view")
+            self.popout_action.setToolTip(tip)
+            self.popout_action.setEnabled(ready)
+
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange and not (
+            self.windowState() & (Qt.WindowState.WindowMaximized | Qt.WindowState.WindowMinimized)
+        ):
+            screen = screen_for_rect(self.geometry(), self.screen())
+            if screen is not None:
+                clamped = clamp_rect_to_screen(
+                    self.geometry(), screen.availableGeometry(), (560, 420)
+                )
+                if clamped != self.geometry():
+                    self.setGeometry(clamped)
 
     def copy_all(self) -> None:
         """Copy the version shown; documents get the formatting, plain editors the text.
@@ -2199,10 +2561,17 @@ class LectureWindow(QMainWindow):
             locations["model_setup"] = MODEL_SETUP_VERSION
         if not self.default_speech_pending:
             locations["speech_default"] = DEFAULT_SPEECH_MODEL
+        split_bytes = (
+            self.expanded_library_split
+            if self.library_collapsed and not self.expanded_library_split.isEmpty()
+            else self.split.saveState()
+        )
+        extra_view = {"popout_geometry": self.popout_geometry} if self.popout_geometry else {}
         atomic_json(
             self.settings_path,
             {
                 **locations,
+                **extra_view,
                 "ai_features": "on" if self.ai_enabled else "off",
                 "tray_dictation": self.tray_preference,
                 "cleanup_model": str(self.cleanup_model.currentData()),
@@ -2216,12 +2585,13 @@ class LectureWindow(QMainWindow):
                 "model": self.model.currentData(),
                 "device": choice(self.device),
                 "text_size": str(self.text_size),
+                "library_collapsed": "on" if self.library_collapsed else "off",
                 **{
                     f"background_{kind}": "on" if on else "off"
                     for kind, on in self.background_prepare.items()
                 },
-                "window_geometry": bytes(self.saveGeometry().toHex().data()).decode(),
-                "library_split": bytes(self.split.saveState().toHex().data()).decode(),
+                "window_geometry": encode_geometry(self),
+                "library_split": bytes(split_bytes.toHex().data()).decode(),
                 "last_lecture": self.selected_id() or "",
                 "last_version": self._layer(),
             },
@@ -2400,7 +2770,14 @@ class LectureWindow(QMainWindow):
                 self.status.setText(f"{error} The recording is in File → Pending link downloads.")
                 return
         self.active_id = None
-        arguments = ["transcribe", str(source.expanduser().resolve()), "--model", model_id]
+        arguments = [
+            "transcribe",
+            str(source.expanduser().resolve()),
+            "--model",
+            model_id,
+            "--cleanup-mode",
+            choice(self.cleanup_mode),
+        ]
         if not self.keep_video_action.isChecked():
             arguments.append("--audio-only")
         self._start(arguments)
@@ -2415,13 +2792,17 @@ class LectureWindow(QMainWindow):
             if not running:
                 return "Stopped"
             percent = getattr(self, "job_percent", None)
-            return "Transcribing…" if percent is None else f"Transcribing… {percent}%"
+            stage = self.speech_stage
+            return f"{stage}…" if percent is None else f"{stage}… {percent}%"
         if session.status == "ready" and running and self.job_kind != "transcription":
             return f"Ready · {self.ai_stage or 'AI step'}…"
+        if self._cancelled_marker(session.id).exists():
+            return "Ready · Processing cancelled" if session.status == "ready" else "Cancelled"
+        if session.status == "ready" and session.id in self.paused_jobs:
+            job = self.paused_jobs[session.id]
+            return "Ready · Step failed" if job.failure else "Ready · AI step paused"
         if session.id in self.pending_setup_ai:
             return "Ready · Waiting for the AI model"
-        if session.status == "ready" and session.id in self.paused_jobs:
-            return "Ready · AI step paused"
         return {"ready": "Ready", "interrupted": "Paused", "failed": "Stopped by an error"}.get(
             session.status, session.status.capitalize()
         )
@@ -2441,11 +2822,21 @@ class LectureWindow(QMainWindow):
         if arguments[0] == "format" and "--style" in arguments:
             if arguments[arguments.index("--style") + 1] == "prose":
                 return True
-        return self.cleanup_available
+        model = arguments[arguments.index("--model") + 1]
+        return self.ai_ready(model)
 
     def resume_selected(self) -> None:
         session_id = self.selected_id()
         session = self.sessions.get(session_id or "")
+        if self.failed_import and not self.resumable(session):
+            if not self.processing and self._save_edits():
+                arguments = self.failed_import.copy()
+                model = self.model.currentData()
+                if model:
+                    arguments[3] = str(model)
+                self.active_id = None
+                self._start(arguments)
+            return
         if session is None or not self.resumable(session) or not self._save_edits():
             return
         if session.status == "ready":
@@ -2479,36 +2870,54 @@ class LectureWindow(QMainWindow):
         if self._save_edits():
             self._run_cleanup(session_id, style)
 
-    def _run_cleanup(self, session_id: str, style: str = "", *, keep_layer: str = "") -> None:
+    def _applied_mode(self, session_id: str) -> str:
+        mode = current_info(self.store, session_id, "ai").get("mode")
+        return mode if isinstance(mode, str) and mode in RECORDING_MODES else ""
+
+    def _import_mode(self, session_id: str) -> str:
+        mode = self.sessions[session_id].diagnostics.get("cleanup_mode")
+        return mode if isinstance(mode, str) and mode in RECORDING_MODES else "lecture"
+
+    def _run_cleanup(
+        self,
+        session_id: str,
+        style: str = "",
+        *,
+        keep_layer: str = "",
+        mode: str = "",
+        paused: bool = False,
+    ) -> None:
         if not style or style == "off":
             style = choice(self.cleanup_style)
         if style == "off":
             style = PROCESSING_DEFAULTS["lecture"][0]
         self.active_id = session_id
         edit = current_revision(self.store, session_id)
-        self._start(
-            [
-                "cleanup",
-                session_id,
-                "--model",
-                str(self.cleanup_model.currentData()),
-                "--mode",
-                str(self.cleanup_mode.currentData()),
-                "--style",
-                style,
-                "--formatting",
-                str(
-                    current_info(self.store, session_id, "formatted").get("style")
-                    or self.format_style.currentData()
-                ),
-                # Lectures always get a summary, whatever the recording type (the CLI
-                # leaves it off for dictation-mode cleanups).
-                "--summary",
-                "on",
-                *(["--edited-revision", edit] if edit else []),
-            ],
-            keep_layer=keep_layer,
-        )
+        arguments = [
+            "cleanup",
+            session_id,
+            "--model",
+            choice(self.cleanup_model),
+            "--mode",
+            mode or self._applied_mode(session_id) or self._import_mode(session_id),
+            "--style",
+            style,
+            "--formatting",
+            str(
+                current_info(self.store, session_id, "formatted").get("style")
+                or self.format_style.currentData()
+            ),
+            # Imported recordings get a summary in either mode.
+            "--summary",
+            "on",
+            *(["--edited-revision", edit] if edit else []),
+        ]
+        if paused:
+            self._remember_paused_ai_job(
+                PausedAIJob(arguments, [], keep_layer, choice(self.cleanup_device))
+            )
+        else:
+            self._start(arguments, keep_layer=keep_layer)
 
     def start_formatting(self, style: str = "") -> None:
         """Re-lay out the version shown in `style` (default: the import setting)."""
@@ -2536,26 +2945,36 @@ class LectureWindow(QMainWindow):
         return ("edited", edit) if edit else (self.sessions[session_id].speech_layer, None)
 
     def _run_formatting(
-        self, session_id: str, source: str, style: str = "", revision: str | None = None
+        self,
+        session_id: str,
+        source: str,
+        style: str = "",
+        revision: str | None = None,
+        *,
+        paused: bool = False,
     ) -> None:
         if not style or style == "off":
             style = str(self.format_style.currentData())
         if style == "off":
             style = "prose"
         self.active_id = session_id
-        self._start(
-            [
-                "format",
-                session_id,
-                "--source",
-                source,
-                *(["--source-revision", revision] if revision else []),
-                "--style",
-                style,
-                "--model",
-                str(self.cleanup_model.currentData()),
-            ]
-        )
+        arguments = [
+            "format",
+            session_id,
+            "--source",
+            source,
+            *(["--source-revision", revision] if revision else []),
+            "--style",
+            style,
+            "--model",
+            choice(self.cleanup_model),
+        ]
+        if paused:
+            self._remember_paused_ai_job(
+                PausedAIJob(arguments, [], "", choice(self.cleanup_device))
+            )
+        else:
+            self._start(arguments)
 
     def _ready_session(self) -> str | None:
         session = self.sessions.get(self.selected_id() or "")
@@ -2584,8 +3003,14 @@ class LectureWindow(QMainWindow):
         returns the layers still missing ("formatted", "summary")."""
         missing = []
         for layer in ("formatted", "summary"):
+            if layer == "formatted" and style == "off":
+                continue
             saved = find_derived(
-                saved_results(self.store, session_id, layer), ai_revision, style, source
+                saved_results(self.store, session_id, layer),
+                ai_revision,
+                "structured" if style == "off" else style,
+                source,
+                model=choice(self.cleanup_model),
             )
             if saved is None:
                 missing.append(layer)
@@ -2612,7 +3037,17 @@ class LectureWindow(QMainWindow):
         if "formatted" in missing:
             jobs.append(["format", session_id, *source_args, "--style", style, "--model", model])
         if "summary" in missing:
-            jobs.append(["summarize", session_id, *source_args, "--style", style, "--model", model])
+            jobs.append(
+                [
+                    "summarize",
+                    session_id,
+                    *source_args,
+                    "--style",
+                    "structured" if style == "off" else style,
+                    "--model",
+                    model,
+                ]
+            )
         if not jobs:
             return
         self.active_id = session_id
@@ -2628,14 +3063,21 @@ class LectureWindow(QMainWindow):
             return
         current = current_info(self.store, session_id, "ai")
         edit = current_revision(self.store, session_id)
-        if current.get("style") == level and current.get("source_revision_id") == edit:
-            self._show_layer("AI")
-            return
-        mode = str(current.get("mode") or self.cleanup_mode.currentData())
+        mode = self._applied_mode(session_id) or self._import_mode(session_id)
         try:
-            saved = find_cleanup(saved_results(self.store, session_id, "ai"), level, mode, edit)
+            saved = find_cleanup(
+                saved_results(self.store, session_id, "ai"),
+                level,
+                mode,
+                edit,
+                source="edited" if edit else self.sessions[session_id].speech_layer,
+                model=choice(self.cleanup_model),
+            )
             if saved is None:
                 self.start_cleanup(level)
+                return
+            if saved.is_current and current.get("style") == level:
+                self._show_layer("AI")
                 return
             use_saved(self.store, session_id, "ai", saved.revision_id)
             # Bring the notes and summary made from that cleanup with it, when saved.
@@ -2692,8 +3134,9 @@ class LectureWindow(QMainWindow):
             self.status.setText(f"Showing the saved {FORMAT_NAMES[style]} notes and summary.")
 
     def set_recording_type(self, mode: str) -> None:
-        """The Lecture | Dictation switch: remembered for new imports, and applied to the
-        selected lecture (re-cleaned, or shown from a saved result in that mode)."""
+        """Remember the selected processing mode without altering any recording."""
+        if mode not in RECORDING_MODES:
+            return
         changed = mode != choice(self.cleanup_mode)
         select(self.cleanup_mode, mode)
         self._sync_mode_buttons()
@@ -2702,43 +3145,81 @@ class LectureWindow(QMainWindow):
                 self._save_settings()
             except OSError as error:
                 self.status.setText(f"Could not save settings: {error}")
+
+    def redo_selected(self) -> None:
+        """Apply the selected mode, reusing compatible saved stages when possible."""
         session_id = self._ready_session()
-        current = current_info(self.store, session_id, "ai") if session_id else {}
-        if session_id is None or not current or current.get("mode") == mode:
-            if changed:
-                self.status.setText(f"New imports are cleaned as {mode.capitalize()}.")
+        if session_id is None or not self.cleanup_available or not self._save_edits():
             return
-        if not self.cleanup_action.isEnabled():
-            return
-        if not self._save_edits():
-            return
-        # Background versions in the old mode are no longer wanted for this lecture.
+        mode = choice(self.cleanup_mode)
+        current = current_info(self.store, session_id, "ai")
         self.background = [job for job in self.background if job[0] != session_id]
+        if self.bg_job and self.bg_job[0] == session_id:
+            self.bg_superseded = True
+            self.pause_background()
         self._update_background_label()
-        level = str(current.get("style") or "")
-        style = self._notes_style(session_id)
+        level = str(current.get("style") or choice(self.cleanup_style))
+        if level == "off":
+            level = PROCESSING_DEFAULTS["lecture"][0]
+        style = str(
+            current_info(self.store, session_id, "formatted").get("style")
+            or choice(self.format_style)
+        )
         try:
+            edit = current_revision(self.store, session_id)
             saved = find_cleanup(
                 saved_results(self.store, session_id, "ai"),
                 level,
                 mode,
-                current_revision(self.store, session_id),
+                edit,
+                source="edited" if edit else self.sessions[session_id].speech_layer,
+                model=choice(self.cleanup_model),
             )
             if saved is None:
-                self._run_cleanup(session_id, level, keep_layer=self._layer())
+                self._run_cleanup(session_id, level, keep_layer=self._layer(), mode=mode)
                 return
-            use_saved(self.store, session_id, "ai", saved.revision_id)
+            if not saved.is_current:
+                use_saved(self.store, session_id, "ai", saved.revision_id)
             missing = self._use_saved_style(session_id, saved.revision_id, style)
         except (CleanupError, OSError, ValueError) as error:
-            self.status.setText(f"Could not switch this lecture: {error}")
+            self.status.setText(f"Could not apply {RECORDING_MODES[mode]} processing: {error}")
             return
         self.show_selected()
-        self.status.setText(f"Showing this lecture cleaned as {mode.capitalize()}.")
-        self._make_missing(session_id, missing, style, revision=saved.revision_id)
+        if missing:
+            self._make_missing(session_id, missing, style, revision=saved.revision_id)
+            return
+        try:
+            self._clear_pending_ai(session_id)
+            self._cancelled_marker(session_id).unlink(missing_ok=True)
+        except OSError as error:
+            self.status.setText(f"Could not clear the earlier processing request: {error}")
+            return
+        self.refresh()
+        self.status.setText(f"Showing saved {RECORDING_MODES[mode]} results.")
+        self.schedule_background(session_id)
 
     def _sync_mode_buttons(self, *_: object) -> None:
         for value, button in self.mode_buttons.items():
             button.setChecked(value == choice(self.cleanup_mode))
+        if hasattr(self, "mode_status"):
+            self._show_processing_mode()
+
+    def _show_processing_mode(self) -> None:
+        selected_mode = RECORDING_MODES[choice(self.cleanup_mode)]
+        session = self.sessions.get(self.selected_id() or "")
+        text = f"New imports: {selected_mode}."
+        if session:
+            applied = RECORDING_MODES.get(self._applied_mode(session.id), "None yet")
+            text += f" Applied cleanup: {applied}."
+            if applied != selected_mode and self.redo_button.isEnabled():
+                text += f" Use Redo to apply {selected_mode}."
+        self.mode_status.setText(text)
+        self.redo_button.setToolTip(
+            f"Apply {selected_mode} processing to the selected recording. "
+            "Reuse valid saved results."
+            if self.cleanup_available
+            else "Enable AI features and install the text model to use Redo."
+        )
 
     @property
     def background_setting(self) -> bool:
@@ -2755,6 +3236,10 @@ class LectureWindow(QMainWindow):
         if not session_id or self.closing or not self.cleanup_available:
             return
         if not self.background_enabled or not self.background_setting:
+            return
+        if session_id in self.paused_jobs or self._cancelled_marker(session_id).exists():
+            return
+        if self._job_active and self.active_id == session_id:
             return
         try:
             plan = background_plan(
@@ -2796,7 +3281,12 @@ class LectureWindow(QMainWindow):
         ):
             return
         session_id, arguments = self.background.pop(0)
-        if session_id not in self.sessions:
+        if (
+            session_id not in self.sessions
+            or session_id in self.paused_jobs
+            or self._cancelled_marker(session_id).exists()
+        ):
+            self._update_background_label()
             QTimer.singleShot(0, self._run_background_next)
             return
         try:
@@ -2805,6 +3295,7 @@ class LectureWindow(QMainWindow):
         except OSError:
             return
         self.bg_job = (session_id, arguments)
+        self.bg_superseded = False
         self.bg_stop = jobs / f"{uuid.uuid4().hex}.stop"
         self.bg_output = ""
         self.bg_on_cpu = False
@@ -2835,11 +3326,15 @@ class LectureWindow(QMainWindow):
             if code == 0:
                 if arguments[0] == "cleanup":
                     self.schedule_background(session_id)  # Note styles for the new level.
+            elif paused and not crashed and self.bg_superseded:
+                self.schedule_background(session_id)
             elif paused and not crashed:
                 if (
                     session_id != self.pending_trash
                     and self._wanted(arguments)
                     and self.cleanup_available
+                    and not self._cancelled_marker(session_id).exists()
+                    and not (self._job_active and self.active_id == session_id)
                 ):
                     self.background.insert(0, job)  # Something else ran first; try again.
             else:
@@ -2866,6 +3361,7 @@ class LectureWindow(QMainWindow):
             "" if not left else f"Preparing other versions… {left} left{on_cpu}"
         )
         self.background_label.setVisible(bool(left))
+        self._update_cancel_button()
 
     def set_background(self, kind: str, enabled: bool) -> None:
         """One Settings choice for what to prepare in the background."""
@@ -2904,6 +3400,16 @@ class LectureWindow(QMainWindow):
             ]
         )
 
+    def _save_pending_job(self, job: PausedAIJob) -> None:
+        """Commit the restart record before retiring either form of the setup queue."""
+        session_id = job.arguments[1]
+        folder = self.store.session_dir(session_id)
+        atomic_json(folder / "pending-ai.json", asdict(job))
+        (folder / "pending-setup-ai.json").unlink(missing_ok=True)
+        if session_id in self.pending_setup_ai:
+            self.pending_setup_ai.remove(session_id)
+            self._save_settings()
+
     def _start(
         self,
         arguments: list[str],
@@ -2915,34 +3421,49 @@ class LectureWindow(QMainWindow):
         if self.exiting:
             return
         if not self._job_allowed(arguments):
-            self.status.setText("This step needs AI features and a working text model.")
+            self.status.setText("Enable AI features and install the model for this step.")
             return
+        job = None
+        if arguments[0] in AI_STAGES:
+            job = PausedAIJob(
+                arguments, followups or [], keep_layer, ai_device or choice(self.cleanup_device)
+            )
         try:
             self._save_settings()
             jobs = self.store.data_dir / "jobs"
             jobs.mkdir(parents=True, exist_ok=True)
             self.stop_file = jobs / f"{uuid.uuid4().hex}.stop"
-            if arguments[0] in AI_STAGES:
-                job = PausedAIJob(
-                    arguments, followups or [], keep_layer, ai_device or choice(self.cleanup_device)
-                )
-                atomic_json(self.store.session_dir(arguments[1]) / "pending-ai.json", asdict(job))
+            if job is not None:
+                self._save_pending_job(job)
+            if self.active_id:
+                self._cancelled_marker(self.active_id).unlink(missing_ok=True)
         except OSError as error:
-            self.status.setText(f"Could not save settings: {error}")
+            if job is not None:
+                job.failure = f"Could not start processing: {error}"
+                self._remember_paused_ai_job(job)
+                return
+            self.status.setText(f"Could not start processing: {error}")
             return
         self.job_kind = arguments[0] if arguments[0] in AI_STAGES else "transcription"
         if self.job_kind == "transcription":
             self.stopped_transcription = None
         self.before_ids = set(self.sessions)
         self.job_arguments = arguments
+        self.failed_import = None
+        if self.speech_failure and self.speech_failure[0] == self.active_id:
+            self.speech_failure = None
+        self.cancel_requested = False
         self.paused_jobs.pop(self.active_id or "", None)  # A new run replaces a paused one.
-        self.followups = [job for job in followups or [] if self._job_allowed(job)]
+        self.followups = followups or []
         self.keep_layer = keep_layer
         self.job_device = ai_device or choice(self.cleanup_device)
         self.output = ""
         self.cleanup_written = False
         self.ai_step = self.job_kind if self.job_kind in AI_STAGES else ""
-        self.ai_stage = ""
+        self.ai_completed_step = ""
+        self.job_cleaned_revision = ""
+        self.ai_stage = AI_STAGES.get(self.job_kind, "")
+        self.speech_stage = SPEECH_STAGES["prepare"]
         self.job_on_cpu = False
         self.pause_background()  # What the user started runs before background versions.
         command = self._command(arguments, self.stop_file, ai_device=self.job_device)
@@ -2956,8 +3477,9 @@ class LectureWindow(QMainWindow):
             )
             + " Earlier versions stay available."
             if self.job_kind in ("cleanup", "summarize", "format")
-            else "Preparing the audio… Pause stops after the current 30-second part."
+            else f"{self.speech_stage}…"
         )
+        self.progress.setFormat(self.ai_stage or self.speech_stage)
         self.progress.setRange(0, 0)
         self._job_active = True
         self.timer.start()
@@ -2981,12 +3503,24 @@ class LectureWindow(QMainWindow):
         ]
         if not ai_job:
             command += ["--cleanup", "off", "--formatting", "off"]
+            if (
+                self.ai_enabled
+                and (
+                    self.cleanup_available
+                    or (self.ai_model_downloading and not self.model_setup_done)
+                )
+                and (
+                    self.preferred_cleanup != "off"
+                    or self.preferred_format in ("mixed", "structured")
+                )
+            ):
+                command.append("--desktop-followup")
             if self.ffmpeg:
                 command += ["--ffmpeg", self.ffmpeg]
         return command
 
     def pause(self) -> None:
-        if self.busy and self.stop_file:
+        if self._job_active and self.stop_file and not self.cancel_requested:
             try:
                 self.stop_file.touch()
                 self.status.setText(
@@ -2998,9 +3532,89 @@ class LectureWindow(QMainWindow):
             except OSError as error:
                 self.status.setText(f"Could not request pause: {error}")
 
+    def _cancelled_marker(self, session_id: str) -> Path:
+        return safe_child(self.store.lectures, session_id) / "processing-cancelled.json"
+
+    def _clear_pending_ai(self, session_id: str) -> None:
+        (self.store.session_dir(session_id) / "pending-ai.json").unlink(missing_ok=True)
+        self.paused_jobs.pop(session_id, None)
+
+    def _discard_pending_processing(self, session_id: str) -> None:
+        # Keep the cancellation across restart and prevent background work requeuing it.
+        atomic_json(self._cancelled_marker(session_id), {"cancelled": True})
+        self._clear_pending_ai(session_id)
+        self.background = [job for job in self.background if job[0] != session_id]
+        if self.bg_job and self.bg_job[0] == session_id:
+            self.pause_background()
+        if session_id in self.pending_setup_ai:
+            self.pending_setup_ai.remove(session_id)
+            self._save_ai_setting()
+        self._update_background_label()
+
+    def cancel_processing(self) -> None:
+        if self._job_active and self.stop_file:
+            try:
+                self.stop_file.touch()
+            except OSError as error:
+                self.status.setText(f"Could not request cancellation: {error}")
+                return
+            self.cancel_requested = True
+            self.status.setText("Cancelling after the current part finishes…")
+            # The stop marker works between blocks; keep the cancellation if the app
+            # closes before the worker replies.
+            if self.active_id:
+                try:
+                    self._discard_pending_processing(self.active_id)
+                except OSError as error:
+                    self.status.setText(f"Cancelling. Could not save that request yet: {error}")
+            self._buttons()
+            return
+        session_id = self.selected_id()
+        if not session_id or not self._can_discard_processing(session_id):
+            return
+        try:
+            self._discard_pending_processing(session_id)
+        except OSError as error:
+            self.status.setText(f"Could not clear processing: {error}")
+            return
+        self.refresh()
+        self.status.setText("Processing cancelled. Completed versions are kept.")
+
+    def _can_discard_processing(self, session_id: str) -> bool:
+        return not self._cancelled_marker(session_id).exists() and (
+            session_id in self.paused_jobs
+            or session_id in self.pending_setup_ai
+            or bool(self.bg_job and self.bg_job[0] == session_id)
+            or any(job[0] == session_id for job in self.background)
+        )
+
+    def _update_cancel_button(self) -> None:
+        target_id = self.active_id if self._job_active else self.selected_id()
+        can_cancel = (
+            self.stop_file is not None
+            if self._job_active
+            else bool(target_id and self._can_discard_processing(target_id))
+        )
+        self.cancel_button.setVisible(can_cancel)
+        self.cancel_button.setEnabled(can_cancel and not self.cancel_requested)
+        session = self.sessions.get(target_id or "")
+        target = f"“{display_title(session.title)}”" if session else "this import"
+        self.cancel_button.setToolTip(
+            f"Stop processing {target} after the current part. Keep completed work."
+        )
+
     def _read_output(self, text: str) -> None:
         self.output = (self.output + text)[-8192:]
         if self.job_kind not in AI_STAGES:
+            for line in text.splitlines():
+                key, _, value = line.partition(": ")
+                if key != "work_stage" or value not in SPEECH_STAGES:
+                    continue
+                self.speech_stage = SPEECH_STAGES[value]
+                self.progress.setRange(0, 0)
+                self.progress.setFormat(self.speech_stage)
+                if self.stop_file is None or not self.stop_file.exists():
+                    self.status.setText(f"{self.speech_stage}…")
             return
         pausing = self.stop_file is not None and self.stop_file.exists()
         for line in text.splitlines():
@@ -3015,19 +3629,14 @@ class LectureWindow(QMainWindow):
             if key == "work_stage" and value in AI_STAGES:
                 changed = self.ai_step != value
                 self.ai_step = value
-                if changed and self.active_id:
-                    try:
-                        atomic_json(
-                            self.store.session_dir(self.active_id) / "pending-ai.json",
-                            asdict(self._paused_ai_job()),
-                        )
-                    except OSError as error:
-                        self.status.setText(f"Could not save restart progress: {error}")
                 self.ai_stage = AI_STAGES[value]
                 self.progress.setRange(0, 0)
+                self.progress.setFormat(self.ai_stage)
                 if not pausing:
                     note = CPU_FALLBACK_NOTE if self.job_on_cpu else ""
                     self.status.setText(f"{self.ai_stage}… Earlier versions stay available.{note}")
+                if changed and not self.cancel_requested:
+                    self._save_ai_progress()
             elif key in ("cleanup_blocks", "format_blocks", "summary_blocks"):
                 try:
                     done, total = map(int, value.split("/"))
@@ -3036,19 +3645,72 @@ class LectureWindow(QMainWindow):
                 self.progress.setRange(0, max(1, total))
                 self.progress.setValue(done)
                 self.progress.setFormat(f"{self.ai_stage}: {done} / {total}")
+            elif key == "saved_revision":
+                layer, _, revision = value.partition(" ")
+                expected_layer = {
+                    "cleanup": "ai",
+                    "format": "formatted",
+                    "summarize": "summary",
+                }.get(self.ai_step)
+                if layer != expected_layer or not SAFE_ID.fullmatch(revision):
+                    continue
+                if layer == "ai":
+                    self.job_cleaned_revision = revision
+                self.ai_completed_step = self.ai_step
+                if not self.cancel_requested:
+                    self._save_ai_progress()
 
-    def _paused_ai_job(self) -> PausedAIJob:
+    def _save_ai_progress(self) -> None:
+        if not self.active_id:
+            return
+        try:
+            job = self._paused_ai_job()
+            if job is None:
+                self._clear_pending_ai(self.active_id)
+            else:
+                marker = self.store.session_dir(self.active_id) / "pending-ai.json"
+                atomic_json(marker, asdict(job))
+        except OSError as error:
+            self.status.setText(f"Could not save restart progress: {error}")
+
+    def _paused_ai_job(self) -> PausedAIJob | None:
         arguments, followups = self.job_arguments, self.followups
-        if self.job_kind == "cleanup" and self.ai_step in ("format", "summarize"):
+        step = self.ai_step
+        if step and step == self.ai_completed_step:
+            step = ""
+            if self.job_kind == "cleanup":
+                formatting = arguments[arguments.index("--formatting") + 1]
+                if self.ai_completed_step == "cleanup" and formatting != "off":
+                    step = "format"
+                elif self.ai_completed_step != "summarize" and "--summary" in arguments:
+                    if arguments[arguments.index("--summary") + 1] == "on":
+                        step = "summarize"
+            if not step:
+                if not followups:
+                    return None
+                arguments, *followups = followups
+                return PausedAIJob(arguments, followups, self.keep_layer, self.job_device)
+        if self.job_kind == "cleanup" and step in ("format", "summarize"):
             session_id = arguments[1]
             model = arguments[arguments.index("--model") + 1]
             formatting = arguments[arguments.index("--formatting") + 1]
             summary_style = formatting if formatting != "off" else "structured"
-            summary = ["summarize", session_id, "--model", model, "--style", summary_style]
-            revision = current_info(self.store, session_id, "ai").get("revision_id")
+            summary = [
+                "summarize",
+                session_id,
+                "--source",
+                "ai",
+                "--model",
+                model,
+                "--style",
+                summary_style,
+            ]
+            revision = self.job_cleaned_revision or current_info(self.store, session_id, "ai").get(
+                "revision_id"
+            )
             pinned_source = ["--source-revision", revision] if revision else []
             summary.extend(pinned_source)
-            if self.ai_step == "format":
+            if step == "format":
                 arguments = [
                     "format",
                     session_id,
@@ -3087,35 +3749,40 @@ class LectureWindow(QMainWindow):
                 self.stop_file.unlink(missing_ok=True)
             except OSError as error:
                 cleanup_error = f" Could not remove the completed job's pause marker: {error}"
+        self.stop_file = None
         self.refresh()
         if self.job_arguments[:1] == ["transcribe"] and set(self.sessions) - self.before_ids:
             # The library holds its own copy now; drop a downloaded link's original.
             remove_link_download(Path(self.job_arguments[1]), self.store.data_dir)
-        if self.job_kind == "transcription" and self.active_id is not None:
-            session = self.sessions.get(self.active_id)
-            if (
-                exit_status == QProcess.ExitStatus.CrashExit
-                and session is not None
-                and session.status in BUSY_STATUSES
-            ):
+        session = self.sessions.get(self.active_id or "")
+        if self.job_kind == "transcription" and session:
+            if exit_status == QProcess.ExitStatus.CrashExit and session.status in BUSY_STATUSES:
                 try:
                     self.stopped_transcription = self._transcription_stamp(session.id)
                 except OSError:
                     pass  # Fall back to the ordinary Trash check.
-        if code == 0 and exit_status == QProcess.ExitStatus.NormalExit:
-            self.progress.setRange(0, 1)
+        self.progress.setRange(0, 1)
+        if self.cancel_requested:
+            if self.active_id:
+                try:
+                    self._discard_pending_processing(self.active_id)
+                    self.refresh()
+                except OSError as error:
+                    cleanup_error += f" Could not save the cancellation: {error}"
+            self.status.setText("Processing cancelled. Completed work is kept.")
+            self.cancel_requested = False
+        elif (code == 0 and exit_status == QProcess.ExitStatus.NormalExit) or (
+            self.job_kind == "transcription" and session and session.status == "ready"
+        ):
             self.progress.setValue(1)
             self.progress.setFormat("Complete")
             if self.job_kind in ("cleanup", "summarize", "format"):
                 if self.active_id and not self.followups:
                     try:
-                        (self.store.session_dir(self.active_id) / "pending-ai.json").unlink(
-                            missing_ok=True
-                        )
+                        self._clear_pending_ai(self.active_id)
                     except OSError as error:
                         cleanup_error += f" Could not clear the saved processing step: {error}"
-                target_layer = self._show_ai_result()
-                self.schedule_background(self.active_id)
+                self._show_ai_result()
                 summary_status = (
                     "Summary review needed."
                     if "The summary has validation warnings" in self.output
@@ -3126,7 +3793,8 @@ class LectureWindow(QMainWindow):
                         f"{summary_status} Check it against the Original tab."
                         if self.job_kind == "summarize"
                         else "Notes ready. Check them against the Original tab."
-                        if target_layer == "Formatted"
+                        if self.job_kind == "format"
+                        or "Formatted transcript ready: " in self.output
                         else "AI cleanup ready. Check it against the Original tab."
                     )
                     + (
@@ -3137,11 +3805,8 @@ class LectureWindow(QMainWindow):
                 )
                 if self.followups:
                     job, *remaining = self.followups
-                    if was_paused or self.closing:
-                        self._remember_paused_ai_job(
-                            PausedAIJob(job, remaining, self.keep_layer, self.job_device)
-                        )
-                    else:
+                    next_job = PausedAIJob(job, remaining, self.keep_layer, self.job_device)
+                    if not (was_paused or self.closing):
                         self._start(
                             job,
                             followups=remaining,
@@ -3150,8 +3815,14 @@ class LectureWindow(QMainWindow):
                         )
                         if self._job_active:
                             return
+                        if self._job_allowed(job):
+                            next_job.failure = self.status.text()
+                    self._remember_paused_ai_job(next_job)
+                elif self.active_id:
+                    self.background = [job for job in self.background if job[0] != self.active_id]
+                    self.schedule_background(self.active_id)
+                    self._update_background_label()
             else:
-                session = self.sessions.get(self.active_id) if self.active_id else None
                 source = session.speech_layer if session else "raw"
                 self._show_layer(source.capitalize())
                 if self.active_id:
@@ -3173,61 +3844,78 @@ class LectureWindow(QMainWindow):
                 )
                 if waiting and self.active_id and self.active_id not in self.pending_setup_ai:
                     self.pending_setup_ai.append(self.active_id)
-                    self._save_ai_setting()
+                    try:
+                        self._save_settings()
+                        (self.store.session_dir(self.active_id) / "pending-setup-ai.json").unlink(
+                            missing_ok=True
+                        )
+                    except OSError as error:
+                        cleanup_error += f" Could not update the setup queue: {error}"
                     self.refresh()
-                if not self.closing and not was_paused and choice(self.cleanup_style) != "off":
-                    self._buttons()
-                    if self.active_id:
-                        self._run_cleanup(self.active_id)
+                if self.active_id and choice(self.cleanup_style) != "off":
+                    self._run_cleanup(self.active_id, paused=was_paused or self.closing)
                     if self.processing:
                         return
-                if (
-                    not self.closing
-                    and not was_paused
-                    and not waiting
-                    and self.format_style.currentData() != "off"
-                    and self.active_id
-                ):
-                    self._run_formatting(self.active_id, source)
+                elif self.active_id and not waiting and choice(self.format_style) != "off":
+                    self._run_formatting(self.active_id, source, paused=was_paused or self.closing)
                     if self.processing:
                         return
-                self.status.setText(
-                    "Transcript ready. Waiting for the AI model."
-                    if waiting
-                    else "Transcript ready."
-                )
+                else:
+                    self.status.setText(
+                        "Transcript ready. Waiting for the AI model."
+                        if waiting
+                        else "Transcript ready."
+                    )
         elif code == 130 and exit_status == QProcess.ExitStatus.NormalExit:
             if self.job_kind in AI_STAGES:
                 if self.job_kind == "cleanup" and self.cleanup_written and self.active_id:
                     self._show_ai_result()
-                self._remember_paused_ai_job(self._paused_ai_job())
+                pending = self._paused_ai_job()
+                if pending is not None:
+                    self._remember_paused_ai_job(pending)
+                else:
+                    self.status.setText("The processing step finished before it could pause.")
             else:
                 self.status.setText(
                     "Transcription paused. Press Resume to continue where it stopped."
                 )
         else:
-            self.progress.setRange(0, 1)
             self.progress.setValue(0)
-            # The worker's last line states the failure; earlier lines are progress.
             lines = [line.strip() for line in self.output.splitlines() if line.strip()]
-            reason = lines[-1].removeprefix("error: ") if lines else self.worker.error_text
-            if self.job_kind == "cleanup" and self.cleanup_written:
-                # Cleanup was saved; a later step (formatting or the summary) failed.
-                self._show_ai_result()
-                self.status.setText(f"{reason} Format → Write a summary tries again.")
-            else:
-                self.status.setText(
-                    (
-                        "Transcript remains ready. "
-                        if self.job_kind in ("cleanup", "summarize", "format")
-                        else ""
-                    )
-                    + f"{self.job_kind.capitalize()} failed (exit {code}). {reason}"
+            error_line = next(
+                (
+                    line
+                    for line in reversed(lines)
+                    if line.startswith(("error: ", "AI cleanup is ready. The summary failed: "))
+                ),
+                "",
+            )
+            reason = (
+                error_line.removeprefix("error: ").removeprefix(
+                    "AI cleanup is ready. The summary failed: "
                 )
+                or self.worker.error_text
+            )
+            reason = reason or f"The worker exited with code {code}."
             if self.job_kind == "transcription":
+                if not self.active_id and self.job_arguments[:1] == ["transcribe"]:
+                    self.failed_import = self.job_arguments.copy()
+                elif self.active_id:
+                    self.speech_failure = self.active_id, reason
+                self.status.setText(
+                    f"Speech processing failed during {self.speech_stage.lower()}. {reason} "
+                    "Resolve the error, then press Retry."
+                )
                 self._stop_import_queue()
             elif self.active_id:
-                self.paused_jobs[self.active_id] = self._paused_ai_job()
+                if self.cleanup_written:
+                    self._show_ai_result()
+                pending = self._paused_ai_job()
+                if pending is not None:
+                    pending.failure = reason
+                    self._remember_paused_ai_job(pending)
+                else:
+                    self.status.setText(f"The worker stopped. {reason} Completed work is kept.")
         self.followups = []
         self.keep_layer = ""
         self._buttons()
@@ -3245,37 +3933,46 @@ class LectureWindow(QMainWindow):
     def _remember_paused_ai_job(self, job: PausedAIJob) -> None:
         self.paused_jobs[job.arguments[1]] = job
         self.refresh()  # Show the paused state in the library and enable Resume.
-        title = {"cleanup": "AI cleanup", "format": "Formatting", "summarize": "Summary"}
-        self.status.setText(
-            f"{title[job.arguments[0]]} paused. Press Resume to start that step again. "
-            "Earlier versions are kept."
-        )
+        title = AI_STEP_NAMES[job.arguments[0]]
+        if job.failure:
+            self.status.setText(
+                f"{title} failed. {job.failure.rstrip('.')}. Resolve the error, then press Retry. "
+                "Completed work is kept."
+            )
+        else:
+            action = (
+                "Press Resume to start that step again."
+                if self._job_allowed(job.arguments)
+                else "Enable AI features and install the model for this step to resume."
+            )
+            self.status.setText(f"{title} paused. {action} Earlier versions are kept.")
         try:
-            atomic_json(self.store.session_dir(job.arguments[1]) / "pending-ai.json", asdict(job))
+            self._save_pending_job(job)
         except OSError as error:
-            self.status.setText(f"Step paused. Could not save restart progress: {error}")
+            self.status.setText(f"{self.status.text()} Could not save restart progress: {error}")
 
-    def _show_ai_result(self) -> str:
-        """Show the version the finished AI job produced; returns its internal name."""
+    def _show_ai_result(self) -> None:
+        """Show the finished result when the user is still on that recording."""
+        if self.selected_id() != self.active_id or not self._save_edits():
+            return
         if self.keep_layer:
             # A style or level pick: stay on the tab the user was reading.
             session = self.sessions.get(self.active_id or "")
             if session is not None and self._existing_layers(session).get(self.keep_layer):
                 self._show_layer(self.keep_layer)
                 self.show_selected()
-                return self.keep_layer
+                return
         target_layer = "Summary" if self.job_kind == "summarize" else "AI"
         if self.job_kind == "format" or (
             self.job_kind == "cleanup"
-            and self.format_style.currentData() != "off"
-            and (
-                self.store.session_dir(self.active_id or "") / "formatted-transcript.json"
-            ).is_file()
+            and self.active_id
+            and (notes := current_info(self.store, self.active_id, "formatted"))
+            and notes.get("source_revision_id")
+            == current_info(self.store, self.active_id, "ai").get("revision_id")
         ):
             target_layer = "Formatted"
         self._show_layer(target_layer)
         self.show_selected()
-        return target_layer
 
     def refresh(self) -> None:
         selected = self.selected_id()
@@ -3314,7 +4011,12 @@ class LectureWindow(QMainWindow):
             target = self.restore_lecture  # The lecture open when the app last closed.
         self.restore_lecture = ""
         self.job_percent: int | None = None
-        if self.active_id in sessions and self.job_kind == "transcription":
+        if (
+            self._job_active
+            and self.active_id in sessions
+            and self.job_kind == "transcription"
+            and self.speech_stage == SPEECH_STAGES["transcribe"]
+        ):
             checkpoint = self.store.checkpoint_path(str(self.active_id))
             if checkpoint.exists():
                 try:
@@ -3323,9 +4025,8 @@ class LectureWindow(QMainWindow):
                     done = len(value["completed_chunks"])
                     self.progress.setRange(0, max(1, total))
                     self.progress.setValue(done)
-                    self.progress.setFormat(f"{done} / {total} parts")
-                    if self._job_active:
-                        self.job_percent = round(100 * done / max(1, total))
+                    self.progress.setFormat(f"Transcribing: {done} / {total} parts")
+                    self.job_percent = round(100 * done / max(1, total))
                 except OSError, ValueError, KeyError, TypeError:
                     pass  # Atomic replacements can briefly be unavailable on Windows.
         scroll = self.library.verticalScrollBar().value()
@@ -3409,12 +4110,27 @@ class LectureWindow(QMainWindow):
         self.pause_button.setEnabled(
             self._job_active and self.stop_file is not None and not pausing
         )
-        self.pause_button.setText("Pausing…" if self._job_active and pausing else "Pause")
+        self.pause_button.setText(
+            "Pause" if not pausing else "Cancelling…" if self.cancel_requested else "Pausing…"
+        )
         session = self.sessions.get(self.selected_id() or "")
-        self.resume_button.setVisible(self.resumable(session))
-        self.resume_button.setEnabled(self.resumable(session))
+        resumable = self.resumable(session)
+        retry_import = self.failed_import is not None and not self.processing and not resumable
+        self.resume_button.setVisible(resumable or retry_import)
+        self.resume_button.setEnabled(resumable or retry_import)
+        self.resume_button.setText(
+            "Retry" if retry_import or self._processing_failure(session) else "Resume"
+        )
+        self.resume_button.setToolTip(
+            "Retry importing the file that could not start."
+            if retry_import
+            else "Continue this recording from the last completed part or step."
+        )
         self.show_recording_action.setEnabled(session is not None)
         completed = session is not None and session.status == "ready"
+        self.redo_button.setEnabled(not self.processing and completed and cleanup_ready)
+        self._update_cancel_button()
+        self._show_processing_mode()
         edited = session is not None and session.edited_transcript is not None
         ai_ready = (
             session is not None
@@ -3465,6 +4181,7 @@ class LectureWindow(QMainWindow):
         )
         self.history_button.setEnabled(edited)
         self.history_button.setVisible(edited)
+        self._sync_view_controls()
 
     def show_selected(self, *_: object) -> None:
         # Typing not yet saved belongs to the version still in the box; save it first.
@@ -3524,15 +4241,15 @@ class LectureWindow(QMainWindow):
             f"Speech model: {diag.get('model_id', 'unknown')} "
             f"on {diag.get('actual_device', 'pending')}"
         ]
-        if self.resumable(session):
-            lines.append("This lecture stopped partway. Press Resume to continue.")
-        elif session.id in self.paused_jobs and not self.cleanup_available:
-            lines.append("The paused step needs AI features and a working text model to resume.")
-        cleaned_as = current_info(self.store, session.id, "ai").get("mode")
-        if cleaned_as and cleaned_as != choice(self.cleanup_mode):
+        failure = self._processing_failure(session)
+        pending = self.paused_jobs.get(session.id)
+        if pending and not self._job_allowed(pending.arguments):
+            lines.append("Enable AI features and install the model for this step to continue.")
+        elif self.resumable(session):
             lines.append(
-                f"Cleaned as {cleaned_as.capitalize()}. Click "
-                f"{choice(self.cleanup_mode).capitalize()} above to clean it that way."
+                f"{failure} Resolve the error, then press Retry."
+                if failure
+                else "Press Resume to continue processing."
             )
         mine = False
         if session.status == "ready":
@@ -3554,6 +4271,14 @@ class LectureWindow(QMainWindow):
                             self.store.load_transcript(session.id, "raw").segments,
                         )
                     metadata = transcript.transformation or {}
+                    cleaned = current_info(self.store, session.id, "ai")
+                    if (
+                        layer in ("Formatted", "Summary")
+                        and metadata.get("source_layer") == "ai"
+                        and metadata.get("source_revision_id")
+                        and metadata["source_revision_id"] != cleaned.get("revision_id")
+                    ):
+                        lines.append("This version was made from an earlier cleanup.")
                     records = metadata.get("blocks", [])
                     retained = sum(bool(record.get("used_source")) for record in records)
                     provenance = transcript.provenance
@@ -3576,16 +4301,13 @@ class LectureWindow(QMainWindow):
                             + SOURCE_NAMES.get(str(metadata.get("source_layer")), "Original")
                         )
                     # The user's own copy is shown only over the AI version it was typed on.
-                    copy = load_user_text(self.store, session.id, USER_COPIES[layer])
                     ai_revision = metadata.get("revision_id")
-                    if copy is not None and copy.based_on_revision == ai_revision:
+                    copy = load_user_text(
+                        self.store, session.id, USER_COPIES[layer], based_on_revision=ai_revision
+                    )
+                    if copy is not None:
                         text, mine = copy.text, True
                         lines.append("Showing your edited copy.")
-                    elif copy is not None:
-                        lines.append(
-                            "Your edits were made on a different version and are kept in "
-                            "history. Typing here starts a new edited copy."
-                        )
                     elif retained:
                         lines.append(
                             f"{retained} part(s) kept the original text after a check failed. "
@@ -3625,6 +4347,23 @@ class LectureWindow(QMainWindow):
         self._buttons()
         self.player.seek_button.setEnabled(bool(self.segment_starts))
         self._highlight_playing(self.player.player.position())
+
+    def _processing_failure(self, session: Session | None) -> str:
+        if session is None:
+            return ""
+        pending = self.paused_jobs.get(session.id)
+        if pending:
+            return pending.failure
+        if self.speech_failure and self.speech_failure[0] == session.id:
+            return self.speech_failure[1]
+        if session.status == "failed":
+            stage = session.diagnostics.get("failure_stage")
+            if stage == "prepare-source":
+                return "Could not read the audio. Check the file and the FFmpeg setting."
+            if stage == "finalize":
+                return "Could not save the transcript. Check the library folder and free space."
+            return "Speech processing failed. Check the speech model and device."
+        return ""
 
     def _editable(self, session: Session | None, layer: str) -> bool:
         if session is None or session.status != "ready":
@@ -3800,11 +4539,14 @@ class LectureWindow(QMainWindow):
         """Show the AI's version again; the user's copy stays in its history."""
         if self.rendered is None or self.rendered[1] not in USER_COPIES:
             return
-        self.save_timer.stop()
+        if not self._save_edits() or self.rendered_user_rev is None:
+            return
         session_id, layer = self.rendered
         try:
-            discard_user_text(self.store, session_id, USER_COPIES[layer])
-        except (CleanupError, OSError) as error:
+            discard_user_text(
+                self.store, session_id, USER_COPIES[layer], expected_revision=self.rendered_user_rev
+            )
+        except (CleanupError, OSError, ValueError, KeyError, TypeError) as error:
             self.status.setText(f"Could not undo your edits: {error}")
             return
         self.dirty = False
@@ -3991,28 +4733,28 @@ class LectureWindow(QMainWindow):
             return
         suffix = {"markdown": "md", "text": "txt"}.get(fmt, fmt)
         title = safe_filename(display_title(self.sessions[session_id].title), "Lecture")
-        version = VERSION_TABS[self._layer()]
+        layer = self._layer()
+        version = VERSION_TABS[layer]
         if self.showing_copy:
             version += " (edited copy)"
+        try:
+            content = prepare_export(self.store, session_id, layer.lower(), fmt)
+        except (OSError, ValueError, RuntimeError, ExportError, KeyError, TypeError) as error:
+            QMessageBox.warning(self._active_view_parent(), "Export failed", str(error))
+            return
         file, _ = QFileDialog.getSaveFileName(
-            self,
+            self._active_view_parent(),
             "Export transcript",
             f"{title} - {version}.{suffix}",
             f"{fmt} (*.{suffix})",
         )
         if file:
             try:
-                path = write_export(
-                    self.store,
-                    session_id,
-                    self._layer().lower(),
-                    fmt,
-                    out_path=Path(file),
-                    overwrite=True,
-                )
+                path = Path(file)
+                atomic_write(path, content.encode("utf-8"))
                 self.status.setText(f"Exported: {path}")
             except (OSError, ValueError, RuntimeError, ExportError) as error:
-                QMessageBox.warning(self, "Export failed", str(error))
+                QMessageBox.warning(self._active_view_parent(), "Export failed", str(error))
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if event.spontaneous() and not self.exiting and self._tray_close_requested():
@@ -4021,6 +4763,8 @@ class LectureWindow(QMainWindow):
         if not self._save_edits():
             self.closing = False
             self.exiting = False
+            if self.popped_out and self.popout_window is not None:
+                self.show_popout_window()
             event.ignore()
             return
         self.exiting = True
@@ -4051,10 +4795,18 @@ class LectureWindow(QMainWindow):
             self._stop_dictation_tray()
             if self.dictation_window is not None:
                 self.dictation_window.close()
+            if self.popout_window is not None:
+                self._remember_popout_geometry()
             try:
                 self._save_settings()  # Window size, layout, and last lecture.
             except OSError:
                 pass
+            if self.popout_window is not None:
+                self._closing_popout = True
+                try:
+                    self.popout_window.close()
+                finally:
+                    self._closing_popout = False
             # Exiting unloads every model: the model process ends with the app.
             self.background.clear()
             self.pause_background()

@@ -1,4 +1,4 @@
-# Audio Transcriber 0.7.3 — Windows x64
+# Audio Transcriber 0.7.4 — Windows x64
 
 Audio Transcriber turns lecture recordings into text on your own computer. It
 can also tidy the text, write study notes and a summary, and type what you say
@@ -6,7 +6,7 @@ into other apps.
 
 ## Install
 
-Download `audio-transcriber-0.7.3-windows-x64.exe` and run it. The installer
+Download `audio-transcriber-0.7.4-windows-x64.exe` and run it. The installer
 isn't signed, so Windows may say **Windows protected your PC**; choose **More
 info → Run anyway**. Everything the app needs is included. On first launch it
 downloads its models (631 MB for speech, then 4.2 GB for AI cleanup);
@@ -22,10 +22,28 @@ takes older than 30 days**, before you can change the setting. To keep them, cop
 Lectures, notes, and summaries are not affected.
 
 Afterwards, change the period (7, 30, or 90 days, or **Never**) under **Delete
-after** in the dictation window. **Clear dictation history now…** deletes every
+after** in the dictation window. **Clear history…** deletes every
 take at once.
 
-## New in 0.7.3
+## New in 0.7.4
+
+- **Live dictation.** Recording controls and recovered text sit beside settings
+  on wider screens. On smaller screens, scroll over a setting without changing it.
+- **More room to read.** Use **Pop out** to read or edit any transcript tab in a
+  separate window. Close it to dock the text again. The zoom buttons and
+  **Hide library** also give you more control over the reading area.
+- **Manual Redo.** Switching between **Lecture** and **Dictation** sets the mode
+  for future imports. Click **Redo** to apply it to the selected recording.
+  Matching saved results and your edits to each version are kept.
+- **Processing and recovery.** See which step is running. **Retry** restarts a
+  failed step. **Cancel processing** keeps completed versions and saved speech
+  progress. Pending AI work survives interruptions during model setup.
+- **Import from link.** When direct import fails, the app explains what to play
+  in your browser and when you can close it. If a check fails, press Play again.
+- **Editing and export.** Undo saves your latest typing in history. Export keeps
+  the text you selected even if processing finishes while you choose a filename.
+
+## Also included from 0.7.3
 
 - **Transcript corrections.** Text typed between timestamps now stays visible
   with a **Not saved** warning until you move it into a timestamped paragraph.
@@ -118,4 +136,4 @@ experimental, and the AI can get names and numbers wrong, so check important
 text against the recording.
 
 `SHA256SUMS.txt` contains attachment checksums. Third-party sources and rebuild
-instructions are in `audio-transcriber-0.7.3-library-sources.zip`.
+instructions are in `audio-transcriber-0.7.4-library-sources.zip`.

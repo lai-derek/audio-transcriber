@@ -55,7 +55,7 @@ above. This applies to history kept before version 0.5.1 too: the first start
 after updating deletes older takes, before the setting can be changed. The check runs when the app starts and every
 hour while it runs, and never touches the take being recorded or processed. Change
 the period (7, 30, or 90 days, or Never) under **Delete after** in the dictation
-window; **Clear dictation history now…** deletes every take at once. Deleted takes
+window. **Clear history…** deletes every take at once. Deleted takes
 do not go to the Trash and cannot be restored. The AI model's compilation cache in
 `dictation/engine/cache` is not part of the history and is kept.
 

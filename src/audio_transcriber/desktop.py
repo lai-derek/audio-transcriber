@@ -35,6 +35,7 @@ def main() -> int:
         from PySide6.QtWidgets import QApplication, QMessageBox
 
         from .desktop_ui import LectureWindow
+        from .desktop_widgets import install_wheel_guard
     except ImportError as error:
         import traceback
 
@@ -48,6 +49,7 @@ def main() -> int:
         raise SystemExit(f"{error_message}. Details: {log}") from error
 
     app = QApplication(sys.argv)
+    install_wheel_guard(app)
     app.setApplicationName("Audio Transcriber")
     endpoint = (
         "audio-transcriber-"
