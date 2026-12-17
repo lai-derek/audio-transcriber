@@ -105,6 +105,24 @@ compiled GPU cache. The restarted job reported about 2 seconds of model load.
 The observed difference also includes process startup, model validation and
 variation in inference time. Working-set figures cover the lecture worker.
 
+## Windows storage footprint
+
+A read-only footprint check on the 32 GB ThinkPad found about 0.62 GiB for
+the default speech model and 4.17 GiB for the optional text model. The compiled
+lecture cache used 4.19 GiB after GPU inference and the separate dictation
+cache used 0.57 GiB. The lecture models and cache accounted for about 9 GiB.
+Additional speech models and recordings use separate space.
+
+Temporary transcription work used about 46 MiB at the time of the check.
+The update cache used about 362 MiB, including 333 MiB across three
+completed-update installer copies, plus updater helpers and logs. No partial
+installer downloads were present.
+
+In 0.9.2, the updater removes the verified current download after a successful
+install and reopen. A scratch walkthrough repeated the full handoff with mock
+processes for two versions. Each finished with its helper and logs, and the
+downloaded installer was gone. Failed, pending and custom-path payloads were kept.
+
 ## Speech: model and device
 
 The same 100 NPTEL clips from 100 lecture videos (838.42 seconds, 1,889 reference

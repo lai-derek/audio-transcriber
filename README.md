@@ -14,14 +14,13 @@ downloaded, it works offline.
 2. Run it. Windows may say **Windows protected your PC** because the installer
    isn't signed. Choose **More info → Run anyway**.
 
-Everything the app needs is included. On first launch it downloads its models
-(631 MB for speech, then 4.2 GB for AI cleanup). The AI features can be turned
-off under **Settings → AI features**, which skips that download.
+The app runs on 64-bit Windows. First launch downloads about 631 MiB for
+speech and 4.2 GiB for optional AI cleanup. **Settings → AI features** can turn
+off the AI model download.
 
-**Requirements:** 64-bit Windows and about 6 GB of free disk space. The AI
-features need about 16 GB of RAM and run fastest on Intel integrated graphics;
-on other computers they use the CPU, which is several times slower.
-Transcription alone works on any 64-bit Windows PC.
+**Disk space:** allow about 10–12 GiB free for setup and AI use, plus space for
+recordings. The two default models and the compiled lecture AI cache occupied
+about 9 GiB on the tested ThinkPad after first GPU use. Cache size varies by device.
 
 ## Use it
 
