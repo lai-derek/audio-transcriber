@@ -17,11 +17,12 @@ Everything the app needs is included. It runs on 64-bit Windows.
 
 ## First launch
 
-The app downloads its speech and AI models the first time it opens: 631 MB for
-speech, then 4.2 GB for AI cleanup. Leave several more GB of disk space free.
-**Manage models** shows progress. You can close that window; downloads keep
-going. If you don't want the AI features, turn off **Settings → AI features**;
-the AI model then isn't downloaded (see [Turn AI off](#turn-ai-off-or-remove-models)).
+First launch downloads about 631 MiB for speech and 4.2 GiB for optional AI
+cleanup. Those models and the compiled lecture AI cache used about 9 GiB after
+first GPU use on the tested ThinkPad. Allow about 10–12 GiB free for setup and
+AI use, plus space for recordings. **Manage models** shows progress and
+downloads continue when you close that window. **Settings → AI features**
+can skip the optional download. [Turn AI off](#turn-ai-off-or-remove-models)
 
 You can start transcribing as soon as the speech model is ready. If a transcript
 finishes during the first AI download, you can read and correct it while you

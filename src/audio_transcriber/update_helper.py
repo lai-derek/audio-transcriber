@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import ctypes
 import json
+import os
 import subprocess
 import sys
 import time
 from pathlib import Path
 from typing import Any
+
+from platformdirs import user_cache_path
 
 from .updates import Release, UpdateError, verify_installer, version_tuple
 
@@ -88,6 +91,33 @@ def read_request(path: Path) -> tuple[Release, Path, Path, list[str]]:
     return release, installer, install_dir, arguments
 
 
+def remove_installed_payload(request: Path, release: Release, installed: os.stat_result) -> None:
+    """Best-effort removal of this update's verified installer after a successful handoff.
+
+    Only <cache>/<version>/<installer name> is touched, and only when the request sits in
+    that exact canonical folder (no redirected cache, version folder, or installer file).
+    """
+    try:
+        root = user_cache_path("audio-transcriber", appauthor=False) / "updates"
+        folder = root / release.version
+        installer = request.parent / release.filename
+        if (
+            request.parent != folder
+            or request.resolve() != request
+            or installer.resolve() != installer
+            or not installer.is_file()
+        ):
+            return
+        verify_installer(installer, release)
+        if (
+            os.path.samestat(installer.stat(), installed)
+            and not installer.with_suffix(".part").exists()
+        ):
+            installer.unlink()
+    except OSError, UpdateError:
+        pass  # A completed update can succeed even if its cached payload is locked.
+
+
 def message(text: str, retry: bool = False) -> int:
     if sys.platform != "win32":
         return 0
@@ -101,13 +131,15 @@ def message(text: str, retry: bool = False) -> int:
 def main() -> int:
     if sys.platform != "win32" or len(sys.argv) != 2:
         return 2
-    request = Path(sys.argv[1]).resolve()
+    request_path = Path(sys.argv[1]).absolute()
+    request = request_path.resolve()
     update_lock = WindowsMutex(UPDATE_MUTEX)
     app_lock = WindowsMutex(APP_MUTEX)
     try:
         if not update_lock.acquire():
             raise UpdateError("Another update is already running.")
-        _, installer, install_dir, arguments = read_request(request)
+        release, installer, install_dir, arguments = read_request(request)
+        installed_payload = installer.stat()
         deadline = time.monotonic() + 300
         while not app_lock.acquire(1000):
             if time.monotonic() >= deadline:
@@ -141,6 +173,7 @@ def main() -> int:
         (request.parent / "result.json").write_text(
             json.dumps({"installed": True, "reopened_pid": reopened.pid}), encoding="utf-8"
         )
+        remove_installed_payload(request_path, release, installed_payload)
         return 0
     except Exception as error:
         message(
