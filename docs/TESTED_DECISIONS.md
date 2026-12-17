@@ -27,6 +27,30 @@ October 3–4 runs used 2026.4.0 / 2026.4.0.0. The linked reports contain
 methods, pinned models, and numerical results. Results apply to this computer
 and these workloads; power consumption was not measured.
 
+## v0.7.4 lecture replay baseline
+
+The [lecture replay tool](../host-validation/README.md#lecture-replay) in 0.7.5
+ran the stock v0.7.4 source (`07ebab9`) on two roughly 15-minute recordings on a
+32 GB Windows ThinkPad. Parakeet TDT 0.6B v2 int8 ran on CPU (sherpa-onnx 2.0.3).
+Qwen2.5 7B INT4 ran on the Intel GPU (OpenVINO and GenAI 2026.4.1) with
+`cleanup-v4`, `format-v6`, and `summary-v9`. The text stages used saved Original
+transcripts, independently of the new speech timings. Both summaries used the
+same saved cleanup revision as their Notes.
+
+- Speech took 48–50 seconds to reach a ready transcript, including file
+  preparation. The worker reported 41–43 seconds of inference.
+- From text-worker start, cleanup was ready in 18–26 seconds, Notes in 35–46
+  seconds, and Summary in 52–62 seconds. Initial GPU model load was about seven
+  seconds with an empty compiled cache and one second in a fresh process using
+  the previous run's cache. The transcripts differed between runs.
+- Peak worker working sets were about 1.5 GiB for speech and 6.1 GiB for text.
+  The measurement excludes the desktop, FFmpeg and GPU memory. Installed default
+  weights were 0.62 GiB for speech and 4.17 GiB for text. The compiled text cache
+  added about 4.18 GiB, for about 9 GiB total before recordings or app files.
+
+These are headless timings on one machine. The resident desktop worker can reuse
+a loaded model, and the two runs do not establish a quality or cache speedup.
+
 ## Speech: model and device
 
 The same 100 NPTEL clips from 100 lecture videos (838.42 seconds, 1,889 reference
