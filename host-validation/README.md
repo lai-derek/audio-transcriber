@@ -127,3 +127,25 @@ for CPU/GPU/NPU text-model quality, warmed latency, startup, and CPU-time eviden
 `Compare-AiCleanup.py` runs identical cases sequentially with reversed device/case
 order on the second pass. The evidence guide gives synthetic-only reproduction
 commands and distinguishes strict check failures from semantic errors.
+
+## Lecture replay
+
+`Replay-Lecture.py` runs the stock CLI on one lecture with the desktop's lecture
+defaults (medium cleanup, mixed layout, summary) and reports elapsed time to
+transcript, Notes and Summary, the models, devices and prompt revisions used from the
+saved results, approximate peak worker memory, and model/cache disk size. Use the
+project environment, with `--output` a new folder outside Git and sync (it keeps the
+session and audio copy); nothing is written to your library or model root.
+
+```powershell
+python .\Replay-Lecture.py --output D:\replay\run1 --model-root PATH_TO_MODELS `
+  --audio LECTURE.mp3 --text-device auto --cache-root D:\replay\cache
+```
+
+`--raw-transcript FILE` (UTF-8 text or `raw-transcript.json`) supplies fixed text for
+Notes and Summary; with `--audio` too, speech is still measured but not used for text.
+`--text-model ID` and `--text-device CPU|GPU|NPU|auto` choose the text model. Point
+`--source-root` at another app checkout (for example stock v0.7.4) to replay it. A new
+`--cache-root` is cold; reusing it reports a warm compiled cache. Every stage is a new
+process, so model load time is included, unlike the resident desktop worker. Memory is
+the worker process's Windows peak working set, excluding FFmpeg and other children.
