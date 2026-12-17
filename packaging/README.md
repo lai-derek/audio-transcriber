@@ -56,7 +56,8 @@ Replace the compiler path below with yours:
 if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
 ```
 
-The output is `dist/installer/audio-transcriber-0.7.4-windows-x64.exe`.
+The output is `dist/installer/audio-transcriber-<version>-windows-x64.exe`,
+using the version in `audio-transcriber.iss` by default.
 For another bundle location, pass `/DBundleDir=FULL_PATH` before the script.
 `/DAppVersion=VERSION` overrides the installer version; it should match
 `pyproject.toml` for a release. Builds are unsigned.
@@ -111,8 +112,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Release preparation failed.' }
 release description. The manifest records the local base revision and source
 hashes; a dirty tree needs committing before choosing the release tag's target.
 
-Once those changes are merged and CI passes, create a GitHub release tagged
-`v0.7.4` at that revision and attach all six files listed in the manifest.
+For a public release, use a merged revision with passing CI. Tag it `v<version>`
+using the version in the manifest, and attach all six listed files.
 The README and user guide send readers to the latest release's installer, so
 their install steps only work once a stable release is published. Do not put
 generated release attachments in Git.

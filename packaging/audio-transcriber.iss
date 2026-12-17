@@ -2,7 +2,7 @@
   #define AppName "Audio Transcriber"
 #endif
 #ifndef AppVersion
-  #define AppVersion "0.7.4"
+  #define AppVersion "0.7.5"
 #endif
 #ifndef BundleCompression
   #define BundleCompression "lzma2"
