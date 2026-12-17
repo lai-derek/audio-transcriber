@@ -296,3 +296,43 @@ def test_a_restart_waits_for_running_jobs(app, worker, tmp_path):
     assert until(app, lambda: running.results)
     assert worker.restart()
     assert until(app, lambda: not worker.restarting and worker.running)
+
+
+def test_idle_retirement_waits_for_done_and_wakes_for_a_job_queued_during_exit(
+    app, worker, tmp_path
+):
+    worker.idle_timer.setInterval(80)
+    worker.load(SELECTION)
+    running = Job(worker, tmp_path, "running")
+    settle(app)
+    assert worker.running and not worker.restarting and not running.results
+    running.go.touch()
+    assert until(app, lambda: running.results and not worker.running and not worker.restarting)
+    assert running.results == [(0, False)]
+    assert worker.process.exitCode() == 0
+
+    new_selection = [{**SELECTION[0], "model": "another"}]
+    worker.load(new_selection, force=True)
+    settle(app)
+    assert not worker.running and worker.selection == new_selection
+
+    resumed = Job(worker, tmp_path, "resumed")
+    assert until(app, lambda: worker.active is not None)
+    old = worker.process.processId()
+    queued = []
+
+    def queue_on_exit():
+        worker.idle_timer.timeout.disconnect(queue_on_exit)
+        assert worker.restarting
+        job = Job(worker, tmp_path, "queued")
+        assert worker.waiting
+        queued.append(job)
+        job.go.touch()
+
+    worker.idle_timer.timeout.connect(queue_on_exit)
+    resumed.go.touch()
+    assert until(app, lambda: queued and queued[0].results)
+    assert resumed.results == [(0, False)]
+    assert queued[0].results == [(0, False)] and queued[0].output.strip() == "ran queued"
+    assert worker.process.processId() != old
+    assert worker.statuses == [f"Loaded {SELECTION}."]

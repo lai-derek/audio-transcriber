@@ -676,6 +676,7 @@ class LectureWindow(QMainWindow):
         self.bg_output = ""
         # Dictation speech can run while the lecture/cleanup process loads AI.
         self.worker = ResidentWorker(self)
+        self.worker.idle_timer.setInterval(120_000)
         self.speech_worker = ResidentWorker(self)
         self.worker.status.connect(self._model_status)
         self.speech_worker.status.connect(self._model_status)
@@ -1639,7 +1640,8 @@ class LectureWindow(QMainWindow):
         self.preload_timer.stop()
         self.worker.selection = self.model_selection()  # Without the AI model (AI is off).
         if self.worker.restart(remove):
-            self.status.setText("Uninstalling the AI model…")
+            if self.pending_uninstall:  # The callback can run immediately if already parked.
+                self.status.setText("Uninstalling the AI model…")
         else:
             self.pending_uninstall = ""
             self.status.setText("The AI model was not uninstalled: the model process is busy.")
