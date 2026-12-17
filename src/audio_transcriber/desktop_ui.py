@@ -3941,11 +3941,11 @@ class LectureWindow(QMainWindow):
                     self.refresh()
                 if self.active_id and choice(self.cleanup_style) != "off":
                     self._run_cleanup(self.active_id, paused=was_paused or self.closing)
-                    if self.processing:
+                    if self._job_active:
                         return
                 elif self.active_id and not waiting and choice(self.format_style) != "off":
                     self._run_formatting(self.active_id, source, paused=was_paused or self.closing)
-                    if self.processing:
+                    if self._job_active:
                         return
                 else:
                     self.status.setText(

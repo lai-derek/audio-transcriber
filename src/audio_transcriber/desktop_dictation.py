@@ -888,8 +888,15 @@ class DictationWindow(QDialog):
         if self.busy or self.closing or self.owner.exiting:
             return
         if self.owner._job_active:
-            self._notice("Wait for file processing to finish before recording.")
-            return
+            if not (insert and self.speech_only):
+                shortcut = self.speech_shortcut
+                hint = (
+                    f" Use {self.speech_key.text().strip()} for speech-only dictation."
+                    if shortcut is not None and shortcut.enabled
+                    else ""
+                )
+                self._notice(f"File processing is running. Wait to use this recording mode.{hint}")
+                return
         model = str(self.model.currentData() or "")
         if not model:
             self._notice("Choose an installed speech model first.")
@@ -900,8 +907,9 @@ class DictationWindow(QDialog):
         if self.microphone.currentData() is None:
             self._notice("No microphone is available. Connect one and press Refresh.")
             return
-        # Pause background versions so any final cleanup can run promptly.
-        self.owner.pause_background()
+        if not self.owner._job_active:
+            # Pause background versions so any final cleanup can run promptly.
+            self.owner.pause_background()
         self.cancelled = False
         self.intended = None
         self.output = ""
@@ -1181,7 +1189,13 @@ class DictationWindow(QDialog):
             if code == 0 and not crashed:
                 for path in job.glob("live-chunk-*.json"):
                     path.unlink(missing_ok=True)
-        if code == 0 and not crashed and self.take_level != "off" and not self.cancelled:
+        if (
+            code == 0
+            and not crashed
+            and not self.speech_only
+            and self.take_level != "off"
+            and not self.cancelled
+        ):
             if session_id := self._session_id():
                 try:
                     snippet = (self.store.session_dir(session_id) / SNIPPET_RESULT).is_file()
@@ -1326,7 +1340,9 @@ class DictationWindow(QDialog):
             self._task(
                 lambda: (
                     self.native.insert(
-                        text, intended, lambda: not self.cancelled and not self.closing
+                        text,
+                        intended,
+                        lambda: not (self.cancelled or self.closing or self.owner.exiting),
                     )
                     if self.native
                     else None
