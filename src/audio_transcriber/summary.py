@@ -140,6 +140,78 @@ def layout_summary(points: list[str], style: str) -> str:
     return "\n\n".join(filter(None, (intro, bullets)))
 
 
+def saved_points(info: dict[str, Any], text: str) -> list[str] | None:
+    """The takeaways behind a saved summary, or None when they cannot be recovered exactly.
+
+    New results record them. Older ones qualify only when their layout still shows each
+    point: a structured list of "- " lines, or one intro line then that list (mixed). A
+    prose summary is never split back into points, since its boundaries are guesses.
+    """
+    saved = info.get("points")
+    if isinstance(saved, list):
+        points = [point for point in saved if isinstance(point, str) and point.strip()]
+        return points if points and len(points) == len(saved) else None
+    style = info.get("style")
+    lines = text.strip().split("\n")
+    intro: list[str] = []
+    if style == "mixed":
+        if not lines[0].strip() or lines[0].startswith("- "):
+            return None
+        intro = [lines[0].strip()]
+        if len(lines) > 1 and lines[1].strip():
+            return None
+        lines = lines[2:]
+    elif style != "structured":
+        return None
+    if not intro and not lines:
+        return None
+    if any(not line.startswith("- ") or not line[2:].strip() for line in lines):
+        return None
+    return [*intro, *(line[2:].strip() for line in lines)]
+
+
+def relayout_summary(store: SessionStore, session_id: str, revision_id: str, style: str) -> str:
+    """Save an existing summary's takeaways in another layout, with no model pass.
+
+    The source summary, its edits and its history are left as they are. Returns the new
+    revision id; it is saved but not made current.
+    """
+    from .versions import read_saved, save_result, saved_path
+
+    if style not in STYLES:
+        raise CleanupError("summary style must be prose, mixed, or structured")
+    saved = read_saved(saved_path(store, session_id, "summary", revision_id))
+    info = dict(saved.transformation or {})
+    if len(saved.segments) != 1:
+        raise CleanupError("this summary cannot be laid out in another style")
+    points = saved_points(info, saved.segments[0].text)
+    if points is None:
+        raise CleanupError("this summary's takeaways were not saved; make it again")
+    revision = uuid.uuid4().hex
+    info.update(
+        {
+            "style": style,
+            "points": points,
+            "layout_of_revision_id": info.get("layout_of_revision_id", revision_id),
+            "created_at": utc_now(),
+            "revision_id": revision,
+        }
+    )
+    segment = saved.segments[0]
+    output = (
+        Segment(segment.start, segment.end, layout_summary(points, style), segment.uncertain),
+    )
+    payload = {
+        "schema_version": 1,
+        "created_at": utc_now(),
+        "provenance": saved.provenance.__dict__,
+        "segments": [item.__dict__ for item in output],
+        "transformation": info,
+    }
+    save_result(store, session_id, "summary", payload, publish=False)
+    return revision
+
+
 _SCALE = rf"(?:{'|'.join(SCALES)})\b"
 _DIGIT = rf"(?:{'|'.join(SMALL[:10])})\b"
 _UNIT = rf"(?:(?:{'|'.join(TENS)})\b(?:[ \t-]+{_DIGIT})?|(?:{'|'.join(SMALL)}|dozen)\b)"
@@ -389,6 +461,7 @@ def summarize_session(
         "device_fallback": getattr(model, "fallback_reason", None),
         "parts": len(parts),
         "warnings": warnings,
+        "points": flagged,
         "timing": "whole-session summary; not aligned to the audio",
         "validation": "numbers checked against the source; review ideas against the transcript",
         "blocks": records,

@@ -316,3 +316,45 @@ def test_dictation_does_not_summarize_by_default(ready, monkeypatch):
     assert model.calls == ["dictation"]
     assert main([*common, "--mode", "dictation", "--summary", "on"]) == 0
     assert model.calls[1:] == ["dictation", "summary"]
+
+
+def test_other_layouts_reuse_the_saved_takeaways_without_another_model_pass(ready):
+    from audio_transcriber.desktop_versions import reuse_summary_layout
+    from audio_transcriber.versions import saved_results
+
+    store, session = ready
+    model = Notes()
+    path = summarize_session(store, session.id, model, DEFAULT_MODEL, style="structured")
+    original = path.read_bytes()
+    info = read_saved(path).transformation
+    args = (store, session.id, info["source_revision_id"], "mixed", info["source_layer"])
+    mixed = reuse_summary_layout(*args, model=DEFAULT_MODEL)
+    prose = reuse_summary_layout(*args[:3], "prose", args[4], model=DEFAULT_MODEL)
+    assert len(model.calls) == 1  # No new model pass.
+    assert not mixed.is_current and path.read_bytes() == original  # Saved, not published.
+    assert (mixed.style, prose.style) == ("mixed", "prose")
+    assert mixed.prompt_version == info["prompt_version"]
+    assert reuse_summary_layout(*args, model=DEFAULT_MODEL) is None  # Already saved.
+    saved = {r.style: r for r in saved_results(store, session.id, "summary")}
+    assert len(saved) == 3
+    reused = read_saved(path.parent / "summary-history" / f"{prose.revision_id}.json")
+    assert reused.transformation["layout_of_revision_id"] == info["revision_id"]
+    assert reused.transformation["points"] == info["points"]
+    assert reused.provenance == read_saved(path).provenance
+
+    # An older result without saved points is laid out only when its list is explicit.
+    history = path.parent / "summary-history"
+    for revision, text in (
+        (mixed.revision_id, "Intro.\n\n- One.\n- Two."),
+        (prose.revision_id, "Intro. One. Two."),
+    ):
+        record = json.loads((history / f"{revision}.json").read_text(encoding="utf-8"))
+        record["segments"][0]["text"] = text
+        del record["transformation"]["points"]
+        atomic_json(history / f"{revision}.json", record)
+    from audio_transcriber.summary import relayout_summary
+
+    revision = relayout_summary(store, session.id, mixed.revision_id, "structured")
+    assert read_saved(history / f"{revision}.json").segments[0].text == "- Intro.\n- One.\n- Two."
+    with pytest.raises(CleanupError, match="not saved"):
+        relayout_summary(store, session.id, prose.revision_id, "mixed")
