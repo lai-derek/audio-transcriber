@@ -1,11 +1,8 @@
-"""A resident model process that keeps the desktop's selected models loaded.
+"""A resident model process with optional idle retirement.
 
-Minimizing changes nothing. Closing the app stops the process, which unloads
-every model. Jobs run one at a time in it (see `resident.py` for the protocol);
-pause and cancel still work through each job's stop file.
-
-Unloading a model leaves part of its memory with the process until it exits;
-uninstalling the AI model therefore restarts the process (`restart`).
+Jobs run one at a time (see `resident.py` for the protocol); pause and cancel
+still work through each job's stop file. Exiting the process releases all its
+memory, including what remains after unloading models.
 """
 
 from __future__ import annotations
@@ -48,10 +45,17 @@ class ResidentWorker(QObject):
         self.sent: list[dict[str, Any]] | None = None
         self.pending: deque[Pending] = deque()  # Awaiting their DONE line, oldest first.
         self.active: str | None = None
-        # Restarting: the old process is exiting; requests wait here for the new one.
+        # Requests wait while the old process exits, whether retiring or restarting.
         self.restarting = False
+        self.parked = False  # Next job wakes the process and loads what it needs.
         self.waiting: list[tuple[dict[str, Any], tuple[Output, Finished] | None]] = []
         self.between: Callable[[], None] | None = None  # Runs once the old process exits.
+        self.idle_timer = QTimer(self)
+        self.idle_timer.setSingleShot(True)
+        self.idle_timer.timeout.connect(self._retire)
+        self.exit_timer = QTimer(self)
+        self.exit_timer.setSingleShot(True)
+        self.exit_timer.timeout.connect(self.process.kill)
 
     @property
     def running(self) -> bool:
@@ -71,31 +75,39 @@ class ResidentWorker(QObject):
     def restart(self, between: Callable[[], None] | None = None) -> bool:
         """Exit the process, which returns all its memory, run `between` (for example to
         delete model files it had open), and start a fresh process with the current
-        selection. Requests made meanwhile wait for the new process. Only while idle;
-        returns whether the restart began (or, with no process, `between` ran)."""
-        if self.restarting or not self.idle:
+        selection if the worker was warm. Requests made meanwhile wait for the new
+        process. Returns whether the idle process accepted the restart and callback."""
+        if not self.idle:
             return False
+        if self.restarting:
+            if not self.parked or self.between is not None:
+                return False
+            self.between = between  # Retirement is already releasing the model files.
+            return True
         if not self.running:
             if between is not None:
                 between()
             return True
-        self.restarting = True
         self.between = between
-        self.process.closeWriteChannel()  # The process exits after its current request.
-        process = self.process
-
-        def kill_if_stuck() -> None:
-            if self.restarting and self.process is process and self.running:
-                self.process.kill()
-
-        QTimer.singleShot(15_000, kill_if_stuck)
+        self._close_async()
         return True
 
+    def _retire(self) -> None:
+        if self.running and not self.restarting and not self.pending and not self.waiting:
+            self.parked = True
+            self._close_async()
+
+    def _close_async(self) -> None:
+        self.idle_timer.stop()
+        self.restarting = True
+        self.exit_timer.start(15_000)
+        self.process.closeWriteChannel()  # EOF after any request already in the pipe.
+
     def load(self, selection: list[dict[str, Any]], *, force: bool = False) -> None:
-        """Keep this selection loaded. Force a refresh after jobs that loaded other models."""
+        """Set the selection to preload while warm, or remember it while parked."""
         self.selection = selection
-        if self.restarting:
-            return  # The new process loads the latest selection.
+        if self.restarting or self.parked:
+            return
         if not force and selection == self.sent and self.running:
             return
         self._send({"load": selection})
@@ -105,7 +117,10 @@ class ResidentWorker(QObject):
 
     def stop(self) -> None:
         """Exit the process, which unloads every model."""
+        self.idle_timer.stop()
+        self.exit_timer.stop()
         self.restarting = False
+        self.parked = False
         self.waiting.clear()
         self.between = None
         if not self.running:
@@ -127,17 +142,20 @@ class ResidentWorker(QObject):
             self.buffer = b""
             self.sent = None
             self.process.start(program, arguments)
-            if not self.process.waitForStarted(15_000):
+            if not self.running:  # Some launch failures are reported within start().
                 if job is not None:
                     job[0](f"error: the model process could not start: {self.error_text}\n")
                     job[1](1, True)
                 return
-            if "load" not in request and self.selection:
-                # A restarted process loads the selection before the next job.
+            # QProcess buffers writes while starting. After retirement the job
+            # loads its own models through the CLI's cache.
+            if not self.parked and "load" not in request and self.selection:
                 self._write({"load": self.selection}, None)
+            self.parked = False
         self._write(request, job)
 
     def _write(self, request: dict[str, Any], job: tuple[Output, Finished] | None) -> None:
+        self.idle_timer.stop()
         if "load" in request:
             self.sent = request["load"]
         ident = uuid.uuid4().hex
@@ -163,6 +181,13 @@ class ResidentWorker(QObject):
                         digits = code.removeprefix("-")
                         valid = len(digits) <= 10 and digits.isascii() and digits.isdecimal()
                         job[1](int(code) if valid else 1, False)
+                    if (
+                        self.running
+                        and not self.restarting
+                        and not self.pending
+                        and self.idle_timer.interval() > 0
+                    ):
+                        self.idle_timer.start()
             elif text.startswith(UNREADABLE):
                 if self.pending and self.running:
                     # A sync gives us a later STARTED even when the last job was lost.
@@ -199,6 +224,8 @@ class ResidentWorker(QObject):
                     self.load(self.selection)
 
     def _exited(self, code: int, status: QProcess.ExitStatus) -> None:
+        self.idle_timer.stop()
+        self.exit_timer.stop()
         self._read()
         trailing, self.buffer = self.buffer, b""
         jobs = [(entry.ident, entry.job) for entry in self.pending if entry.job is not None]
@@ -206,8 +233,7 @@ class ResidentWorker(QObject):
         self.pending.clear()
         self.sent = None
         if self.restarting:
-            # Only an idle process restarts, so no job was lost. Start the new one with
-            # the latest selection, then send what waited.
+            # Run the callback after exit, then send requests that waited for the pipe.
             self.restarting = False
             between, self.between = self.between, None
             waiting, self.waiting = self.waiting, []
@@ -215,15 +241,19 @@ class ResidentWorker(QObject):
                 if between is not None:
                     between()
             finally:
-                self._send({"load": self.selection})
+                if not self.parked:
+                    self._send({"load": self.selection})
                 for request, job in waiting:
                     if "load" not in request:
                         self._send(request, job)
             return
+        failure = f"the model process stopped unexpectedly (exit {code})"
+        if self.process.error() == QProcess.ProcessError.FailedToStart:
+            failure = f"the model process could not start: {self.error_text}"
         for ident, (output, finished) in jobs:
             if trailing and ident == active:
                 output(trailing.decode("utf-8", errors="replace"))
-            output(f"error: the model process stopped unexpectedly (exit {code})\n")
+            output(f"error: {failure}\n")
             finished(code or 1, True)
 
     def _error(self, error: QProcess.ProcessError) -> None:

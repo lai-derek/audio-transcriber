@@ -12,7 +12,7 @@ use Medium cleanup with Mixed notes; live dictation uses Medium with Mostly pros
 except where a per-program rule applies (Medium for Word, email, and chat,
 Off for code editors and terminals; see
 [Dictation: cleanup by program](#dictation-cleanup-by-program-hedges-and-number-checks-december-10-2026)).
-The desktop keeps selected models loaded until it closes. Current prompts are
+The desktop caches selected models while their worker is active. Current prompts are
 `cleanup-v4`, `format-v6`, and `summary-v9`; the historical quality and timing
 results below do not validate the newer notes, summary styles, or overview wording.
 
@@ -65,6 +65,45 @@ An isolated 0.8.1 desktop walkthrough on one saved recording confirmed the
 reading column in the main view and pop-out, a link that sought to a matching
 passage, and switching to prose with AI features off. The style change kept
 the original Summary revision. A second recording had no confident link.
+
+## Local text model comparison
+
+The default stays Qwen2.5 7B INT4. A fresh Qwen3 8B INT4 process on the 32 GB
+ThinkPad completed the stock medium cleanup, mixed Notes and Summary pipeline
+on the integrated GPU with thinking disabled. Both models used the same saved
+Original transcript and prompts (`cleanup-v4`, `format-v6`, `summary-v9`).
+The 8B weights were from the
+[OpenVINO export at `5c47abf`](https://huggingface.co/OpenVINO/Qwen3-8B-int4-ov/tree/5c47abf4b8e12ebe8e99745bb0c1ec17e0c0abcc).
+
+- The 7B run used about 48 seconds of text inference and peaked at 6.0 GiB of
+  worker working set. The 8B run used 78 seconds and peaked at 6.6 GiB. Model
+  load took about 1 second with the reused 7B cache and 12 seconds with the
+  empty 8B cache, so load times are separate from the inference comparison.
+  The working-set measurements cover the individual text workers.
+- Each model retained one source block after cleanup validation. The 8B Notes
+  covered more detail, and the 8B Summary repeated its central limitation and
+  grew from 68 to 175 words. The first case did not show a quality benefit
+  worth the extra wait, so the 8B model was screened out there.
+- The [OpenVINO Qwen3.5 9B INT4 export](https://huggingface.co/OpenVINO/Qwen3.5-9B-int4-ov/tree/ee5a3761d4524966dd6c1f1037694ebc581cb196)
+  uses a separate text-embedding graph and an `inputs_embeds` language graph
+  for `VLMPipeline`. The app's current text loader expects a single
+  `openvino_model.xml` graph. This candidate was screened out from the public
+  configuration and graph files before downloading weights or running inference.
+
+## Idle lecture worker
+
+On the 32 GB ThinkPad, the preloaded lecture worker held about 5.1 GiB of
+working set after the speech and text models were ready. In one matched
+before-and-after probe, the old process kept that memory while idle. The new
+process exited cleanly after the idle timer and released its working set. The
+probe shortened the timer to one second. The desktop uses two minutes and keeps
+the separate dictation speech worker ready.
+
+On the same saved cleanup revision, the next Summary took about 20 seconds
+with the worker warm and 29 seconds after retirement. Both runs reused the
+compiled GPU cache. The restarted job reported about 2 seconds of model load.
+The observed difference also includes process startup, model validation and
+variation in inference time. Working-set figures cover the lecture worker.
 
 ## Speech: model and device
 
