@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -158,43 +159,83 @@ def test_no_published_release_is_normal(monkeypatch):
     assert updates.latest_release("0.2.0") is None
 
 
-def test_successful_update_payload_removed_but_failures_and_foreign_files_kept(tmp_path):
-    from audio_transcriber.update_helper import remove_installed_payload
+def test_successful_updates_reclaim_only_the_installed_cache_payload(tmp_path, monkeypatch):
+    from audio_transcriber import update_helper
 
-    cache = tmp_path / "updates"
-    keep = {}
-    for version in ("0.2.1", "0.2.2", "0.2.3"):
+    root = tmp_path.resolve()
+    cache = root / "app-cache"
+    install = root / "installed"
+    install.mkdir()
+    (install / "Audio Transcriber.exe").touch()
+    runtime = SimpleNamespace(platform="win32", argv=[])
+    monkeypatch.setattr(update_helper, "sys", runtime)
+    monkeypatch.setattr(update_helper, "user_cache_path", lambda *args, **kwargs: cache)
+    monkeypatch.setattr(update_helper, "message", lambda *args: 0)
+    monkeypatch.setattr(
+        update_helper,
+        "WindowsMutex",
+        lambda name: SimpleNamespace(acquire=lambda *args: True, close=lambda: None),
+    )
+
+    def attempt(version, *, custom=False, install_code=0, fail_reopen=False, pending=False):
         release = updates.parse_release(payload(version=version), "0.2.0")
-        folder = cache / version
+        assert release is not None
+        folder = root / "custom" if custom else cache / "updates" / version
         folder.mkdir(parents=True)
-        (folder / release.filename).write_bytes(b"installer")
-        for name in ("request.json", "result.json", "install.log", "audio-transcriber-updater.exe"):
-            (folder / name).write_text("x")
-        (folder / "notes.txt").write_text("foreign")
+        installer = folder / release.filename
+        installer.write_bytes(b"installer")
+        for name in ("install.log", "audio-transcriber-updater.exe", "notes.txt"):
+            (folder / name).touch()
+        if pending:
+            installer.with_suffix(".part").write_bytes(b"pending")
         request = folder / "request.json"
-        if version == "0.2.1":  # unsuccessful: caller never reaches cleanup, payload stays
-            keep[version] = [folder / release.filename]
-            continue
-        if version == "0.2.2":  # wrong bytes: not the verified payload, so it stays
-            (folder / release.filename).write_bytes(b"tampered")
-            assert not remove_installed_payload(request, release, cache)
-            assert (folder / release.filename).exists()
-            continue
-        assert remove_installed_payload(request, release, cache)
-        assert not (folder / release.filename).exists()
-        assert sorted(p.name for p in folder.iterdir()) == [
+        request.write_text(
+            json.dumps(
+                {
+                    "version": version,
+                    "size": release.size,
+                    "sha256": release.sha256,
+                    "install_dir": str(install),
+                    "arguments": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+        runtime.argv = ["updater", str(request)]
+
+        def reopen(*args, **kwargs):
+            if fail_reopen:
+                raise OSError("Could not reopen the app")
+            return SimpleNamespace(pid=123)
+
+        monkeypatch.setattr(
+            update_helper,
+            "subprocess",
+            SimpleNamespace(
+                CREATE_NO_WINDOW=0,
+                run=lambda *args, **kwargs: SimpleNamespace(returncode=install_code),
+                Popen=reopen,
+            ),
+        )
+        return update_helper.main(), installer
+
+    for version in ("0.2.1", "0.2.2"):
+        code, installer = attempt(version)
+        assert code == 0 and not installer.exists()
+        assert sorted(p.name for p in installer.parent.iterdir()) == [
             "audio-transcriber-updater.exe",
             "install.log",
             "notes.txt",
             "request.json",
             "result.json",
         ]
-        assert not remove_installed_payload(request, release, cache)  # idempotent
-    assert all(p.exists() for ps in keep.values() for p in ps)
-    # custom request location (not the canonical versioned cache) is refused
-    release = updates.parse_release(payload(version="0.2.4"), "0.2.0")
-    other = tmp_path / "elsewhere"
-    other.mkdir()
-    (other / release.filename).write_bytes(b"installer")
-    assert not remove_installed_payload(other / "request.json", release, cache)
-    assert (other / release.filename).exists()
+
+    for version, options, expected_code in (
+        ("0.2.3", {"install_code": 1}, 1),
+        ("0.2.4", {"fail_reopen": True}, 1),
+        ("0.2.5", {"custom": True}, 0),
+        ("0.2.6", {"pending": True}, 0),
+    ):
+        code, installer = attempt(version, **options)
+        assert code == expected_code and installer.read_bytes() == b"installer"
+    assert installer.with_suffix(".part").read_bytes() == b"pending"
