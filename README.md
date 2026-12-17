@@ -65,7 +65,7 @@ The [user guide](docs/USER_GUIDE.md) covers each step, settings, updates, and
   verifies and downloads it with FFmpeg. Sign-in cookies are only sent to the
   site that issued them.
 - **Desktop and packaging:** Python 3.14 with a Qt (PySide6) interface. Models
-  stay loaded in a background worker process. PyInstaller and Inno Setup build
+  run in background workers. PyInstaller and Inno Setup build
   the installer, CI compiles a bundled FFmpeg, and in-app updates check each
   download's SHA-256 checksum. [CI](.github/workflows/ci.yml) runs the automated
   test suite on Windows.

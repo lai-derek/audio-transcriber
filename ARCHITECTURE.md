@@ -95,11 +95,12 @@ numbers, not every change in meaning, so AI text still needs review.
 The desktop uses resident model processes (`resident.py`, driven by
 `desktop_worker.py`). The lecture worker runs lecture jobs and optional AI
 cleanup, including cleanup for dictation. A separate speech worker handles
-dictation speech so it can run during a cleanup load. Both processes cache their
-selected models and exit when the app closes or their input pipe closes. When
-lecture and dictation use the same speech model, each process can hold its own
-copy while both are active. Turning AI off unloads its model. Uninstalling it
-restarts the lecture worker and deletes the files between processes. Jobs check
+dictation speech so it can run during a cleanup load. The lecture worker exits
+after two minutes without requests and starts again for the next job. The
+dictation speech worker stays ready for dictation. When lecture and dictation
+use the same speech model, each process can hold its own copy while both are
+active. Turning AI off unloads its model. Uninstalling it releases the lecture
+worker's file handles before deleting the model. Jobs check
 a stop file between cuts or text blocks. Speech resumes at the last checkpoint.
 For foreground AI work the desktop saves the current step and any follow-ups
 in the lecture's `pending-ai.json`. Resume restarts that step after checking the
