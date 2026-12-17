@@ -192,6 +192,9 @@ For longer takes, speech recognition starts after the first 28–30 seconds,
 depending on the speech model. Once you stop, the app processes any remaining
 audio and applies the selected cleanup to the complete take.
 
+While a file is processing, use the speech-only shortcut to dictate. The
+regular shortcut and **Record a copy** are available after file processing ends.
+
 The text appears in that box after processing. If it doesn't, copy it from
 **Recovered text** in the dictation window. Automatic insertion skips password
 fields and elevated apps. Use **Record a copy** to save a take to **Recovered

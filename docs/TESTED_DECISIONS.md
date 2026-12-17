@@ -123,6 +123,20 @@ install and reopen. A scratch walkthrough repeated the full handoff with mock
 processes for two versions. Each finished with its helper and logs, and the
 downloaded installer was gone. Failed, pending and custom-path payloads were kept.
 
+## Pending recording import walkthrough
+
+In an isolated Windows library, a simulated low-space error left a saved
+recording available in **Pending link downloads**. Selecting it again after
+the error made one durable library copy and removed the pending copy. The app
+produced Notes and Summary automatically. Playback advanced from the selected
+position, and a Markdown export included a manual Notes edit while keeping the
+original generated Notes. The walkthrough began with a saved local copy.
+
+A synthetic desktop regression exercised the speech-only shortcut during file
+processing. Regular dictation and recording a copy showed a busy message.
+Speech-only dictation completed on its own worker and kept recovered text when
+focus changed, while the file's paused formatting step remained resumable.
+
 ## Speech: model and device
 
 The same 100 NPTEL clips from 100 lecture videos (838.42 seconds, 1,889 reference
