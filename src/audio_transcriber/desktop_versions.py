@@ -15,7 +15,9 @@ from typing import Any
 
 from .acquisition import MANIFEST
 from .ai_cleanup import STYLES as LEVELS
+from .ai_cleanup import CleanupError
 from .storage import SessionStore
+from .summary import relayout_summary
 from .versions import SavedResult, saved_results
 
 FORMATS = ("prose", "mixed", "structured")
@@ -105,6 +107,74 @@ def made_after(result: SavedResult, since: datetime | None) -> bool:
     if made.tzinfo is None:
         made = made.replace(tzinfo=UTC)
     return made >= since
+
+
+def reuse_summary_layout(
+    store: SessionStore,
+    session_id: str,
+    ai_revision: str | None,
+    style: str,
+    source: str = "ai",
+    *,
+    model: str = "",
+    since: datetime | None = None,
+) -> SavedResult | None:
+    """Find or lay out an existing summary in `style` without asking the model again.
+
+    The source, prompt and model must match. `since` limits reuse to results after Redo.
+    """
+    style = style or "structured"
+    results = [r for r in saved_results(store, session_id, "summary") if made_after(r, since)]
+    if existing := find_derived(results, ai_revision, style, source, model=model):
+        return existing
+    for result in results:
+        if (
+            result.style
+            and result.source_layer == source
+            and result.source_revision_id == ai_revision
+            and usable(result)
+            and matches_model(result, model)
+        ):
+            try:
+                revision = relayout_summary(store, session_id, result.revision_id, style)
+            except CleanupError, OSError, ValueError, KeyError, TypeError:
+                continue  # Try an older sibling; otherwise the model makes it.
+            return next(
+                (
+                    r
+                    for r in saved_results(store, session_id, "summary")
+                    if r.revision_id == revision
+                ),
+                None,
+            )
+    return None
+
+
+def reuse_summary_job(
+    store: SessionStore,
+    arguments: list[str],
+    model: str,
+    since: datetime | None = None,
+) -> bool:
+    """Whether a queued `summarize` job was met by laying out a sibling summary."""
+    if arguments[0] != "summarize":
+        return False
+
+    def option(name: str, default: str | None = None) -> str | None:
+        return arguments[arguments.index(name) + 1] if name in arguments[:-1] else default
+
+    return (
+        reuse_summary_layout(
+            store,
+            arguments[1],
+            option("--source-revision"),
+            option("--style", "structured") or "structured",
+            option("--source", "ai") or "ai",
+            model=option("--model", model) or model,
+            since=since,
+        )
+        is not None
+    )
 
 
 def background_plan(

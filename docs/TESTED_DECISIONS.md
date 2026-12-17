@@ -51,6 +51,21 @@ same saved cleanup revision as their Notes.
 These are headless timings on one machine. The resident desktop worker can reuse
 a loaded model, and the two runs do not establish a quality or cache speedup.
 
+## Summary prompt experiment
+
+Two fixed cleanup transcripts were replayed with Qwen2.5 7B INT4. Prompts for a
+titled overview sometimes selected a better example, but the same changes could
+overweight a brief aside, omit an important qualification, or reverse a
+relationship in the source. Some of the errors first appeared during part
+condensation. The number check did not catch these errors in meaning. The app
+keeps `summary-v9` for 0.8.1 while the reading and layout changes proceed. The
+two working examples do not establish a broader quality ranking.
+
+An isolated 0.8.1 desktop walkthrough on one saved recording confirmed the
+reading column in the main view and pop-out, a link that sought to a matching
+passage, and switching to prose with AI features off. The style change kept
+the original Summary revision. A second recording had no confident link.
+
 ## Speech: model and device
 
 The same 100 NPTEL clips from 100 lecture videos (838.42 seconds, 1,889 reference

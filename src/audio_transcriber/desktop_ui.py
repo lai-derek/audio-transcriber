@@ -9,6 +9,7 @@ from bisect import bisect_right
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import cast
 
@@ -35,8 +36,10 @@ from PySide6.QtGui import (
     QKeySequence,
     QMouseEvent,
     QPalette,
+    QResizeEvent,
     QShortcut,
     QStandardItemModel,
+    QTextBlockFormat,
     QTextCharFormat,
     QTextCursor,
     QTextDocument,
@@ -117,6 +120,8 @@ from .desktop_versions import (
     current_info,
     find_cleanup,
     find_derived,
+    reuse_summary_job,
+    reuse_summary_layout,
 )
 from .desktop_widgets import (
     clamp_rect_to_screen,
@@ -310,11 +315,46 @@ def play_link_format(link: QTextCharFormat, palette: QPalette, href: str = "") -
     link.setProperty(QTextFormat.Property.FontSizeAdjustment, -1)
 
 
-def style_markdown(document: QTextDocument, text: str, palette: QPalette) -> None:
+def space_summary(document: QTextDocument) -> None:
+    """Looser lines and spacing for a summary, and a lead a step larger when the summary
+    opens with its own paragraph before a list (the mixed layout). Only formats are set,
+    so typed copies, copying and Markdown export keep the same text."""
+    blocks = []
+    block = document.begin()
+    while block.isValid():
+        blocks.append(block)
+        block = block.next()
+    lead = (
+        blocks[0]
+        if len(blocks) > 1
+        and blocks[0].textList() is None
+        and not blocks[0].blockFormat().headingLevel()
+        and blocks[1].textList() is not None
+        else None
+    )
+    for block in blocks:
+        cursor = QTextCursor(block)
+        spacing = block.blockFormat()
+        spacing.setLineHeight(125, QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)
+        spacing.setBottomMargin(10 if block.textList() is None else 6)
+        cursor.setBlockFormat(spacing)
+    if lead is not None:
+        emphasis = QTextCharFormat()
+        emphasis.setProperty(QTextFormat.Property.FontSizeAdjustment, 1)
+        cursor = QTextCursor(lead)
+        cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
+        cursor.mergeCharFormat(emphasis)
+
+
+def style_markdown(
+    document: QTextDocument, text: str, palette: QPalette, summary: bool = False
+) -> None:
     """Notes and summaries; headings a modest step above the text instead of Qt's
     default, which made top headings about twice the body size."""
     document.setMarkdown(text, QTextDocument.MarkdownFeature.MarkdownNoHTML)
     document.setIndentWidth(22)  # Qt's 40 px per level pushed bullets far right.
+    if summary:
+        space_summary(document)
     links: list[tuple[int, int]] = []  # (position, length) of each play link
     block = document.begin()
     while block.isValid():
@@ -402,6 +442,28 @@ class TranscriptBox(QTextEdit):
         self.over_link = False
         self.text_cursor_shape = Qt.CursorShape.IBeamCursor
         self.currentCharFormatChanged.connect(self._leave_link)
+        self.reading_chars = 0  # A summary keeps lines this many characters wide at most.
+
+    def set_reading_width(self, chars: int) -> None:
+        self.reading_chars = chars
+        self._fit_reading_width()
+
+    def _fit_reading_width(self) -> None:
+        """Centre the text in a column on wide windows (such as the pop-out) so lines stay
+        easy to follow; narrow windows use the full width."""
+        side = 0
+        if self.reading_chars:
+            self.ensurePolished()  # The text size comes from the style sheet.
+            column = self.fontMetrics().averageCharWidth() * self.reading_chars
+            side = max(
+                0, (self.width() - self.verticalScrollBar().sizeHint().width() - column) // 2
+            )
+        self.setViewportMargins(side, 0, side, 0)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if self.reading_chars:
+            self._fit_reading_width()
 
     def play_link(self, position: QPoint) -> str:
         link = self.anchorAt(position)
@@ -2221,6 +2283,7 @@ class LectureWindow(QMainWindow):
     def set_text_size(self, size: int) -> None:
         self.text_size = max(10, min(32, size))
         self.transcript.setStyleSheet(f"QTextEdit {{ font-size: {self.text_size}px; }}")
+        self.transcript.set_reading_width(self.transcript.reading_chars)
         percent = round(self.text_size * 100 / DEFAULT_TEXT_SIZE)
         self.zoom_reset_button.setText(f"{percent}%")
         self.zoom_reset_button.setToolTip(
@@ -3012,6 +3075,16 @@ class LectureWindow(QMainWindow):
                 source,
                 model=choice(self.cleanup_model),
             )
+            if saved is None and layer == "summary":
+                # The same takeaways in another layout need no new model pass.
+                saved = reuse_summary_layout(
+                    self.store,
+                    session_id,
+                    ai_revision,
+                    "structured" if style == "off" else style,
+                    source,
+                    model=choice(self.cleanup_model),
+                )
             if saved is None:
                 missing.append(layer)
             elif not saved.is_current:
@@ -3289,6 +3362,18 @@ class LectureWindow(QMainWindow):
             self._update_background_label()
             QTimer.singleShot(0, self._run_background_next)
             return
+        try:
+            if reuse_summary_job(
+                self.store,
+                arguments,
+                str(self.cleanup_model.currentData()),
+                self.redo_since.get(session_id),
+            ):
+                self._update_background_label()
+                QTimer.singleShot(0, self._run_background_next)
+                return
+        except CleanupError, OSError, ValueError, KeyError, TypeError:
+            pass  # Fall back to asking the model.
         try:
             jobs = self.store.data_dir / "jobs"
             jobs.mkdir(parents=True, exist_ok=True)
@@ -4320,7 +4405,9 @@ class LectureWindow(QMainWindow):
                     ):
                         lines.append(review)
                     fill = (
-                        self.transcript.show_linked_text if layer == "AI" else self._show_markdown
+                        self.transcript.show_linked_text
+                        if layer == "AI"
+                        else partial(self._show_markdown, summary=layer == "Summary")
                     )
                     self._render(
                         session,
@@ -4413,6 +4500,7 @@ class LectureWindow(QMainWindow):
         self.rendered_ai_rev = ai_revision
         self.rendered_user_rev = user_revision
         self.transcript.setReadOnly(not self._editable(session, layer))
+        self.transcript.set_reading_width(80 if layer == "Summary" else 0)
         self.cursor_segment = 0
         self.playing_segment = -1
         self.transcript.setExtraSelections([])
@@ -4554,9 +4642,9 @@ class LectureWindow(QMainWindow):
         self.show_selected()
         self.status.setText("Showing the AI version again. Your edits are kept in history.")
 
-    def _show_markdown(self, text: str) -> None:
+    def _show_markdown(self, text: str, summary: bool = False) -> None:
         """Notes and summaries (see style_markdown)."""
-        style_markdown(self.transcript.document(), text, self.palette())
+        style_markdown(self.transcript.document(), text, self.palette(), summary)
 
     def _show_segments(self, segments: Iterable[Segment]) -> None:
         """One paragraph per segment with a light start time; the blank line between
