@@ -10,6 +10,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from platformdirs import user_cache_path
+
 from .updates import Release, UpdateError, verify_installer, version_tuple
 
 APP_MUTEX = r"Local\AudioTranscriberRunning-v1"
@@ -88,6 +90,32 @@ def read_request(path: Path) -> tuple[Release, Path, Path, list[str]]:
     return release, installer, install_dir, arguments
 
 
+def remove_installed_payload(
+    request: Path, release: Release, cache: Path | None = None
+) -> bool:
+    """Best-effort removal of this update's verified installer after a successful handoff.
+
+    Only <cache>/<version>/<installer name> is touched, and only when the request sits in
+    that exact canonical folder (no redirected cache, version folder, or installer file).
+    """
+    try:
+        root = cache or user_cache_path("audio-transcriber", appauthor=False) / "updates"
+        folder = root.resolve() / release.version
+        installer = request.parent / release.filename
+        if (
+            request.parent != folder
+            or installer.is_symlink()
+            or installer.resolve() != folder / release.filename
+            or not installer.is_file()
+        ):
+            return False
+        verify_installer(installer, release)
+        installer.unlink()
+        return True
+    except (OSError, UpdateError):
+        return False
+
+
 def message(text: str, retry: bool = False) -> int:
     if sys.platform != "win32":
         return 0
@@ -107,7 +135,7 @@ def main() -> int:
     try:
         if not update_lock.acquire():
             raise UpdateError("Another update is already running.")
-        _, installer, install_dir, arguments = read_request(request)
+        release, installer, install_dir, arguments = read_request(request)
         deadline = time.monotonic() + 300
         while not app_lock.acquire(1000):
             if time.monotonic() >= deadline:
@@ -141,6 +169,7 @@ def main() -> int:
         (request.parent / "result.json").write_text(
             json.dumps({"installed": True, "reopened_pid": reopened.pid}), encoding="utf-8"
         )
+        remove_installed_payload(request, release)
         return 0
     except Exception as error:
         message(

@@ -156,3 +156,45 @@ def test_no_published_release_is_normal(monkeypatch):
 
     monkeypatch.setattr(updates, "open_url", missing)
     assert updates.latest_release("0.2.0") is None
+
+
+def test_successful_update_payload_removed_but_failures_and_foreign_files_kept(tmp_path):
+    from audio_transcriber.update_helper import remove_installed_payload
+
+    cache = tmp_path / "updates"
+    keep = {}
+    for version in ("0.2.1", "0.2.2", "0.2.3"):
+        release = updates.parse_release(payload(version=version), "0.2.0")
+        folder = cache / version
+        folder.mkdir(parents=True)
+        (folder / release.filename).write_bytes(b"installer")
+        for name in ("request.json", "result.json", "install.log", "audio-transcriber-updater.exe"):
+            (folder / name).write_text("x")
+        (folder / "notes.txt").write_text("foreign")
+        request = folder / "request.json"
+        if version == "0.2.1":  # unsuccessful: caller never reaches cleanup, payload stays
+            keep[version] = [folder / release.filename]
+            continue
+        if version == "0.2.2":  # wrong bytes: not the verified payload, so it stays
+            (folder / release.filename).write_bytes(b"tampered")
+            assert not remove_installed_payload(request, release, cache)
+            assert (folder / release.filename).exists()
+            continue
+        assert remove_installed_payload(request, release, cache)
+        assert not (folder / release.filename).exists()
+        assert sorted(p.name for p in folder.iterdir()) == [
+            "audio-transcriber-updater.exe",
+            "install.log",
+            "notes.txt",
+            "request.json",
+            "result.json",
+        ]
+        assert not remove_installed_payload(request, release, cache)  # idempotent
+    assert all(p.exists() for ps in keep.values() for p in ps)
+    # custom request location (not the canonical versioned cache) is refused
+    release = updates.parse_release(payload(version="0.2.4"), "0.2.0")
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    (other / release.filename).write_bytes(b"installer")
+    assert not remove_installed_payload(other / "request.json", release, cache)
+    assert (other / release.filename).exists()
