@@ -119,13 +119,14 @@ def reuse_summary_layout(
     model: str = "",
     since: datetime | None = None,
 ) -> SavedResult | None:
-    """Lay a saved summary of the same source, prompt and model out in `style` instead of
-    asking the model again; None when there is none to reuse (or its takeaways were not
-    saved). Results from before `since` (a Redo) are never reused."""
+    """Find or lay out an existing summary in `style` without asking the model again.
+
+    The source, prompt and model must match. `since` limits reuse to results after Redo.
+    """
     style = style or "structured"
     results = [r for r in saved_results(store, session_id, "summary") if made_after(r, since)]
-    if find_derived(results, ai_revision, style, source, model=model) is not None:
-        return None  # Already saved; nothing to make.
+    if existing := find_derived(results, ai_revision, style, source, model=model):
+        return existing
     for result in results:
         if (
             result.style

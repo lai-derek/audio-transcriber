@@ -334,13 +334,15 @@ def test_other_layouts_reuse_the_saved_takeaways_without_another_model_pass(read
     assert not mixed.is_current and path.read_bytes() == original  # Saved, not published.
     assert (mixed.style, prose.style) == ("mixed", "prose")
     assert mixed.prompt_version == info["prompt_version"]
-    assert reuse_summary_layout(*args, model=DEFAULT_MODEL) is None  # Already saved.
+    assert reuse_summary_layout(*args, model=DEFAULT_MODEL).revision_id == mixed.revision_id
     saved = {r.style: r for r in saved_results(store, session.id, "summary")}
     assert len(saved) == 3
     reused = read_saved(path.parent / "summary-history" / f"{prose.revision_id}.json")
     assert reused.transformation["layout_of_revision_id"] == info["revision_id"]
     assert reused.transformation["points"] == info["points"]
     assert reused.provenance == read_saved(path).provenance
+    assert reused.segments[0].confidence == read_saved(path).segments[0].confidence
+    assert reused.segments[0].uncertain == read_saved(path).segments[0].uncertain
 
     # An older result without saved points is laid out only when its list is explicit.
     history = path.parent / "summary-history"

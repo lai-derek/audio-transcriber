@@ -10,6 +10,7 @@ import re
 import time
 import uuid
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -198,14 +199,12 @@ def relayout_summary(store: SessionStore, session_id: str, revision_id: str, sty
         }
     )
     segment = saved.segments[0]
-    output = (
-        Segment(segment.start, segment.end, layout_summary(points, style), segment.uncertain),
-    )
+    output = replace(segment, text=layout_summary(points, style))
     payload = {
         "schema_version": 1,
         "created_at": utc_now(),
         "provenance": saved.provenance.__dict__,
-        "segments": [item.__dict__ for item in output],
+        "segments": [output.__dict__],
         "transformation": info,
     }
     save_result(store, session_id, "summary", payload, publish=False)
