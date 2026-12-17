@@ -1403,6 +1403,74 @@ def registered_shortcuts(monkeypatch):
     return registered
 
 
+def test_only_speech_shortcut_can_dictate_during_file_processing(
+    app, window, dictation, feed_dictation, three_second_wav, registered_shortcuts, monkeypatch
+):
+    from dataclasses import replace
+
+    from audio_transcriber.insertion import FocusTarget
+    from audio_transcriber.models import Session
+
+    install_cleanup_placeholder(window)
+    select(dictation.cleanup, "heavy")
+    select(window.format_style, "prose")
+    window.set_tray_dictation(True)
+    dictation.hide()
+    messages = []
+    monkeypatch.setattr(
+        window.dictation_tray.icon,
+        "showMessage",
+        lambda title, message, *args: messages.append(message),
+    )
+    file_jobs = []
+    monkeypatch.setattr(
+        window.worker, "run", lambda args, read, done: file_jobs.append((args, done))
+    )
+    window.start_import(three_second_wav)
+    [(file_args, file_done)] = file_jobs
+    assert "transcribe" in file_args and window._job_active
+    window.store.create_imported_session(
+        Session("lecture", "Lecture", "ready", three_second_wav.name), three_second_wav
+    )
+
+    window.dictation_tray.record.trigger()
+    dictation.activate_shortcut()
+    assert not dictation.busy and dictation.job is None
+    assert len(messages) == 2 and all("File processing is running" in msg for msg in messages)
+
+    original = FocusTarget(1, 2, "Test", True, identity="original")
+    monkeypatch.setattr(dictation.native, "current", lambda: original)
+    dictation.activate_shortcut(speech_only=True)
+    wait_until(app, lambda: dictation.state == "recording")
+    assert dictation.take_cleanup() == ("off", "speech-only shortcut")
+    feed_dictation(31 * 16000)
+    wait_until(app, lambda: dictation.live_take.index == 1)
+    assert window._job_active and len(file_jobs) == 1
+
+    # Use the real insertion guard, with no native input API available.
+    monkeypatch.setattr(dictation.native, "current", lambda: replace(original, identity="changed"))
+    monkeypatch.setattr(dictation.native, "api", None)
+    run_speech = window.speech_worker.run
+    file_notifications = []
+    monkeypatch.setattr(window, "_notify_finished", lambda: file_notifications.append(True))
+
+    def finish_file_during_final_speech(args, read, done):
+        assert window._job_active and "transcribe" in args
+        assert args[args.index("--cleanup") + 1] == "off"
+        run_speech(args, read, done)
+        window.pause()
+        file_done(0, False)
+
+    monkeypatch.setattr(window.speech_worker, "run", finish_file_during_final_speech)
+    dictation.activate_shortcut(speech_only=True)
+    wait_finished(app, dictation)
+    assert file_notifications == [True] and not window._job_active
+    assert len(file_jobs) == 1 and window.paused_jobs["lecture"].arguments[0] == "format"
+    (record,) = dictation.history.records()
+    assert record["text"] and record["status"] == "ready" and record["cleanup"] == "off"
+    assert "Focus changed" in dictation.status.text()
+
+
 def test_tray_window_can_hide_and_quit_and_only_warms_cleanup_for_a_take(
     app, window, monkeypatch, registered_shortcuts
 ):
