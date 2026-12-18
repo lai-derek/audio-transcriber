@@ -110,9 +110,12 @@ above its text:
   - **Medium** also fixes false starts and run-on sentences.
   - **Heavy** rewrites for easy reading. It keeps every point but is usually
     shorter.
-- **Format** chooses the style of Notes and Summary: **Mostly prose**,
+- **Format** chooses the style of Notes: **Mostly prose**,
   **Mixed** (headings with short paragraphs), or **Mostly structured**
-  (headings with bullet points). **Write a summary** makes a new summary.
+  (headings with bullet points). The Summary's shape follows the recording's
+  length instead: a few sentences for a short clip, a handful of bullets for a
+  typical lecture, and short topic sections for a long one. **Write a summary**
+  makes a new summary.
 - **Lecture** keeps everything that was said. **Dictation** keeps only the
   correction when the speaker corrects themselves ("no, I mean…"). The switch
   sets the mode for new imports. To apply it to the selected recording, click
@@ -124,8 +127,8 @@ above its text:
 The settings for new recordings are under **Settings → Cleanup for new
 imports** and **Formatting for new imports**. Choose **Off** to skip a step.
 
-While the app is open, it also prepares the other note and summary styles so
-switching is instant. Choose what it prepares under **Settings → Prepare in the
+While the app is open, it also prepares the other note styles so switching is
+instant. Choose what it prepares under **Settings → Prepare in the
 background**. Anything you start yourself goes first.
 
 The AI can get names, numbers, or meaning wrong. Numbers it can't find in the

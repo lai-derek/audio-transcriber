@@ -316,9 +316,9 @@ def play_link_format(link: QTextCharFormat, palette: QPalette, href: str = "") -
 
 
 def space_summary(document: QTextDocument) -> None:
-    """Looser lines and spacing for a summary, and a lead a step larger when the summary
-    opens with its own paragraph before a list (the mixed layout). Only formats are set,
-    so typed copies, copying and Markdown export keep the same text."""
+    """Even line spacing for a summary's short paragraphs, and the first one a step larger
+    as the lead when more follow. Only formats are set, so typed copies, copying and
+    Markdown export keep the same text."""
     blocks = []
     block = document.begin()
     while block.isValid():
@@ -329,14 +329,13 @@ def space_summary(document: QTextDocument) -> None:
         if len(blocks) > 1
         and blocks[0].textList() is None
         and not blocks[0].blockFormat().headingLevel()
-        and blocks[1].textList() is not None
         else None
     )
     for block in blocks:
         cursor = QTextCursor(block)
         spacing = block.blockFormat()
-        spacing.setLineHeight(125, QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)
-        spacing.setBottomMargin(10 if block.textList() is None else 6)
+        spacing.setLineHeight(112, QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)
+        spacing.setBottomMargin(12 if block.textList() is None else 6)
         cursor.setBlockFormat(spacing)
     if lead is not None:
         emphasis = QTextCharFormat()
@@ -449,16 +448,14 @@ class TranscriptBox(QTextEdit):
         self._fit_reading_width()
 
     def _fit_reading_width(self) -> None:
-        """Centre the text in a column on wide windows (such as the pop-out) so lines stay
-        easy to follow; narrow windows use the full width."""
+        """Keep the text in a left-aligned column on wide windows (such as the pop-out) so
+        lines stay easy to follow; narrow windows use the full width."""
         side = 0
         if self.reading_chars:
             self.ensurePolished()  # The text size comes from the style sheet.
             column = self.fontMetrics().averageCharWidth() * self.reading_chars
-            side = max(
-                0, (self.width() - self.verticalScrollBar().sizeHint().width() - column) // 2
-            )
-        self.setViewportMargins(side, 0, side, 0)
+            side = max(0, self.width() - self.verticalScrollBar().sizeHint().width() - column)
+        self.setViewportMargins(0, 0, side, 0)
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
@@ -1069,7 +1066,7 @@ class LectureWindow(QMainWindow):
         self.cleanup_button.setMenu(cleanup_menu)
         edit_controls.addWidget(self.cleanup_button)
         self.format_button = QPushButton("Format")
-        self.format_button.setToolTip("Lay out this lecture's notes and summary in a style.")
+        self.format_button.setToolTip("Lay out this lecture's notes in a style.")
         self.format_button.setMenu(format_menu)
         edit_controls.addWidget(self.format_button)
         self.revert_button = QPushButton("Undo my edits")
@@ -1219,15 +1216,10 @@ class LectureWindow(QMainWindow):
                 "Mixed, Mostly structured) so switching style is instant.",
             ),
             (
-                "summaries",
-                "Other summary styles",
-                "After cleanup, also make the cleanup's summary in each style.",
-            ),
-            (
                 "levels",
                 "Other cleanup levels",
-                "Also clean up at the other levels (Light, Medium, Heavy), with the note and "
-                "summary styles chosen above. Keeps the AI model busy much longer.",
+                "Also clean up at the other levels (Light, Medium, Heavy), each with a "
+                "summary and the note styles chosen above. Keeps the AI model busy much longer.",
             ),
         ):
             action = prepare_menu.addAction(label)
@@ -3303,7 +3295,9 @@ class LectureWindow(QMainWindow):
 
     def _wanted(self, arguments: list[str]) -> bool:
         """Whether a planned background step is still among the chosen kinds."""
-        kind = {"format": "notes", "summarize": "summaries", "cleanup": "levels"}
+        if arguments[0] == "summarize":  # Each cleanup's one summary.
+            return self.background_setting
+        kind = {"format": "notes", "cleanup": "levels"}
         return self.background_prepare.get(kind.get(arguments[0], ""), False)
 
     def schedule_background(self, session_id: str | None) -> None:
@@ -3324,7 +3318,6 @@ class LectureWindow(QMainWindow):
                 PROCESSING_DEFAULTS["lecture"][1],
                 self.redo_since.get(session_id),
                 notes=self.background_prepare["notes"],
-                summaries=self.background_prepare["summaries"],
                 levels=self.background_prepare["levels"],
             )
         except OSError, ValueError, KeyError, TypeError:
@@ -4502,7 +4495,7 @@ class LectureWindow(QMainWindow):
         self.rendered_ai_rev = ai_revision
         self.rendered_user_rev = user_revision
         self.transcript.setReadOnly(not self._editable(session, layer))
-        self.transcript.set_reading_width(80 if layer == "Summary" else 0)
+        self.transcript.set_reading_width(72 if layer == "Summary" else 0)
         self.cursor_segment = 0
         self.playing_segment = -1
         self.transcript.setExtraSelections([])

@@ -70,23 +70,21 @@ def test_cli_summary_is_separate_markdown_and_not_subtitles(ready, monkeypatch):
     assert main(["--data-dir", str(store.data_dir), "summarize", session.id]) == 0
     summary = store.load_transcript(session.id, "summary")
     assert summary.text == "- The pump moves 5 liters per minute."
-    assert model.calls == [("final", "The pump moves 5 liters per minute.")]
+    assert model.calls == [("final-brief", "The pump moves 5 liters per minute.")]
     assert summary.transformation["source_layer"] == "ai"
-    assert summary.transformation["prompt_version"] == "summary-v9"
+    assert summary.transformation["prompt_version"] == "summary-v10"
     assert summary.transformation["style"] == "structured"
     assert summary.provenance.actual_device == "GPU"
     assert len(list((directory / "summary-history").glob("*.json"))) == 1
     model.calls.clear()
     common = ["--data-dir", str(store.data_dir), "summarize", session.id]
     assert main([*common, "--style", "prose", "--save-only"]) == 0
-    assert model.calls == [("final", "The pump moves 5 liters per minute.")]
+    assert model.calls == [("final-brief", "The pump moves 5 liters per minute.")]
     assert store.load_transcript(session.id, "summary").text == summary.text  # Not replaced.
     histories = list((directory / "summary-history").glob("*.json"))
     assert len(histories) == 2
-    assert {read_saved(path).text for path in histories} == {
-        summary.text,
-        "The pump moves 5 liters per minute.",
-    }
+    # The shape follows the recording, not the style.
+    assert {read_saved(path).text for path in histories} == {summary.text}
     assert all(
         sha256_file(directory / f"{layer}-transcript.json") == digest
         for layer, digest in hashes.items()
@@ -113,6 +111,15 @@ def test_long_sessions_are_summarized_in_bounded_parts_then_merged(ready):
                 return f"- {label} " + "evidence " * 320
             if style == "merge":
                 return "- " + " ".join(re.findall(r"part_\d+", text))
+            if style == "label":
+                return "Alpha topic" if text.startswith("- part_0") else "Beta topic"
+            if style.startswith("group-"):
+                return f"1-1: Alpha topic\n2-{len(self.part_ids)}: Beta topic"
+            if style == "section":
+                topic = text.split("\n")[0].split()[1]
+                return (
+                    f"**Main claims:**\n- {topic} one.\n- {topic} two.\n- {topic} three.\n- Four."
+                )
             return "- Final takeaways."
 
     model = TraceParts()
@@ -124,12 +131,26 @@ def test_long_sessions_are_summarized_in_bounded_parts_then_merged(ready):
         DEFAULT_MODEL,
         progress=lambda done, total: progress.append((done, total)),
     )
-    assert all(len(request) <= PART_CHARS for _, request in model.calls)
+    assert all(
+        len(request) <= (4 if stage == "section" else 1) * PART_CHARS
+        for stage, request in model.calls
+    )
     assert len(model.part_ids) > 1
-    assert any(stage == "merge" for stage, _ in model.calls)
+    # 6,000 words (about 40 minutes): a topic label per part, one grouping request,
+    # then one request per topic with only its parts' notes; no merge rounds.
+    stages = [stage for stage, _ in model.calls]
+    assert "merge" in stages  # Only for a section past four parts' notes.
+    assert stages[-2:] == ["section", "section"]
+    assert stages.index("group-3") < stages.index("merge")
+    assert model.calls[stages.index("group-3")][1].startswith("1. Alpha topic\n2. Beta topic\n")
     stage, request = model.calls[-1]
-    assert stage == "final-long"
-    assert re.findall(r"part_\d+", request) == model.part_ids
+    assert request.startswith("Topic: Beta topic\n\n- part_1")
+    assert re.findall(r"part_\d+", request) == model.part_ids[1:]
+    summary = store.load_transcript(session.id, "summary").text
+    assert summary == (
+        "## Alpha topic\n- Alpha one.\n- Alpha two.\n- Alpha three.\n\n"
+        "## Beta topic\n- Beta one.\n- Beta two.\n- Beta three."
+    )
     assert progress[-1][0] == progress[-1][1] == len(model.calls)
     assert len(store.load_transcript(session.id, "summary").segments) == 1
 
@@ -217,7 +238,7 @@ def test_invented_numbers_are_flagged_for_review(ready):
     assert summary.transformation["warnings"] == ["new-number"]
     assert summary.segments[0].uncertain
     assert summary.text == (
-        "- The pump moves five liters per minute.\n- The spare moves fifty. ⚠ check this number"
+        "1. The pump moves five liters per minute.\n2. The spare moves fifty. ⚠ check this number"
     )
     for fmt in ("text", "markdown"):
         exported = write_export(store, session.id, "summary", fmt).read_text(encoding="utf-8")
@@ -273,12 +294,13 @@ def test_summary_layout_keeps_priority_numbered_points_and_standalone_headings(r
 
     summarize_session(store, session.id, Outline(), DEFAULT_MODEL)
     summary = store.load_transcript(session.id, "summary")
-    assert summary.text.splitlines() == [
-        "- #1 priority is the permit.",
-        "- Check timing.",
-        "- Open the gate.",
-        "- Assign responsibility",
-        "- Keep the gate staffed",
+    assert summary.text.startswith("#1 priority is the permit.\n1. Check timing.")
+    assert summary.transformation["points"] == [
+        "#1 priority is the permit.",
+        "Check timing.",
+        "Open the gate.",
+        "Assign responsibility",
+        "Keep the gate staffed",
     ]
     assert summary.transformation["warnings"] == []
 
@@ -344,19 +366,14 @@ def test_other_layouts_reuse_the_saved_takeaways_without_another_model_pass(read
     assert reused.segments[0].confidence == read_saved(path).segments[0].confidence
     assert reused.segments[0].uncertain == read_saved(path).segments[0].uncertain
 
-    # An older result without saved points is laid out only when its list is explicit.
+    # The shape follows the recording, so another style keeps the same text, even for
+    # an older result saved without its points.
     history = path.parent / "summary-history"
-    for revision, text in (
-        (mixed.revision_id, "Intro.\n\n- One.\n- Two."),
-        (prose.revision_id, "Intro. One. Two."),
-    ):
-        record = json.loads((history / f"{revision}.json").read_text(encoding="utf-8"))
-        record["segments"][0]["text"] = text
-        del record["transformation"]["points"]
-        atomic_json(history / f"{revision}.json", record)
+    record = json.loads((history / f"{prose.revision_id}.json").read_text(encoding="utf-8"))
+    record["segments"][0]["text"] = "Intro. One. Two."
+    del record["transformation"]["points"]
+    atomic_json(history / f"{prose.revision_id}.json", record)
     from audio_transcriber.summary import relayout_summary
 
-    revision = relayout_summary(store, session.id, mixed.revision_id, "structured")
-    assert read_saved(history / f"{revision}.json").segments[0].text == "- Intro.\n- One.\n- Two."
-    with pytest.raises(CleanupError, match="not saved"):
-        relayout_summary(store, session.id, prose.revision_id, "mixed")
+    revision = relayout_summary(store, session.id, prose.revision_id, "mixed")
+    assert read_saved(history / f"{revision}.json").segments[0].text == "Intro. One. Two."

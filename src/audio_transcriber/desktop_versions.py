@@ -24,7 +24,7 @@ FORMATS = ("prose", "mixed", "structured")
 # Background order: the default style first, then the others (user's order).
 BACKGROUND_STYLES = ("mixed", "prose", "structured")
 # What background preparation makes, and the default for each (Settings menu).
-PREPARE = {"notes": True, "summaries": True, "levels": False}
+PREPARE = {"notes": True, "levels": False}
 
 
 def current_info(store: SessionStore, session_id: str, layer: str) -> dict[str, Any]:
@@ -184,18 +184,17 @@ def background_plan(
     default_format: str,
     since: datetime | None = None,
     notes: bool = True,
-    summaries: bool = True,
     levels: bool = True,
 ) -> list[list[str]]:
     """Worker arguments for the versions not saved yet, most likely picks first: the
-    current cleanup's note styles and summary styles, then (with `levels`) the other
-    cleanup levels and their styles. With `since` (after Redo), older results count
-    as missing."""
+    current cleanup's note styles and its summary, then (with `levels`) the other
+    cleanup levels with their note styles and summary. With `since` (after Redo), older
+    results count as missing."""
     current = current_info(store, session_id, "ai")
     revision, mode = current.get("revision_id"), current.get("mode")
     if not revision or not mode:
         return []  # Without a cleanup there is nothing to vary.
-    want_notes, want_summaries = notes, summaries
+    want_notes = notes
     cleanups = [r for r in saved_results(store, session_id, "ai") if made_after(r, since)]
     made_notes = [r for r in saved_results(store, session_id, "formatted") if made_after(r, since)]
     made_summaries = [
@@ -203,7 +202,7 @@ def background_plan(
     ]
 
     def derived_from(ai_revision: str) -> list[list[str]]:
-        # Each style's notes, then its summary, in the background order.
+        # Each style's notes in the background order; the one summary after the first.
         jobs: list[list[str]] = []
         for style in BACKGROUND_STYLES:
             if want_notes and find_derived(made_notes, ai_revision, style, model=model) is None:
@@ -223,8 +222,8 @@ def background_plan(
                     ]
                 )
             if (
-                want_summaries
-                and find_derived(made_summaries, ai_revision, style, model=model) is None
+                style == BACKGROUND_STYLES[0]
+                and find_derived(made_summaries, ai_revision, model=model) is None
             ):
                 jobs.append(
                     [
