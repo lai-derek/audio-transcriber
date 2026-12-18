@@ -2095,10 +2095,9 @@ def test_background_choices_decide_what_is_prepared(
 ):
     use_fixture_model(monkeypatch, window, tmp_path, NOTES_FIXTURE)
     install_cleanup_placeholder(window)
-    # Default: the shown cleanup level's other note and summary styles, no other levels.
+    # Default: the shown cleanup level's other note styles, no other levels.
     assert {k: a.isChecked() for k, a in window.background_actions.items()} == {
         "notes": True,
-        "summaries": True,
         "levels": False,
     }
     window.background_enabled = True
@@ -2114,8 +2113,6 @@ def test_background_choices_decide_what_is_prepared(
         jobs = [*window.background, *([window.bg_job] if window.bg_job else [])]
         return {arguments[0] for _, arguments in jobs}
 
-    window.background_actions["summaries"].setChecked(True)
-    assert planned() == {"summarize"}
     window.background_actions["notes"].setChecked(True)
     assert planned() <= {"format", "summarize"} and "format" in planned()
     window.background_actions["levels"].setChecked(True)
@@ -2124,11 +2121,7 @@ def test_background_choices_decide_what_is_prepared(
         action.setChecked(False)
     assert not window.background
     saved = json.loads(window.settings_path.read_text(encoding="utf-8"))
-    assert [saved[f"background_{kind}"] for kind in ("notes", "summaries", "levels")] == [
-        "off",
-        "off",
-        "off",
-    ]
+    assert [saved[f"background_{kind}"] for kind in ("notes", "levels")] == ["off", "off"]
 
 
 def test_earlier_background_off_setting_is_kept(app, tmp_path):

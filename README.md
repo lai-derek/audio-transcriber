@@ -14,6 +14,9 @@ downloaded, it works offline.
 2. Run it. Windows may say **Windows protected your PC** because the installer
    isn't signed. Choose **More info → Run anyway**.
 
+The installer is the latest release. The `main` branch can include changes that
+haven't been released yet; [Development](DEVELOPMENT.md) covers running it from source.
+
 The app runs on 64-bit Windows. First launch downloads about 631 MiB for
 speech and 4.2 GiB for optional AI cleanup. **Settings → AI features** can turn
 off the AI model download.
@@ -39,8 +42,30 @@ about 9 GiB on the tested ThinkPad after first GPU use. Cache size varies by dev
 Each recording has tabs for the **Original** transcript, the AI-cleaned
 **Transcript**, study **Notes**, and a **Summary**. Each Transcript passage, Notes
 heading, and Summary point the app can place has a time you can click to hear that
-part of the recording.
+part of the recording. Notes follow the style chosen under **Format**. The Summary's
+shape follows the recording's length: a few sentences for a short clip, a handful of
+bullets for a typical lecture, and short topic sections for a long one. You can type
+corrections into any tab; the original and the AI's versions are kept.
 The AI can make mistakes, so check anything important against the recording.
+
+## What to expect
+
+Measured on a 32 GB ThinkPad with an Intel integrated GPU, for a 15-minute lecture:
+
+- **Transcript:** ready in about 50 seconds.
+- **Notes and Summary:** Notes about 35–45 seconds and the Summary about a minute
+  after the AI step starts. The first AI run on a new device takes longer while the
+  model is compiled for it.
+- **Memory:** the lecture AI model uses about 5 GiB while loaded. It's released after
+  two idle minutes, which adds about 10 seconds to the next request.
+
+Limitations:
+
+- Windows x64 only, and speech recognition is English only.
+- Summaries and notes can leave out or misstate points; numbers the recording never
+  mentioned are flagged, but other errors aren't.
+- **Import from link** depends on the site playing a standard HLS stream in Chrome
+  or Edge. Sites that block that need a downloaded file instead.
 
 The [user guide](docs/USER_GUIDE.md) covers each step, settings, updates, and
 [common problems](docs/USER_GUIDE.md#common-problems).
