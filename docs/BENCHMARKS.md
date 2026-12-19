@@ -229,6 +229,10 @@ synthetic voices. [Evidence](../host-validation/evidence/2026-12-18/dictation/RE
   cleanup, Notes, Summary and exports, reinstall, an upgrade to 1.0.1 through the
   updater, the frozen GUI review, and uninstall with every library file kept.
   [Evidence](../host-validation/evidence/2026-12-18/installer/README.md).
+- **Close during a job:** the same bundle, closed while transcribing a 10-minute
+  file, stopped after 2 of 23 chunks and resumed to a complete transcript with the
+  earlier segments unchanged.
+  [Evidence](../host-validation/evidence/2026-12-18/job-close/README.md).
 
 **Limits:** no visual installer wizard, display scaling, real microphone or second
 computer; no timestamp accuracy against hand-marked times.

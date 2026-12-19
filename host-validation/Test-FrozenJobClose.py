@@ -14,6 +14,8 @@ import subprocess
 import wave
 from pathlib import Path
 
+from audio_transcriber.desktop_setup import DEFAULT_SPEECH_MODEL, MODEL_SETUP_VERSION
+
 
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -98,12 +100,13 @@ def main() -> None:
         json.dumps(
             {
                 "model_root": str(models),
-                "model": "whisper-tiny.en-int4-ov",
+                "model": DEFAULT_SPEECH_MODEL,
                 # Close/resume only: no first-run downloads, AI steps, or background work.
-                "model_setup": "done",
+                "model_setup": MODEL_SETUP_VERSION,
                 "cleanup_style": "off",
                 "format_style": "off",
                 "background_versions": "off",
+                "tray_dictation": "off",
             }
         ),
         encoding="utf-8",
@@ -140,8 +143,11 @@ def main() -> None:
     session = read_json(folder / "session.json")
     raw = read_json(folder / "raw-transcript.json")
     records = session["diagnostics"]["chunk_records"]
-    if [r["index"] for r in records] != list(range(20)) or session["status"] != "ready":
-        raise RuntimeError("Resumed job did not complete twenty ordered unique chunks")
+    total = paused["total_chunks"]
+    if [r["index"] for r in records] != list(range(total)) or session["status"] != "ready":
+        raise RuntimeError("Resumed job did not complete its ordered unique chunks")
+    if session["diagnostics"]["model_id"] != DEFAULT_SPEECH_MODEL:
+        raise RuntimeError("Job did not use the default speech model")
     if raw["segments"][: len(paused["segments"])] != paused["segments"]:
         raise RuntimeError("Resume changed previously committed transcript segments")
     if session["diagnostics"]["actual_device"] != "CPU" or any(
@@ -160,8 +166,8 @@ def main() -> None:
             "repeated public speech excerpt, not an uninterrupted lecture or accuracy result."
         ),
         "fixture_seconds": 600,
-        "chunks": 20,
-        "model": "whisper-tiny.en-int4-ov",
+        "chunks": total,
+        "model": DEFAULT_SPEECH_MODEL,
         "actual_device": "CPU",
         "gui_sha256": digest(executable),
         "worker_sha256": digest(executable.with_name("audio-transcriber-worker.exe")),

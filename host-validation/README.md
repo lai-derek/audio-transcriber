@@ -175,5 +175,6 @@ Results and exact commands: [speech](evidence/2026-12-18/speech/README.md),
 [time to results](evidence/2026-12-18/replay/README.md),
 [in the app](evidence/2026-12-18/in-app/README.md),
 [dictation](evidence/2026-12-18/dictation/README.md),
-[formats](evidence/2026-12-18/formats/README.md) and
-[installer](evidence/2026-12-18/installer/README.md).
+[formats](evidence/2026-12-18/formats/README.md),
+[installer](evidence/2026-12-18/installer/README.md) and
+[close during a job](evidence/2026-12-18/job-close/README.md).

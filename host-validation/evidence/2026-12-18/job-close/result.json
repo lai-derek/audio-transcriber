@@ -1,0 +1,37 @@
+{
+  "scope": "One-host native frozen GUI close during real CPU inference and GUI resume; repeated public speech excerpt, not an uninterrupted lecture or accuracy result.",
+  "fixture_seconds": 600,
+  "chunks": 23,
+  "model": "parakeet-tdt-0.6b-v2-int8",
+  "actual_device": "CPU",
+  "gui_sha256": "c76adc29cebdfb13833e113468ec6f41f88e7504719504e12d122127011fb135",
+  "worker_sha256": "51cabb9974180c4fc2e1082fd29695282a13c7079050cd086d499c2670bcb2dd",
+  "native": {
+    "runs": [
+      {
+        "stage": "close_during_job",
+        "exit_code": 0,
+        "lock_removed": true,
+        "busy_when_requested": true,
+        "chunks_before_close": 1,
+        "chunks_after_close": 2,
+        "total_chunks": 23,
+        "status": "interrupted",
+        "owned_workers_exited": true,
+        "pause_marker_removed": true
+      },
+      {
+        "stage": "reopen_resume_close",
+        "exit_code": 0,
+        "lock_removed": true,
+        "status": "ready"
+      }
+    ],
+    "native_import_file_picker": true,
+    "native_resume_button": true
+  },
+  "source_hashes_preserved": true,
+  "ordered_unique_chunks": true,
+  "committed_segments_preserved": true,
+  "fallback_events": 0
+}
