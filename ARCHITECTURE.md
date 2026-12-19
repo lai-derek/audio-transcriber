@@ -10,7 +10,8 @@ A single Python application keeps one runtime and one test suite. C# or Tauri fr
 ends with a Python inference service were considered during planning, but would add
 a second runtime and communication between processes; C++/Qt would need more native
 code. Measured model, device, and default choices are in
-[tested decisions](docs/TESTED_DECISIONS.md).
+[tested decisions](docs/TESTED_DECISIONS.md); current results are in
+[benchmarks](docs/BENCHMARKS.md).
 
 ## From recording to transcript
 

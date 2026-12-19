@@ -1,0 +1,5931 @@
+{
+  "app_version": "0.10.1",
+  "python": "3.14.10",
+  "ac_power": true,
+  "media_bytes": 29048684,
+  "window_open_seconds": 0.05,
+  "settings": {
+    "ai_features": "on",
+    "tray_dictation": "",
+    "cleanup_model": "qwen2.5-7b-instruct-int4-ov",
+    "cleanup_mode": "lecture",
+    "cleanup_style": "medium",
+    "cleanup_device": "AUTO",
+    "format_style": "mixed",
+    "pending_setup_ai": "",
+    "link_browser": "chrome",
+    "keep_video": "off",
+    "model": "parakeet-tdt-0.6b-v2-int8",
+    "device": "CPU",
+    "text_size": "14",
+    "library_collapsed": "off",
+    "background_notes": "on",
+    "background_levels": "off",
+    "last_version": "Formatted"
+  },
+  "jobs": [
+    {
+      "index": 0,
+      "seconds_after_import": {
+        "transcript": 44.1,
+        "ai_transcript": 59.1,
+        "notes": 83.2,
+        "summary": 105.3
+      },
+      "timed_out": false
+    },
+    {
+      "index": 1,
+      "seconds_after_import": {
+        "transcript": 50.4,
+        "ai_transcript": 70.5,
+        "notes": 94.5,
+        "summary": 116.7
+      },
+      "timed_out": false
+    }
+  ],
+  "memory": {
+    "startup": {
+      "samples": 1,
+      "peak_private_gib": 0.039,
+      "peak_working_set_gib": 0.065,
+      "min_available_gib": 17.59,
+      "max_processes": 1
+    },
+    "idle-before": {
+      "samples": 20,
+      "peak_private_gib": 5.592,
+      "peak_working_set_gib": 5.965,
+      "min_available_gib": 10.52,
+      "max_processes": 4
+    },
+    "job-0": {
+      "samples": 105,
+      "peak_private_gib": 8.163,
+      "peak_working_set_gib": 7.648,
+      "min_available_gib": 10.13,
+      "max_processes": 4
+    },
+    "idle-after-first": {
+      "samples": 150,
+      "peak_private_gib": 7.717,
+      "peak_working_set_gib": 7.251,
+      "min_available_gib": 8.24,
+      "max_processes": 4
+    },
+    "job-1": {
+      "samples": 116,
+      "peak_private_gib": 8.012,
+      "peak_working_set_gib": 7.532,
+      "min_available_gib": 9.84,
+      "max_processes": 4
+    }
+  },
+  "samples": [
+    {
+      "t": 0.0,
+      "phase": "startup",
+      "processes": 1,
+      "private_gib": 0.039,
+      "working_set_gib": 0.065,
+      "available_gib": 17.59,
+      "available_commit_gib": 21.79,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.039
+      }
+    },
+    {
+      "t": 1.1,
+      "phase": "idle-before",
+      "processes": 4,
+      "private_gib": 0.075,
+      "working_set_gib": 0.124,
+      "available_gib": 17.57,
+      "available_commit_gib": 21.76,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.052,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 0.021
+      }
+    },
+    {
+      "t": 2.1,
+      "phase": "idle-before",
+      "processes": 4,
+      "private_gib": 0.075,
+      "working_set_gib": 0.124,
+      "available_gib": 17.57,
+      "available_commit_gib": 21.76,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.052,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 0.021
+      }
+    },
+    {
+      "t": 3.1,
+      "phase": "idle-before",
+      "processes": 4,
+      "private_gib": 0.076,
+      "working_set_gib": 0.125,
+      "available_gib": 17.58,
+      "available_commit_gib": 21.76,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.052,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 0.022
+      }
+    },
+    {
+      "t": 4.1,
+      "phase": "idle-before",
+      "processes": 4,
+      "private_gib": 0.729,
+      "working_set_gib": 0.783,
+      "available_gib": 16.92,
+      "available_commit_gib": 21.11,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.052,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 0.675
+      }
+    },
+    {
+      "t": 5.1,
+      "phase": "idle-before",
+      "processes": 4,
+      "private_gib": 0.731,
+      "working_set_gib": 0.788,
+      "available_gib": 16.92,
+      "available_commit_gib": 21.11,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.052,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 0.677
+      }
+    },
+    {
+      "t": 6.2,
+      "phase": "idle-before",
+      "processes": 4,
+      "private_gib": 0.738,
+      "working_set_gib": 0.795,
+      "available_gib": 16.91,
+      "available_commit_gib": 21.1,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.052,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 0.684
+      }
+    },
+    {
+      "t": 7.2,
+      "phase": "idle-before",
+      "processes": 4,
+      "private_gib": 0.739,
+      "working_set_gib": 0.796,
+      "available_gib": 16.91,
+      "available_commit_gib": 21.1,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.052,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 0.685
+      }
+    },
+    {
+      "t": 8.2,
+      "phase": "idle-before",
+      "processes": 4,
+      "private_gib": 1.05,
+      "working_set_gib": 0.873,
+      "available_gib": 16.84,
+      "available_commit_gib": 20.79,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.052,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 0.996
+      }
+    },
+    {
+      "t": 9.2,
+      "phase": "idle-before",
+      "processes": 4,
+      "private_gib": 1.133,
+      "working_set_gib": 0.969,
+      "available_gib": 16.76,
+      "available_commit_gib": 20.71,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.052,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 1.079
+      }
+    },
+    {
+      "t": 10.2,
+      "phase": "idle-before",
+      "processes": 4,
+      "private_gib": 1.917,
+      "working_set_gib": 1.982,
+      "available_gib": 15.74,
+      "available_commit_gib": 19.93,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.052,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 1.863
+      }
+    },
+    {
+      "t": 11.2,
+      "phase": "idle-before",
+      "processes": 4,
+      "private_gib": 3.705,
+      "working_set_gib": 3.789,
+      "available_gib": 13.92,
+      "available_commit_gib": 18.14,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.052,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 3.65
+      }
+    },
+    {
+      "t": 12.2,
+      "phase": "idle-before",
+      "processes": 4,
+      "private_gib": 5.592,
+      "working_set_gib": 5.965,
+      "available_gib": 11.74,
+      "available_commit_gib": 16.23,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.052,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 5.538
+      }
+    },
+    {
+      "t": 13.2,
+      "phase": "idle-before",
+      "processes": 4,
+      "private_gib": 5.58,
+      "working_set_gib": 5.624,
+      "available_gib": 11.98,
+      "available_commit_gib": 16.24,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.052,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 5.526
+      }
+    },
+    {
+      "t": 14.2,
+      "phase": "idle-before",
+      "processes": 4,
+      "private_gib": 5.58,
+      "working_set_gib": 5.624,
+      "available_gib": 11.4,
+      "available_commit_gib": 16.24,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.052,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 5.526
+      }
+    },
+    {
+      "t": 15.2,
+      "phase": "idle-before",
+      "processes": 4,
+      "private_gib": 5.58,
+      "working_set_gib": 5.624,
+      "available_gib": 10.94,
+      "available_commit_gib": 16.25,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.052,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 5.526
+      }
+    },
+    {
+      "t": 16.2,
+      "phase": "idle-before",
+      "processes": 4,
+      "private_gib": 5.58,
+      "working_set_gib": 5.624,
+      "available_gib": 10.52,
+      "available_commit_gib": 16.25,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.052,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 5.526
+      }
+    },
+    {
+      "t": 17.2,
+      "phase": "idle-before",
+      "processes": 4,
+      "private_gib": 5.58,
+      "working_set_gib": 5.624,
+      "available_gib": 10.96,
+      "available_commit_gib": 16.29,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.052,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 5.526
+      }
+    },
+    {
+      "t": 18.2,
+      "phase": "idle-before",
+      "processes": 4,
+      "private_gib": 5.58,
+      "working_set_gib": 5.624,
+      "available_gib": 11.35,
+      "available_commit_gib": 16.3,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.052,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 5.526
+      }
+    },
+    {
+      "t": 19.2,
+      "phase": "idle-before",
+      "processes": 4,
+      "private_gib": 5.58,
+      "working_set_gib": 5.624,
+      "available_gib": 11.35,
+      "available_commit_gib": 16.3,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.052,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 5.526
+      }
+    },
+    {
+      "t": 20.2,
+      "phase": "idle-before",
+      "processes": 4,
+      "private_gib": 5.58,
+      "working_set_gib": 5.624,
+      "available_gib": 11.34,
+      "available_commit_gib": 16.29,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.052,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 5.526
+      }
+    },
+    {
+      "t": 21.2,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 5.589,
+      "working_set_gib": 5.417,
+      "available_gib": 11.79,
+      "available_commit_gib": 16.29,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.053,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 5.535
+      }
+    },
+    {
+      "t": 22.2,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.125,
+      "working_set_gib": 5.732,
+      "available_gib": 11.76,
+      "available_commit_gib": 15.76,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.053,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.07
+      }
+    },
+    {
+      "t": 23.2,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.13,
+      "working_set_gib": 5.736,
+      "available_gib": 11.76,
+      "available_commit_gib": 15.75,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.053,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.075
+      }
+    },
+    {
+      "t": 24.2,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.13,
+      "working_set_gib": 5.737,
+      "available_gib": 11.77,
+      "available_commit_gib": 15.75,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.053,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.075
+      }
+    },
+    {
+      "t": 25.2,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.13,
+      "working_set_gib": 5.737,
+      "available_gib": 11.79,
+      "available_commit_gib": 15.76,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.053,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.075
+      }
+    },
+    {
+      "t": 26.2,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.13,
+      "working_set_gib": 5.749,
+      "available_gib": 11.8,
+      "available_commit_gib": 15.77,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.053,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.075
+      }
+    },
+    {
+      "t": 27.2,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.649,
+      "working_set_gib": 6.024,
+      "available_gib": 11.53,
+      "available_commit_gib": 15.24,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.593
+      }
+    },
+    {
+      "t": 28.2,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.649,
+      "working_set_gib": 6.025,
+      "available_gib": 11.53,
+      "available_commit_gib": 15.24,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.593
+      }
+    },
+    {
+      "t": 29.2,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.649,
+      "working_set_gib": 6.025,
+      "available_gib": 11.55,
+      "available_commit_gib": 15.24,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.593
+      }
+    },
+    {
+      "t": 30.2,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.532,
+      "working_set_gib": 5.914,
+      "available_gib": 11.72,
+      "available_commit_gib": 15.44,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.476
+      }
+    },
+    {
+      "t": 31.2,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.507,
+      "working_set_gib": 5.891,
+      "available_gib": 11.75,
+      "available_commit_gib": 15.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.451
+      }
+    },
+    {
+      "t": 32.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.508,
+      "working_set_gib": 5.892,
+      "available_gib": 11.76,
+      "available_commit_gib": 15.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.452
+      }
+    },
+    {
+      "t": 33.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.507,
+      "working_set_gib": 5.892,
+      "available_gib": 11.77,
+      "available_commit_gib": 15.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.451
+      }
+    },
+    {
+      "t": 34.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.511,
+      "working_set_gib": 5.895,
+      "available_gib": 11.78,
+      "available_commit_gib": 15.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.455
+      }
+    },
+    {
+      "t": 35.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.508,
+      "working_set_gib": 5.893,
+      "available_gib": 11.78,
+      "available_commit_gib": 15.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.452
+      }
+    },
+    {
+      "t": 36.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.508,
+      "working_set_gib": 6.044,
+      "available_gib": 11.64,
+      "available_commit_gib": 15.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.452
+      }
+    },
+    {
+      "t": 37.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.512,
+      "working_set_gib": 6.047,
+      "available_gib": 11.65,
+      "available_commit_gib": 15.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.456
+      }
+    },
+    {
+      "t": 38.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.508,
+      "working_set_gib": 6.045,
+      "available_gib": 11.65,
+      "available_commit_gib": 15.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.452
+      }
+    },
+    {
+      "t": 39.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.514,
+      "working_set_gib": 6.05,
+      "available_gib": 11.65,
+      "available_commit_gib": 15.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.458
+      }
+    },
+    {
+      "t": 40.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.514,
+      "working_set_gib": 6.05,
+      "available_gib": 11.66,
+      "available_commit_gib": 15.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.458
+      }
+    },
+    {
+      "t": 41.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.511,
+      "working_set_gib": 6.047,
+      "available_gib": 11.66,
+      "available_commit_gib": 15.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.455
+      }
+    },
+    {
+      "t": 42.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.515,
+      "working_set_gib": 6.051,
+      "available_gib": 11.66,
+      "available_commit_gib": 15.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.459
+      }
+    },
+    {
+      "t": 43.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.51,
+      "working_set_gib": 6.046,
+      "available_gib": 11.67,
+      "available_commit_gib": 15.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.454
+      }
+    },
+    {
+      "t": 44.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.51,
+      "working_set_gib": 6.046,
+      "available_gib": 11.68,
+      "available_commit_gib": 15.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.454
+      }
+    },
+    {
+      "t": 45.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.515,
+      "working_set_gib": 6.052,
+      "available_gib": 11.68,
+      "available_commit_gib": 15.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.459
+      }
+    },
+    {
+      "t": 46.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.511,
+      "working_set_gib": 6.047,
+      "available_gib": 11.69,
+      "available_commit_gib": 15.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.455
+      }
+    },
+    {
+      "t": 47.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.513,
+      "working_set_gib": 6.05,
+      "available_gib": 11.69,
+      "available_commit_gib": 15.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.457
+      }
+    },
+    {
+      "t": 48.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.516,
+      "working_set_gib": 6.052,
+      "available_gib": 11.69,
+      "available_commit_gib": 15.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.46
+      }
+    },
+    {
+      "t": 49.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.516,
+      "working_set_gib": 6.052,
+      "available_gib": 11.7,
+      "available_commit_gib": 15.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.46
+      }
+    },
+    {
+      "t": 50.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.516,
+      "working_set_gib": 6.052,
+      "available_gib": 11.7,
+      "available_commit_gib": 15.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.46
+      }
+    },
+    {
+      "t": 51.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.516,
+      "working_set_gib": 6.054,
+      "available_gib": 11.7,
+      "available_commit_gib": 15.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.46
+      }
+    },
+    {
+      "t": 52.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.515,
+      "working_set_gib": 6.053,
+      "available_gib": 11.71,
+      "available_commit_gib": 15.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.459
+      }
+    },
+    {
+      "t": 53.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.516,
+      "working_set_gib": 6.053,
+      "available_gib": 11.72,
+      "available_commit_gib": 15.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.459
+      }
+    },
+    {
+      "t": 54.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.516,
+      "working_set_gib": 6.053,
+      "available_gib": 11.71,
+      "available_commit_gib": 15.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.46
+      }
+    },
+    {
+      "t": 55.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.516,
+      "working_set_gib": 6.054,
+      "available_gib": 11.72,
+      "available_commit_gib": 15.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.46
+      }
+    },
+    {
+      "t": 56.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.516,
+      "working_set_gib": 6.054,
+      "available_gib": 11.73,
+      "available_commit_gib": 15.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.46
+      }
+    },
+    {
+      "t": 57.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.516,
+      "working_set_gib": 6.054,
+      "available_gib": 11.73,
+      "available_commit_gib": 15.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.46
+      }
+    },
+    {
+      "t": 58.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.516,
+      "working_set_gib": 6.054,
+      "available_gib": 11.73,
+      "available_commit_gib": 15.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.46
+      }
+    },
+    {
+      "t": 59.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.515,
+      "working_set_gib": 6.053,
+      "available_gib": 11.74,
+      "available_commit_gib": 15.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.459
+      }
+    },
+    {
+      "t": 60.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.516,
+      "working_set_gib": 6.054,
+      "available_gib": 11.73,
+      "available_commit_gib": 15.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.46
+      }
+    },
+    {
+      "t": 61.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.517,
+      "working_set_gib": 6.054,
+      "available_gib": 11.74,
+      "available_commit_gib": 15.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.461
+      }
+    },
+    {
+      "t": 62.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.516,
+      "working_set_gib": 6.054,
+      "available_gib": 11.74,
+      "available_commit_gib": 15.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.46
+      }
+    },
+    {
+      "t": 63.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.516,
+      "working_set_gib": 6.054,
+      "available_gib": 11.74,
+      "available_commit_gib": 15.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.46
+      }
+    },
+    {
+      "t": 64.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 6.49,
+      "working_set_gib": 6.028,
+      "available_gib": 11.76,
+      "available_commit_gib": 15.5,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.054,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 6.434
+      }
+    },
+    {
+      "t": 65.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.536,
+      "working_set_gib": 7.068,
+      "available_gib": 10.71,
+      "available_commit_gib": 14.42,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.479
+      }
+    },
+    {
+      "t": 66.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.548,
+      "working_set_gib": 7.081,
+      "available_gib": 10.7,
+      "available_commit_gib": 14.4,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.491
+      }
+    },
+    {
+      "t": 67.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.59,
+      "working_set_gib": 7.123,
+      "available_gib": 10.66,
+      "available_commit_gib": 14.36,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.533
+      }
+    },
+    {
+      "t": 68.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.659,
+      "working_set_gib": 7.193,
+      "available_gib": 10.59,
+      "available_commit_gib": 14.29,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.602
+      }
+    },
+    {
+      "t": 69.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.704,
+      "working_set_gib": 7.238,
+      "available_gib": 10.54,
+      "available_commit_gib": 14.24,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.647
+      }
+    },
+    {
+      "t": 70.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.817,
+      "working_set_gib": 7.35,
+      "available_gib": 10.43,
+      "available_commit_gib": 14.11,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.76
+      }
+    },
+    {
+      "t": 71.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.917,
+      "working_set_gib": 7.45,
+      "available_gib": 10.34,
+      "available_commit_gib": 14.03,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.86
+      }
+    },
+    {
+      "t": 72.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 8.047,
+      "working_set_gib": 7.575,
+      "available_gib": 10.2,
+      "available_commit_gib": 13.89,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.991
+      }
+    },
+    {
+      "t": 73.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 8.047,
+      "working_set_gib": 7.575,
+      "available_gib": 10.22,
+      "available_commit_gib": 13.9,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.991
+      }
+    },
+    {
+      "t": 74.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 8.048,
+      "working_set_gib": 7.576,
+      "available_gib": 10.22,
+      "available_commit_gib": 13.91,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.991
+      }
+    },
+    {
+      "t": 75.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 8.163,
+      "working_set_gib": 7.648,
+      "available_gib": 10.16,
+      "available_commit_gib": 13.79,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 8.106
+      }
+    },
+    {
+      "t": 76.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 8.094,
+      "working_set_gib": 7.621,
+      "available_gib": 10.15,
+      "available_commit_gib": 13.85,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 8.037
+      }
+    },
+    {
+      "t": 77.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 8.102,
+      "working_set_gib": 7.63,
+      "available_gib": 10.13,
+      "available_commit_gib": 13.84,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 8.045
+      }
+    },
+    {
+      "t": 78.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.969,
+      "working_set_gib": 7.498,
+      "available_gib": 10.28,
+      "available_commit_gib": 13.98,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.913
+      }
+    },
+    {
+      "t": 79.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 8.004,
+      "working_set_gib": 7.536,
+      "available_gib": 10.26,
+      "available_commit_gib": 13.95,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.947
+      }
+    },
+    {
+      "t": 80.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 8.004,
+      "working_set_gib": 7.536,
+      "available_gib": 10.25,
+      "available_commit_gib": 13.94,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.947
+      }
+    },
+    {
+      "t": 81.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 8.004,
+      "working_set_gib": 7.536,
+      "available_gib": 10.25,
+      "available_commit_gib": 13.94,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.947
+      }
+    },
+    {
+      "t": 82.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 8.0,
+      "working_set_gib": 7.533,
+      "available_gib": 10.25,
+      "available_commit_gib": 13.94,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.943
+      }
+    },
+    {
+      "t": 83.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.979,
+      "working_set_gib": 7.512,
+      "available_gib": 10.27,
+      "available_commit_gib": 13.97,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.922
+      }
+    },
+    {
+      "t": 84.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.955,
+      "working_set_gib": 7.488,
+      "available_gib": 10.29,
+      "available_commit_gib": 14.0,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.898
+      }
+    },
+    {
+      "t": 85.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.933,
+      "working_set_gib": 7.466,
+      "available_gib": 10.31,
+      "available_commit_gib": 14.02,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.876
+      }
+    },
+    {
+      "t": 86.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.922,
+      "working_set_gib": 7.455,
+      "available_gib": 10.37,
+      "available_commit_gib": 14.05,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.865
+      }
+    },
+    {
+      "t": 87.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.826,
+      "working_set_gib": 7.359,
+      "available_gib": 10.44,
+      "available_commit_gib": 14.14,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.77
+      }
+    },
+    {
+      "t": 88.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.772,
+      "working_set_gib": 7.306,
+      "available_gib": 10.5,
+      "available_commit_gib": 14.2,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.716
+      }
+    },
+    {
+      "t": 89.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.762,
+      "working_set_gib": 7.295,
+      "available_gib": 10.51,
+      "available_commit_gib": 14.21,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.705
+      }
+    },
+    {
+      "t": 90.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.762,
+      "working_set_gib": 7.295,
+      "available_gib": 10.52,
+      "available_commit_gib": 14.21,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.705
+      }
+    },
+    {
+      "t": 91.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.762,
+      "working_set_gib": 7.295,
+      "available_gib": 10.52,
+      "available_commit_gib": 14.2,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.705
+      }
+    },
+    {
+      "t": 92.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.762,
+      "working_set_gib": 7.295,
+      "available_gib": 10.52,
+      "available_commit_gib": 14.2,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.705
+      }
+    },
+    {
+      "t": 93.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.721,
+      "working_set_gib": 7.255,
+      "available_gib": 10.57,
+      "available_commit_gib": 14.25,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.664
+      }
+    },
+    {
+      "t": 94.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.712,
+      "working_set_gib": 7.246,
+      "available_gib": 10.58,
+      "available_commit_gib": 14.26,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.655
+      }
+    },
+    {
+      "t": 95.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.712,
+      "working_set_gib": 7.246,
+      "available_gib": 10.58,
+      "available_commit_gib": 14.26,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.655
+      }
+    },
+    {
+      "t": 96.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.709,
+      "working_set_gib": 7.242,
+      "available_gib": 10.59,
+      "available_commit_gib": 14.27,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.652
+      }
+    },
+    {
+      "t": 97.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.688,
+      "working_set_gib": 7.221,
+      "available_gib": 10.61,
+      "available_commit_gib": 14.29,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.631
+      }
+    },
+    {
+      "t": 98.3,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.677,
+      "working_set_gib": 7.21,
+      "available_gib": 10.64,
+      "available_commit_gib": 14.31,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.62
+      }
+    },
+    {
+      "t": 99.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.619,
+      "working_set_gib": 7.152,
+      "available_gib": 10.7,
+      "available_commit_gib": 14.37,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.562
+      }
+    },
+    {
+      "t": 100.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.619,
+      "working_set_gib": 7.152,
+      "available_gib": 10.7,
+      "available_commit_gib": 14.37,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.562
+      }
+    },
+    {
+      "t": 101.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.626,
+      "working_set_gib": 7.159,
+      "available_gib": 10.71,
+      "available_commit_gib": 14.37,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.569
+      }
+    },
+    {
+      "t": 102.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.626,
+      "working_set_gib": 7.159,
+      "available_gib": 10.69,
+      "available_commit_gib": 14.36,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.569
+      }
+    },
+    {
+      "t": 103.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.63,
+      "working_set_gib": 7.163,
+      "available_gib": 10.69,
+      "available_commit_gib": 14.36,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.573
+      }
+    },
+    {
+      "t": 104.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.633,
+      "working_set_gib": 7.167,
+      "available_gib": 10.69,
+      "available_commit_gib": 14.36,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.576
+      }
+    },
+    {
+      "t": 105.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.64,
+      "working_set_gib": 7.174,
+      "available_gib": 10.68,
+      "available_commit_gib": 14.36,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.583
+      }
+    },
+    {
+      "t": 106.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.658,
+      "working_set_gib": 7.191,
+      "available_gib": 10.66,
+      "available_commit_gib": 14.34,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.601
+      }
+    },
+    {
+      "t": 107.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.658,
+      "working_set_gib": 7.191,
+      "available_gib": 10.66,
+      "available_commit_gib": 14.34,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.601
+      }
+    },
+    {
+      "t": 108.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.658,
+      "working_set_gib": 7.191,
+      "available_gib": 10.67,
+      "available_commit_gib": 14.34,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.601
+      }
+    },
+    {
+      "t": 109.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.658,
+      "working_set_gib": 7.191,
+      "available_gib": 10.67,
+      "available_commit_gib": 14.34,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.601
+      }
+    },
+    {
+      "t": 110.4,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.658,
+      "working_set_gib": 7.191,
+      "available_gib": 10.67,
+      "available_commit_gib": 14.34,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.601
+      }
+    },
+    {
+      "t": 111.5,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.658,
+      "working_set_gib": 7.191,
+      "available_gib": 10.66,
+      "available_commit_gib": 14.34,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.601
+      }
+    },
+    {
+      "t": 112.5,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.655,
+      "working_set_gib": 7.189,
+      "available_gib": 10.67,
+      "available_commit_gib": 14.34,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.599
+      }
+    },
+    {
+      "t": 113.5,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.655,
+      "working_set_gib": 7.189,
+      "available_gib": 10.67,
+      "available_commit_gib": 14.34,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.599
+      }
+    },
+    {
+      "t": 114.5,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.655,
+      "working_set_gib": 7.189,
+      "available_gib": 10.67,
+      "available_commit_gib": 14.34,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.599
+      }
+    },
+    {
+      "t": 115.5,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.655,
+      "working_set_gib": 7.189,
+      "available_gib": 10.67,
+      "available_commit_gib": 14.34,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.599
+      }
+    },
+    {
+      "t": 116.5,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.655,
+      "working_set_gib": 7.189,
+      "available_gib": 10.67,
+      "available_commit_gib": 14.35,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.599
+      }
+    },
+    {
+      "t": 117.5,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.635,
+      "working_set_gib": 7.169,
+      "available_gib": 10.69,
+      "available_commit_gib": 14.37,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.578
+      }
+    },
+    {
+      "t": 118.5,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.635,
+      "working_set_gib": 7.169,
+      "available_gib": 10.69,
+      "available_commit_gib": 14.36,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.578
+      }
+    },
+    {
+      "t": 119.5,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.635,
+      "working_set_gib": 7.169,
+      "available_gib": 10.69,
+      "available_commit_gib": 14.37,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.578
+      }
+    },
+    {
+      "t": 120.5,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.635,
+      "working_set_gib": 7.169,
+      "available_gib": 10.69,
+      "available_commit_gib": 14.37,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.578
+      }
+    },
+    {
+      "t": 121.5,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.635,
+      "working_set_gib": 7.169,
+      "available_gib": 10.69,
+      "available_commit_gib": 14.37,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.578
+      }
+    },
+    {
+      "t": 122.5,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.582,
+      "working_set_gib": 7.116,
+      "available_gib": 10.75,
+      "available_commit_gib": 14.42,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.525
+      }
+    },
+    {
+      "t": 123.5,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.616,
+      "working_set_gib": 7.149,
+      "available_gib": 10.71,
+      "available_commit_gib": 14.39,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.559
+      }
+    },
+    {
+      "t": 124.5,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.612,
+      "working_set_gib": 7.146,
+      "available_gib": 10.71,
+      "available_commit_gib": 14.39,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.555
+      }
+    },
+    {
+      "t": 125.5,
+      "phase": "job-0",
+      "processes": 4,
+      "private_gib": 7.612,
+      "working_set_gib": 7.146,
+      "available_gib": 10.71,
+      "available_commit_gib": 14.39,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.555
+      }
+    },
+    {
+      "t": 126.5,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.616,
+      "working_set_gib": 7.15,
+      "available_gib": 10.71,
+      "available_commit_gib": 14.39,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.559
+      }
+    },
+    {
+      "t": 127.5,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.648,
+      "working_set_gib": 7.182,
+      "available_gib": 10.68,
+      "available_commit_gib": 14.36,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.591
+      }
+    },
+    {
+      "t": 128.5,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.697,
+      "working_set_gib": 7.231,
+      "available_gib": 10.63,
+      "available_commit_gib": 14.27,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.64
+      }
+    },
+    {
+      "t": 129.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.717,
+      "working_set_gib": 7.251,
+      "available_gib": 9.85,
+      "available_commit_gib": 13.48,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.661
+      }
+    },
+    {
+      "t": 130.5,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.717,
+      "working_set_gib": 7.251,
+      "available_gib": 9.66,
+      "available_commit_gib": 13.22,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.661
+      }
+    },
+    {
+      "t": 131.5,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.717,
+      "working_set_gib": 7.251,
+      "available_gib": 9.43,
+      "available_commit_gib": 12.96,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.661
+      }
+    },
+    {
+      "t": 132.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.717,
+      "working_set_gib": 7.251,
+      "available_gib": 9.24,
+      "available_commit_gib": 12.73,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.661
+      }
+    },
+    {
+      "t": 133.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.717,
+      "working_set_gib": 7.251,
+      "available_gib": 9.08,
+      "available_commit_gib": 12.57,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.661
+      }
+    },
+    {
+      "t": 134.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.717,
+      "working_set_gib": 7.251,
+      "available_gib": 8.83,
+      "available_commit_gib": 12.05,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.661
+      }
+    },
+    {
+      "t": 135.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.717,
+      "working_set_gib": 7.251,
+      "available_gib": 8.6,
+      "available_commit_gib": 11.65,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.661
+      }
+    },
+    {
+      "t": 136.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.717,
+      "working_set_gib": 7.251,
+      "available_gib": 8.52,
+      "available_commit_gib": 11.54,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.661
+      }
+    },
+    {
+      "t": 137.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.717,
+      "working_set_gib": 7.251,
+      "available_gib": 8.46,
+      "available_commit_gib": 11.52,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.661
+      }
+    },
+    {
+      "t": 138.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.679,
+      "working_set_gib": 7.213,
+      "available_gib": 8.43,
+      "available_commit_gib": 11.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.623
+      }
+    },
+    {
+      "t": 139.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.679,
+      "working_set_gib": 7.213,
+      "available_gib": 8.3,
+      "available_commit_gib": 11.32,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.623
+      }
+    },
+    {
+      "t": 140.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.679,
+      "working_set_gib": 7.213,
+      "available_gib": 8.33,
+      "available_commit_gib": 11.38,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.623
+      }
+    },
+    {
+      "t": 141.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.679,
+      "working_set_gib": 7.213,
+      "available_gib": 8.24,
+      "available_commit_gib": 11.3,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.623
+      }
+    },
+    {
+      "t": 142.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.679,
+      "working_set_gib": 7.213,
+      "available_gib": 8.28,
+      "available_commit_gib": 11.35,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.623
+      }
+    },
+    {
+      "t": 143.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.679,
+      "working_set_gib": 7.213,
+      "available_gib": 8.31,
+      "available_commit_gib": 11.38,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.623
+      }
+    },
+    {
+      "t": 144.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.666,
+      "working_set_gib": 7.2,
+      "available_gib": 8.33,
+      "available_commit_gib": 11.4,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.609
+      }
+    },
+    {
+      "t": 145.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.626,
+      "working_set_gib": 7.16,
+      "available_gib": 8.37,
+      "available_commit_gib": 11.45,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.569
+      }
+    },
+    {
+      "t": 146.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.626,
+      "working_set_gib": 7.16,
+      "available_gib": 8.41,
+      "available_commit_gib": 11.49,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.569
+      }
+    },
+    {
+      "t": 147.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.619,
+      "working_set_gib": 7.153,
+      "available_gib": 8.41,
+      "available_commit_gib": 11.49,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.562
+      }
+    },
+    {
+      "t": 148.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.619,
+      "working_set_gib": 7.153,
+      "available_gib": 8.42,
+      "available_commit_gib": 11.48,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.562
+      }
+    },
+    {
+      "t": 149.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.619,
+      "working_set_gib": 7.153,
+      "available_gib": 8.46,
+      "available_commit_gib": 11.53,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.562
+      }
+    },
+    {
+      "t": 150.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.619,
+      "working_set_gib": 7.153,
+      "available_gib": 8.49,
+      "available_commit_gib": 11.58,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.562
+      }
+    },
+    {
+      "t": 151.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.619,
+      "working_set_gib": 7.153,
+      "available_gib": 8.52,
+      "available_commit_gib": 11.58,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.562
+      }
+    },
+    {
+      "t": 152.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.619,
+      "working_set_gib": 7.153,
+      "available_gib": 8.51,
+      "available_commit_gib": 11.57,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.562
+      }
+    },
+    {
+      "t": 153.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.619,
+      "working_set_gib": 7.153,
+      "available_gib": 8.51,
+      "available_commit_gib": 11.58,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.562
+      }
+    },
+    {
+      "t": 154.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.619,
+      "working_set_gib": 7.153,
+      "available_gib": 8.51,
+      "available_commit_gib": 11.58,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.562
+      }
+    },
+    {
+      "t": 155.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.619,
+      "working_set_gib": 7.153,
+      "available_gib": 8.55,
+      "available_commit_gib": 11.63,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.562
+      }
+    },
+    {
+      "t": 156.7,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.619,
+      "working_set_gib": 7.153,
+      "available_gib": 8.55,
+      "available_commit_gib": 11.63,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.562
+      }
+    },
+    {
+      "t": 157.7,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.619,
+      "working_set_gib": 7.153,
+      "available_gib": 8.55,
+      "available_commit_gib": 11.63,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.562
+      }
+    },
+    {
+      "t": 158.6,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.592,
+      "working_set_gib": 7.127,
+      "available_gib": 8.56,
+      "available_commit_gib": 11.64,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.535
+      }
+    },
+    {
+      "t": 159.7,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.592,
+      "working_set_gib": 7.127,
+      "available_gib": 8.61,
+      "available_commit_gib": 11.7,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.535
+      }
+    },
+    {
+      "t": 160.7,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.66,
+      "available_commit_gib": 11.75,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 161.7,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.78,
+      "available_commit_gib": 11.89,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 162.7,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.82,
+      "available_commit_gib": 11.93,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 163.7,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.82,
+      "available_commit_gib": 11.93,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 164.7,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.87,
+      "available_commit_gib": 11.98,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 165.7,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.91,
+      "available_commit_gib": 12.04,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 166.7,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.93,
+      "available_commit_gib": 12.05,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 167.7,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.96,
+      "available_commit_gib": 12.09,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 168.7,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.96,
+      "available_commit_gib": 12.09,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 169.7,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.96,
+      "available_commit_gib": 12.09,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 170.7,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.97,
+      "available_commit_gib": 12.11,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 171.7,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.98,
+      "available_commit_gib": 12.11,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 172.7,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.97,
+      "available_commit_gib": 12.1,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 173.7,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.97,
+      "available_commit_gib": 12.1,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 174.7,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.97,
+      "available_commit_gib": 12.1,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 175.7,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.97,
+      "available_commit_gib": 12.1,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 176.8,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.97,
+      "available_commit_gib": 12.1,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 177.8,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.97,
+      "available_commit_gib": 12.1,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 178.8,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.97,
+      "available_commit_gib": 12.1,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 179.8,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.97,
+      "available_commit_gib": 12.1,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 180.8,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.97,
+      "available_commit_gib": 12.1,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 181.8,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.98,
+      "available_commit_gib": 12.11,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 182.8,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.97,
+      "available_commit_gib": 12.11,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 183.8,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.97,
+      "available_commit_gib": 12.1,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 184.8,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.97,
+      "available_commit_gib": 12.11,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 185.8,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.97,
+      "available_commit_gib": 12.11,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 186.8,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.97,
+      "available_commit_gib": 12.11,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 187.8,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.97,
+      "available_commit_gib": 12.1,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 188.8,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.99,
+      "available_commit_gib": 12.12,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 189.8,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.98,
+      "available_commit_gib": 12.12,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 190.8,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.98,
+      "available_commit_gib": 12.12,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 191.8,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.98,
+      "available_commit_gib": 12.12,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 192.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.8,
+      "available_commit_gib": 11.91,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 193.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 8.76,
+      "available_commit_gib": 11.86,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 194.8,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.77,
+      "available_commit_gib": 14.38,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 195.8,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.76,
+      "available_commit_gib": 14.36,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 196.8,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.78,
+      "available_commit_gib": 14.38,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 197.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.78,
+      "available_commit_gib": 14.38,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 198.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.78,
+      "available_commit_gib": 14.38,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 199.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.78,
+      "available_commit_gib": 14.38,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 200.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.78,
+      "available_commit_gib": 14.38,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 201.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.77,
+      "available_commit_gib": 14.38,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 202.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.78,
+      "available_commit_gib": 14.39,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 203.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.78,
+      "available_commit_gib": 14.39,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 204.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.84,
+      "available_commit_gib": 14.45,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 205.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.84,
+      "available_commit_gib": 14.44,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 206.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.85,
+      "available_commit_gib": 14.45,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 207.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.85,
+      "available_commit_gib": 14.45,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 208.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.85,
+      "available_commit_gib": 14.45,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 209.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.86,
+      "available_commit_gib": 14.43,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 210.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.71,
+      "available_commit_gib": 14.32,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 211.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.71,
+      "available_commit_gib": 14.33,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 212.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.68,
+      "available_commit_gib": 14.3,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 213.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.83,
+      "available_commit_gib": 14.44,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 214.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.84,
+      "available_commit_gib": 14.43,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 215.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.83,
+      "available_commit_gib": 14.42,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 216.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.82,
+      "available_commit_gib": 14.42,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 217.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.83,
+      "available_commit_gib": 14.43,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 218.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.81,
+      "available_commit_gib": 14.41,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 219.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.81,
+      "available_commit_gib": 14.41,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 220.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.81,
+      "available_commit_gib": 14.41,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 221.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.8,
+      "available_commit_gib": 14.39,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 222.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.81,
+      "available_commit_gib": 14.39,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 223.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.79,
+      "available_commit_gib": 14.4,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 224.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.81,
+      "available_commit_gib": 14.4,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 225.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.81,
+      "available_commit_gib": 14.4,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 226.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.81,
+      "available_commit_gib": 14.4,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 227.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.81,
+      "available_commit_gib": 14.41,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 228.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.82,
+      "available_commit_gib": 14.41,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 229.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.82,
+      "available_commit_gib": 14.41,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 230.9,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.82,
+      "available_commit_gib": 14.41,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 232.0,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.82,
+      "available_commit_gib": 14.41,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 233.0,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.82,
+      "available_commit_gib": 14.41,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 234.0,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.82,
+      "available_commit_gib": 14.42,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 235.0,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.84,
+      "available_commit_gib": 14.43,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 236.0,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.84,
+      "available_commit_gib": 14.43,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 237.0,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.84,
+      "available_commit_gib": 14.43,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 238.0,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.84,
+      "available_commit_gib": 14.44,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 239.0,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.83,
+      "available_commit_gib": 14.44,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 240.0,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.85,
+      "available_commit_gib": 14.45,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 241.0,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.85,
+      "available_commit_gib": 14.45,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 242.0,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.85,
+      "available_commit_gib": 14.45,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 243.0,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.85,
+      "available_commit_gib": 14.45,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 244.0,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.85,
+      "available_commit_gib": 14.45,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 245.0,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.85,
+      "available_commit_gib": 14.45,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 246.0,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.85,
+      "available_commit_gib": 14.45,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 247.0,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.85,
+      "available_commit_gib": 14.45,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 248.1,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.85,
+      "available_commit_gib": 14.45,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 249.1,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.86,
+      "available_commit_gib": 14.45,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 250.1,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.86,
+      "available_commit_gib": 14.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 251.1,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.86,
+      "available_commit_gib": 14.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 252.1,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.86,
+      "available_commit_gib": 14.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 253.1,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.87,
+      "available_commit_gib": 14.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 254.1,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.85,
+      "available_commit_gib": 14.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 255.1,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.86,
+      "available_commit_gib": 14.47,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 256.1,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.86,
+      "available_commit_gib": 14.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 257.1,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.84,
+      "available_commit_gib": 14.44,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 258.1,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.83,
+      "available_commit_gib": 14.45,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 259.2,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.85,
+      "available_commit_gib": 14.45,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 260.2,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.85,
+      "available_commit_gib": 14.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 261.2,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.85,
+      "available_commit_gib": 14.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 262.2,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.85,
+      "available_commit_gib": 14.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 263.2,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.85,
+      "available_commit_gib": 14.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 264.2,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 7.571,
+      "working_set_gib": 7.106,
+      "available_gib": 10.85,
+      "available_commit_gib": 14.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 7.515
+      }
+    },
+    {
+      "t": 265.2,
+      "phase": "idle-after-first",
+      "processes": 4,
+      "private_gib": 3.736,
+      "working_set_gib": 3.549,
+      "available_gib": 14.41,
+      "available_commit_gib": 18.3,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:22864": 0.001,
+        "conhost.exe:20572": 0.001,
+        "python.exe:7304": 3.679
+      }
+    },
+    {
+      "t": 266.2,
+      "phase": "idle-after-first",
+      "processes": 1,
+      "private_gib": 0.055,
+      "working_set_gib": 0.086,
+      "available_gib": 17.9,
+      "available_commit_gib": 22.04,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055
+      }
+    },
+    {
+      "t": 267.2,
+      "phase": "idle-after-first",
+      "processes": 1,
+      "private_gib": 0.055,
+      "working_set_gib": 0.086,
+      "available_gib": 17.9,
+      "available_commit_gib": 22.04,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055
+      }
+    },
+    {
+      "t": 268.2,
+      "phase": "idle-after-first",
+      "processes": 1,
+      "private_gib": 0.055,
+      "working_set_gib": 0.086,
+      "available_gib": 17.89,
+      "available_commit_gib": 22.03,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055
+      }
+    },
+    {
+      "t": 269.2,
+      "phase": "idle-after-first",
+      "processes": 1,
+      "private_gib": 0.055,
+      "working_set_gib": 0.086,
+      "available_gib": 17.9,
+      "available_commit_gib": 22.03,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055
+      }
+    },
+    {
+      "t": 270.2,
+      "phase": "idle-after-first",
+      "processes": 1,
+      "private_gib": 0.055,
+      "working_set_gib": 0.086,
+      "available_gib": 17.9,
+      "available_commit_gib": 22.03,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055
+      }
+    },
+    {
+      "t": 271.2,
+      "phase": "idle-after-first",
+      "processes": 1,
+      "private_gib": 0.055,
+      "working_set_gib": 0.086,
+      "available_gib": 17.88,
+      "available_commit_gib": 21.99,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055
+      }
+    },
+    {
+      "t": 272.2,
+      "phase": "idle-after-first",
+      "processes": 1,
+      "private_gib": 0.055,
+      "working_set_gib": 0.086,
+      "available_gib": 17.88,
+      "available_commit_gib": 22.01,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055
+      }
+    },
+    {
+      "t": 273.2,
+      "phase": "idle-after-first",
+      "processes": 1,
+      "private_gib": 0.055,
+      "working_set_gib": 0.086,
+      "available_gib": 17.88,
+      "available_commit_gib": 22.01,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055
+      }
+    },
+    {
+      "t": 274.2,
+      "phase": "idle-after-first",
+      "processes": 1,
+      "private_gib": 0.055,
+      "working_set_gib": 0.086,
+      "available_gib": 17.88,
+      "available_commit_gib": 22.01,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055
+      }
+    },
+    {
+      "t": 275.2,
+      "phase": "idle-after-first",
+      "processes": 1,
+      "private_gib": 0.055,
+      "working_set_gib": 0.086,
+      "available_gib": 17.89,
+      "available_commit_gib": 22.01,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055
+      }
+    },
+    {
+      "t": 276.2,
+      "phase": "idle-after-first",
+      "processes": 1,
+      "private_gib": 0.055,
+      "working_set_gib": 0.086,
+      "available_gib": 17.89,
+      "available_commit_gib": 22.02,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055
+      }
+    },
+    {
+      "t": 277.3,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 0.079,
+      "working_set_gib": 0.131,
+      "available_gib": 17.87,
+      "available_commit_gib": 21.99,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 0.022
+      }
+    },
+    {
+      "t": 278.2,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 0.747,
+      "working_set_gib": 0.806,
+      "available_gib": 17.19,
+      "available_commit_gib": 21.32,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 0.69
+      }
+    },
+    {
+      "t": 279.2,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.284,
+      "working_set_gib": 1.123,
+      "available_gib": 16.87,
+      "available_commit_gib": 20.78,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.227
+      }
+    },
+    {
+      "t": 280.2,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.284,
+      "working_set_gib": 1.123,
+      "available_gib": 16.87,
+      "available_commit_gib": 20.79,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.227
+      }
+    },
+    {
+      "t": 281.2,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.29,
+      "working_set_gib": 1.127,
+      "available_gib": 16.87,
+      "available_commit_gib": 20.79,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.233
+      }
+    },
+    {
+      "t": 282.2,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.29,
+      "working_set_gib": 1.129,
+      "available_gib": 16.87,
+      "available_commit_gib": 20.79,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.233
+      }
+    },
+    {
+      "t": 283.2,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.29,
+      "working_set_gib": 1.129,
+      "available_gib": 16.87,
+      "available_commit_gib": 20.79,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.233
+      }
+    },
+    {
+      "t": 284.2,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.29,
+      "working_set_gib": 1.14,
+      "available_gib": 16.84,
+      "available_commit_gib": 20.77,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.233
+      }
+    },
+    {
+      "t": 285.2,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.805,
+      "working_set_gib": 1.413,
+      "available_gib": 16.58,
+      "available_commit_gib": 20.26,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.749
+      }
+    },
+    {
+      "t": 286.2,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.805,
+      "working_set_gib": 1.413,
+      "available_gib": 16.58,
+      "available_commit_gib": 20.27,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.749
+      }
+    },
+    {
+      "t": 287.2,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.808,
+      "working_set_gib": 1.417,
+      "available_gib": 16.58,
+      "available_commit_gib": 20.27,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.751
+      }
+    },
+    {
+      "t": 288.2,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.807,
+      "working_set_gib": 1.415,
+      "available_gib": 16.58,
+      "available_commit_gib": 20.27,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.751
+      }
+    },
+    {
+      "t": 289.2,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.807,
+      "working_set_gib": 1.416,
+      "available_gib": 16.58,
+      "available_commit_gib": 20.27,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.751
+      }
+    },
+    {
+      "t": 290.2,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.81,
+      "working_set_gib": 1.419,
+      "available_gib": 16.58,
+      "available_commit_gib": 20.27,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.754
+      }
+    },
+    {
+      "t": 291.3,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.809,
+      "working_set_gib": 1.417,
+      "available_gib": 16.59,
+      "available_commit_gib": 20.27,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.752
+      }
+    },
+    {
+      "t": 292.3,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.81,
+      "working_set_gib": 1.418,
+      "available_gib": 16.59,
+      "available_commit_gib": 20.27,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.753
+      }
+    },
+    {
+      "t": 293.3,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.81,
+      "working_set_gib": 1.419,
+      "available_gib": 16.59,
+      "available_commit_gib": 20.3,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.753
+      }
+    },
+    {
+      "t": 294.3,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.813,
+      "working_set_gib": 1.422,
+      "available_gib": 16.58,
+      "available_commit_gib": 20.3,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.756
+      }
+    },
+    {
+      "t": 295.3,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.813,
+      "working_set_gib": 1.573,
+      "available_gib": 16.44,
+      "available_commit_gib": 20.3,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.756
+      }
+    },
+    {
+      "t": 296.3,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.812,
+      "working_set_gib": 1.573,
+      "available_gib": 16.43,
+      "available_commit_gib": 20.29,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.755
+      }
+    },
+    {
+      "t": 297.3,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.812,
+      "working_set_gib": 1.573,
+      "available_gib": 16.43,
+      "available_commit_gib": 20.3,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.755
+      }
+    },
+    {
+      "t": 298.3,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.813,
+      "working_set_gib": 1.574,
+      "available_gib": 16.43,
+      "available_commit_gib": 20.29,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.756
+      }
+    },
+    {
+      "t": 299.3,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.813,
+      "working_set_gib": 1.574,
+      "available_gib": 16.43,
+      "available_commit_gib": 20.29,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.756
+      }
+    },
+    {
+      "t": 300.3,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.811,
+      "working_set_gib": 1.572,
+      "available_gib": 16.43,
+      "available_commit_gib": 20.3,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.754
+      }
+    },
+    {
+      "t": 301.3,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.816,
+      "working_set_gib": 1.577,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.27,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.759
+      }
+    },
+    {
+      "t": 302.3,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.814,
+      "working_set_gib": 1.575,
+      "available_gib": 16.42,
+      "available_commit_gib": 20.28,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.757
+      }
+    },
+    {
+      "t": 303.4,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.815,
+      "working_set_gib": 1.576,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.27,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.758
+      }
+    },
+    {
+      "t": 304.4,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.815,
+      "working_set_gib": 1.576,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.27,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.758
+      }
+    },
+    {
+      "t": 305.4,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.814,
+      "working_set_gib": 1.576,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.28,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.758
+      }
+    },
+    {
+      "t": 306.4,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.816,
+      "working_set_gib": 1.577,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.27,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.759
+      }
+    },
+    {
+      "t": 307.4,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.814,
+      "working_set_gib": 1.576,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.27,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.758
+      }
+    },
+    {
+      "t": 308.4,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.814,
+      "working_set_gib": 1.576,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.28,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.758
+      }
+    },
+    {
+      "t": 309.4,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.818,
+      "working_set_gib": 1.579,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.27,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.761
+      }
+    },
+    {
+      "t": 310.5,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.817,
+      "working_set_gib": 1.578,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.28,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.76
+      }
+    },
+    {
+      "t": 311.5,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.822,
+      "working_set_gib": 1.581,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.28,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.765
+      }
+    },
+    {
+      "t": 312.5,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.817,
+      "working_set_gib": 1.579,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.28,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.76
+      }
+    },
+    {
+      "t": 313.5,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.817,
+      "working_set_gib": 1.579,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.28,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.76
+      }
+    },
+    {
+      "t": 314.5,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.817,
+      "working_set_gib": 1.579,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.28,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.76
+      }
+    },
+    {
+      "t": 315.5,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.816,
+      "working_set_gib": 1.578,
+      "available_gib": 16.39,
+      "available_commit_gib": 20.26,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.759
+      }
+    },
+    {
+      "t": 316.5,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.816,
+      "working_set_gib": 1.578,
+      "available_gib": 16.4,
+      "available_commit_gib": 20.27,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.759
+      }
+    },
+    {
+      "t": 317.5,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.816,
+      "working_set_gib": 1.578,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.27,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.759
+      }
+    },
+    {
+      "t": 318.5,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.817,
+      "working_set_gib": 1.579,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.27,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.76
+      }
+    },
+    {
+      "t": 319.6,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.816,
+      "working_set_gib": 1.578,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.28,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.759
+      }
+    },
+    {
+      "t": 320.6,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.817,
+      "working_set_gib": 1.579,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.28,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.76
+      }
+    },
+    {
+      "t": 321.6,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.818,
+      "working_set_gib": 1.58,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.28,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.761
+      }
+    },
+    {
+      "t": 322.6,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.817,
+      "working_set_gib": 1.579,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.28,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.761
+      }
+    },
+    {
+      "t": 323.6,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.817,
+      "working_set_gib": 1.579,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.28,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.761
+      }
+    },
+    {
+      "t": 324.6,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.818,
+      "working_set_gib": 1.58,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.28,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.761
+      }
+    },
+    {
+      "t": 325.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.818,
+      "working_set_gib": 1.58,
+      "available_gib": 16.4,
+      "available_commit_gib": 20.26,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.761
+      }
+    },
+    {
+      "t": 326.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.797,
+      "working_set_gib": 1.559,
+      "available_gib": 16.41,
+      "available_commit_gib": 20.28,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.74
+      }
+    },
+    {
+      "t": 327.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.798,
+      "working_set_gib": 1.56,
+      "available_gib": 16.38,
+      "available_commit_gib": 20.23,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.741
+      }
+    },
+    {
+      "t": 328.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 1.798,
+      "working_set_gib": 1.56,
+      "available_gib": 16.4,
+      "available_commit_gib": 20.26,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 1.741
+      }
+    },
+    {
+      "t": 329.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 2.097,
+      "working_set_gib": 1.623,
+      "available_gib": 16.34,
+      "available_commit_gib": 19.95,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 2.041
+      }
+    },
+    {
+      "t": 330.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 3.707,
+      "working_set_gib": 3.232,
+      "available_gib": 14.65,
+      "available_commit_gib": 18.33,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 3.65
+      }
+    },
+    {
+      "t": 331.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.5,
+      "working_set_gib": 6.499,
+      "available_gib": 11.44,
+      "available_commit_gib": 14.51,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.443
+      }
+    },
+    {
+      "t": 332.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.502,
+      "working_set_gib": 7.025,
+      "available_gib": 10.92,
+      "available_commit_gib": 14.51,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.445
+      }
+    },
+    {
+      "t": 333.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.56,
+      "working_set_gib": 7.076,
+      "available_gib": 10.88,
+      "available_commit_gib": 14.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.503
+      }
+    },
+    {
+      "t": 334.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.609,
+      "working_set_gib": 7.126,
+      "available_gib": 10.83,
+      "available_commit_gib": 14.41,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.552
+      }
+    },
+    {
+      "t": 335.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.675,
+      "working_set_gib": 7.192,
+      "available_gib": 10.77,
+      "available_commit_gib": 14.34,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.618
+      }
+    },
+    {
+      "t": 336.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.788,
+      "working_set_gib": 7.304,
+      "available_gib": 10.65,
+      "available_commit_gib": 14.23,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.731
+      }
+    },
+    {
+      "t": 337.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.889,
+      "working_set_gib": 7.405,
+      "available_gib": 10.55,
+      "available_commit_gib": 14.14,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.832
+      }
+    },
+    {
+      "t": 338.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 8.012,
+      "working_set_gib": 7.532,
+      "available_gib": 10.44,
+      "available_commit_gib": 14.01,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.955
+      }
+    },
+    {
+      "t": 339.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 8.012,
+      "working_set_gib": 7.532,
+      "available_gib": 10.44,
+      "available_commit_gib": 14.02,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.955
+      }
+    },
+    {
+      "t": 340.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.903,
+      "working_set_gib": 7.424,
+      "available_gib": 10.54,
+      "available_commit_gib": 14.14,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.846
+      }
+    },
+    {
+      "t": 341.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 8.011,
+      "working_set_gib": 7.483,
+      "available_gib": 10.51,
+      "available_commit_gib": 14.02,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.954
+      }
+    },
+    {
+      "t": 342.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.939,
+      "working_set_gib": 7.461,
+      "available_gib": 10.51,
+      "available_commit_gib": 14.1,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.882
+      }
+    },
+    {
+      "t": 343.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.964,
+      "working_set_gib": 7.478,
+      "available_gib": 10.5,
+      "available_commit_gib": 14.07,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.907
+      }
+    },
+    {
+      "t": 344.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.957,
+      "working_set_gib": 7.476,
+      "available_gib": 10.5,
+      "available_commit_gib": 14.08,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.9
+      }
+    },
+    {
+      "t": 345.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.976,
+      "working_set_gib": 7.492,
+      "available_gib": 10.4,
+      "available_commit_gib": 13.91,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.92
+      }
+    },
+    {
+      "t": 346.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 8.0,
+      "working_set_gib": 7.514,
+      "available_gib": 10.23,
+      "available_commit_gib": 13.65,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.943
+      }
+    },
+    {
+      "t": 347.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 8.0,
+      "working_set_gib": 7.514,
+      "available_gib": 9.91,
+      "available_commit_gib": 13.23,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.943
+      }
+    },
+    {
+      "t": 348.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 8.0,
+      "working_set_gib": 7.514,
+      "available_gib": 9.91,
+      "available_commit_gib": 13.17,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.943
+      }
+    },
+    {
+      "t": 349.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.969,
+      "working_set_gib": 7.483,
+      "available_gib": 9.84,
+      "available_commit_gib": 13.05,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.912
+      }
+    },
+    {
+      "t": 350.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.944,
+      "working_set_gib": 7.459,
+      "available_gib": 9.95,
+      "available_commit_gib": 13.16,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.887
+      }
+    },
+    {
+      "t": 351.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.919,
+      "working_set_gib": 7.434,
+      "available_gib": 9.99,
+      "available_commit_gib": 13.24,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.862
+      }
+    },
+    {
+      "t": 352.7,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.919,
+      "working_set_gib": 7.434,
+      "available_gib": 10.05,
+      "available_commit_gib": 13.32,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.862
+      }
+    },
+    {
+      "t": 353.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.84,
+      "working_set_gib": 7.355,
+      "available_gib": 10.13,
+      "available_commit_gib": 13.41,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.783
+      }
+    },
+    {
+      "t": 354.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.793,
+      "working_set_gib": 7.308,
+      "available_gib": 10.18,
+      "available_commit_gib": 13.46,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.736
+      }
+    },
+    {
+      "t": 355.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.759,
+      "working_set_gib": 7.274,
+      "available_gib": 10.21,
+      "available_commit_gib": 13.5,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.702
+      }
+    },
+    {
+      "t": 356.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.759,
+      "working_set_gib": 7.274,
+      "available_gib": 10.21,
+      "available_commit_gib": 13.5,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.702
+      }
+    },
+    {
+      "t": 357.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.759,
+      "working_set_gib": 7.274,
+      "available_gib": 10.33,
+      "available_commit_gib": 13.59,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.702
+      }
+    },
+    {
+      "t": 358.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.759,
+      "working_set_gib": 7.274,
+      "available_gib": 10.33,
+      "available_commit_gib": 13.59,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.702
+      }
+    },
+    {
+      "t": 359.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.759,
+      "working_set_gib": 7.274,
+      "available_gib": 10.33,
+      "available_commit_gib": 13.59,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.702
+      }
+    },
+    {
+      "t": 360.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.709,
+      "working_set_gib": 7.224,
+      "available_gib": 10.39,
+      "available_commit_gib": 13.66,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.652
+      }
+    },
+    {
+      "t": 361.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.709,
+      "working_set_gib": 7.224,
+      "available_gib": 10.39,
+      "available_commit_gib": 13.66,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.652
+      }
+    },
+    {
+      "t": 362.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.709,
+      "working_set_gib": 7.224,
+      "available_gib": 10.4,
+      "available_commit_gib": 13.67,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.652
+      }
+    },
+    {
+      "t": 363.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.699,
+      "working_set_gib": 7.214,
+      "available_gib": 10.41,
+      "available_commit_gib": 13.67,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.642
+      }
+    },
+    {
+      "t": 364.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.674,
+      "working_set_gib": 7.189,
+      "available_gib": 10.44,
+      "available_commit_gib": 13.71,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.617
+      }
+    },
+    {
+      "t": 365.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.616,
+      "working_set_gib": 7.131,
+      "available_gib": 10.5,
+      "available_commit_gib": 13.77,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.559
+      }
+    },
+    {
+      "t": 366.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.616,
+      "working_set_gib": 7.131,
+      "available_gib": 10.5,
+      "available_commit_gib": 13.77,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.559
+      }
+    },
+    {
+      "t": 367.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.616,
+      "working_set_gib": 7.131,
+      "available_gib": 10.5,
+      "available_commit_gib": 13.77,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.559
+      }
+    },
+    {
+      "t": 368.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.623,
+      "working_set_gib": 7.138,
+      "available_gib": 10.51,
+      "available_commit_gib": 13.77,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.566
+      }
+    },
+    {
+      "t": 369.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.623,
+      "working_set_gib": 7.138,
+      "available_gib": 10.5,
+      "available_commit_gib": 13.77,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.566
+      }
+    },
+    {
+      "t": 370.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.623,
+      "working_set_gib": 7.138,
+      "available_gib": 10.51,
+      "available_commit_gib": 13.77,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.566
+      }
+    },
+    {
+      "t": 371.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.631,
+      "working_set_gib": 7.147,
+      "available_gib": 10.49,
+      "available_commit_gib": 13.76,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.574
+      }
+    },
+    {
+      "t": 372.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.638,
+      "working_set_gib": 7.153,
+      "available_gib": 10.5,
+      "available_commit_gib": 13.78,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.581
+      }
+    },
+    {
+      "t": 373.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.664,
+      "working_set_gib": 7.179,
+      "available_gib": 10.45,
+      "available_commit_gib": 13.73,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.607
+      }
+    },
+    {
+      "t": 374.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.664,
+      "working_set_gib": 7.179,
+      "available_gib": 10.46,
+      "available_commit_gib": 13.74,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.607
+      }
+    },
+    {
+      "t": 375.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.664,
+      "working_set_gib": 7.179,
+      "available_gib": 10.45,
+      "available_commit_gib": 13.72,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.607
+      }
+    },
+    {
+      "t": 376.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.664,
+      "working_set_gib": 7.179,
+      "available_gib": 10.47,
+      "available_commit_gib": 13.71,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.607
+      }
+    },
+    {
+      "t": 377.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.664,
+      "working_set_gib": 7.179,
+      "available_gib": 10.47,
+      "available_commit_gib": 13.73,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.607
+      }
+    },
+    {
+      "t": 378.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.664,
+      "working_set_gib": 7.179,
+      "available_gib": 10.47,
+      "available_commit_gib": 13.73,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.607
+      }
+    },
+    {
+      "t": 379.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.661,
+      "working_set_gib": 7.176,
+      "available_gib": 10.77,
+      "available_commit_gib": 14.33,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.604
+      }
+    },
+    {
+      "t": 380.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.661,
+      "working_set_gib": 7.176,
+      "available_gib": 10.77,
+      "available_commit_gib": 14.34,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.604
+      }
+    },
+    {
+      "t": 381.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.661,
+      "working_set_gib": 7.176,
+      "available_gib": 10.78,
+      "available_commit_gib": 14.35,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.604
+      }
+    },
+    {
+      "t": 382.9,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.661,
+      "working_set_gib": 7.176,
+      "available_gib": 10.77,
+      "available_commit_gib": 14.36,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.604
+      }
+    },
+    {
+      "t": 383.9,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.661,
+      "working_set_gib": 7.176,
+      "available_gib": 10.77,
+      "available_commit_gib": 14.35,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.604
+      }
+    },
+    {
+      "t": 384.8,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.641,
+      "working_set_gib": 7.156,
+      "available_gib": 10.79,
+      "available_commit_gib": 14.37,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.584
+      }
+    },
+    {
+      "t": 385.9,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.641,
+      "working_set_gib": 7.156,
+      "available_gib": 10.8,
+      "available_commit_gib": 14.38,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.584
+      }
+    },
+    {
+      "t": 386.9,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.641,
+      "working_set_gib": 7.156,
+      "available_gib": 10.8,
+      "available_commit_gib": 14.38,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.584
+      }
+    },
+    {
+      "t": 387.9,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.641,
+      "working_set_gib": 7.156,
+      "available_gib": 10.8,
+      "available_commit_gib": 14.38,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.584
+      }
+    },
+    {
+      "t": 388.9,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.641,
+      "working_set_gib": 7.156,
+      "available_gib": 10.78,
+      "available_commit_gib": 14.36,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.584
+      }
+    },
+    {
+      "t": 389.9,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.586,
+      "working_set_gib": 7.104,
+      "available_gib": 10.84,
+      "available_commit_gib": 14.42,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.529
+      }
+    },
+    {
+      "t": 390.9,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.622,
+      "working_set_gib": 7.137,
+      "available_gib": 10.81,
+      "available_commit_gib": 14.39,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.565
+      }
+    },
+    {
+      "t": 391.9,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.619,
+      "working_set_gib": 7.134,
+      "available_gib": 10.81,
+      "available_commit_gib": 14.39,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.562
+      }
+    },
+    {
+      "t": 392.9,
+      "phase": "job-1",
+      "processes": 4,
+      "private_gib": 7.619,
+      "working_set_gib": 7.134,
+      "available_gib": 10.81,
+      "available_commit_gib": 14.39,
+      "private_by_process_gib": {
+        "python.exe:19292": 0.055,
+        "python.exe:13276": 0.001,
+        "conhost.exe:34188": 0.001,
+        "python.exe:30184": 7.562
+      }
+    }
+  ]
+}

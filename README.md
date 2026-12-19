@@ -50,14 +50,21 @@ The AI can make mistakes, so check anything important against the recording.
 
 ## What to expect
 
-Measured on a 32 GB ThinkPad with an Intel integrated GPU, for a 15-minute lecture:
+Measured in the app on a 32 GB ThinkPad (Intel Core Ultra 5, integrated GPU) for a
+15-minute talk, counting from the import:
 
-- **Transcript:** ready in about 50 seconds.
-- **Notes and Summary:** Notes about 35–45 seconds and the Summary about a minute
-  after the AI step starts. The first AI run on a new device takes longer while the
-  model is compiled for it.
-- **Memory:** the lecture AI model uses about 5 GiB while loaded. It's released after
-  two idle minutes, which adds about 10 seconds to the next request.
+- **Transcript:** about 45 seconds. Speech recognition had 3.0% word error
+  against a human transcript of that talk and 10% on short Indian-English
+  lecture clips, away from their cut edges.
+- **Notes and Summary:** Notes at about 85 seconds and the Summary at about 105–
+  115. The first AI run on a new device adds about 10 seconds while the model is
+  compiled for it.
+- **Memory:** the app's model process holds about 5.5 GiB with both models loaded
+  and peaked at 8.2 GiB while writing Notes. It's released after two idle minutes,
+  which added about 11 seconds to the next recording.
+
+These are single measurements on one computer; the [benchmarks](docs/BENCHMARKS.md)
+give the methods, the limits, and the commands to repeat them.
 
 Limitations:
 
@@ -74,16 +81,18 @@ The [user guide](docs/USER_GUIDE.md) covers each step, settings, updates, and
 
 - **Speech recognition:** NVIDIA's Parakeet TDT 0.6B (int8) runs on the CPU
   through sherpa-onnx. It was chosen after benchmarking several local models:
-  3.0% word error on a TED talk, about 20× faster than real time on two CPU
-  threads, and no text invented from silence or background noise. Long
+  3.0% word error on a TED talk (Whisper Small: 3.8%), about 20× faster than
+  real time on two CPU threads, and no text invented from silence or background
+  noise. Long
   recordings are cut at quiet points and checkpointed, so a stopped job resumes
   where it left off.
 - **Local language model:** Qwen2.5 7B Instruct (INT4) runs on Intel's OpenVINO
-  GenAI and writes the cleaned transcript, notes, and summaries. Batching
-  requests, prompt-lookup decoding (drafting tokens from the input, since
-  cleanup mostly copies it), and a 16-bit key/value cache cut the AI work for a
-  15-minute talk from about 16 minutes to 3. Each output is checked against its
-  source, and numbers the recording never mentioned are flagged.
+  GenAI and writes the cleaned transcript, notes, and summaries. Sending a job's
+  requests together, prompt-lookup decoding (drafting tokens from the input, since
+  cleanup mostly copies it), and a 16-bit key/value cache make cleanup of a
+  15-minute talk take about 14 seconds instead of 135 one request at a time, with
+  repeatable output. Each output is checked against its source, and numbers the
+  recording never mentioned are flagged.
 - **Import from link:** the app drives Chrome or Edge through the Chrome DevTools
   Protocol over a private pipe, detects the HLS stream when the video plays, and
   verifies and downloads it with FFmpeg. Sign-in cookies are only sent to the

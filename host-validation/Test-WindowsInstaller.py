@@ -13,13 +13,20 @@ import os
 import shutil
 import subprocess
 import sys
+import tomllib
 import winreg
 from pathlib import Path
+
+from audio_transcriber.desktop_setup import MODEL_SETUP_VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
 APP_NAME = "Audio Transcriber Validation"
 APP_ID = "{5AA8A0D2-4E78-47BD-9230-0387D4F56B44}"
 REG_KEY = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{APP_ID}_is1"
+VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+# The versioned reinstall installs the same payload under the next patch version.
+_major, _minor, _patch = VERSION.split(".")
+NEXT_VERSION = f"{_major}.{_minor}.{int(_patch) + 1}"
 
 
 def registered() -> bool:
@@ -174,6 +181,14 @@ def main() -> None:
         cwd=base,
         env=shortcut_env,
     )
+    # Mark setup done (no model download) and answer the tray question a new library
+    # asks on its first close, so the shortcut check only opens and closes the app.
+    shortcut_library = base / "shortcut-library"
+    shortcut_library.mkdir()
+    (shortcut_library / "desktop-settings.json").write_text(
+        json.dumps({"model_setup": MODEL_SETUP_VERSION, "tray_dictation": "off"}),
+        encoding="utf-8",
+    )
     run(
         [
             str(Path(os.environ["WINDIR"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"),
@@ -183,7 +198,7 @@ def main() -> None:
             "-Shortcut",
             str(desktop_shortcut),
             "-Library",
-            str(base / "shortcut-library"),
+            str(shortcut_library),
         ],
         base / "desktop-shortcut-launch.log",
         cwd=base,
@@ -328,7 +343,7 @@ def main() -> None:
             f"/DAppName={APP_NAME}",
             f"/DAppId={{{APP_ID}",
             f"/DDesktopDir={desktop_dir}",
-            "/DAppVersion=0.2.1",
+            f"/DAppVersion={NEXT_VERSION}",
             "/DBundleCompression=none",
             f"/O{output}",
             "/Faudio-transcriber-validation-upgrade",
@@ -340,7 +355,7 @@ def main() -> None:
     if args.check_updater:
         cache = base / "update-cache"
         cache.mkdir()
-        setup = cache / "audio-transcriber-0.2.1-windows-x64.exe"
+        setup = cache / f"audio-transcriber-{NEXT_VERSION}-windows-x64.exe"
         shutil.copy2(output / "audio-transcriber-validation-upgrade.exe", setup)
         helper = cache / "audio-transcriber-updater.exe"
         shutil.copy2(app_dir / helper.name, helper)
@@ -348,7 +363,7 @@ def main() -> None:
         request.write_text(
             json.dumps(
                 {
-                    "version": "0.2.1",
+                    "version": NEXT_VERSION,
                     "size": setup.stat().st_size,
                     "sha256": sha256(setup),
                     "install_dir": str(app_dir),
@@ -365,6 +380,10 @@ def main() -> None:
         reopen_library = base / "update-reopen-library"
         reopen_library.mkdir()
         (reopen_library / "update-settings.json").write_text('{"automatic": false}')
+        (reopen_library / "desktop-settings.json").write_text(
+            json.dumps({"model_setup": MODEL_SETUP_VERSION, "tray_dictation": "off"}),
+            encoding="utf-8",
+        )
         run([str(helper), str(request)], base / "upgrade.log", cwd=cache)
         reopened_pid = json.loads((cache / "result.json").read_text())["reopened_pid"]
         run(
@@ -390,7 +409,7 @@ def main() -> None:
             cwd=base,
         )
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG_KEY) as key:
-        if winreg.QueryValueEx(key, "DisplayVersion")[0] != "0.2.1":
+        if winreg.QueryValueEx(key, "DisplayVersion")[0] != NEXT_VERSION:
             raise RuntimeError("Upgrade registration did not advance")
     if snapshot(inside_library) != original_inside or snapshot(outside_library) != original_outside:
         raise RuntimeError("Versioned reinstall changed a validation library")
@@ -435,7 +454,7 @@ def main() -> None:
         "shortcuts_outside_validation_storage_created": False,
         "installed_worker_cpu_inference": "passed",
         "reinstall": "passed",
-        "versioned_reinstall": "0.2.0 to 0.2.1; same application payload",
+        "versioned_reinstall": f"{VERSION} to {NEXT_VERSION}; same application payload",
         "independent_updater_and_reopen": "passed" if args.check_updater else "not requested",
         "installed_worker_model_download": "passed" if args.download_model else "not requested",
         "installed_lecture_defaults": "medium / mixed" if args.check_cleanup else "not requested",

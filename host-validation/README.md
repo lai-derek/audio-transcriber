@@ -149,3 +149,31 @@ Notes and Summary; with `--audio` too, speech is still measured but not used for
 `--cache-root` is cold; reusing it reports a warm compiled cache. Every stage is a new
 process, so model load time is included, unlike the resident desktop worker. Memory is
 the worker process's Windows peak working set, excluding FFmpeg and other children.
+
+## Benchmarks for the 1.0 candidate
+
+The [benchmark summary](../docs/BENCHMARKS.md) explains the inputs, method and
+results. The scripts use installed models only and write to folders you name;
+keep those folders outside Git and sync, since they hold audio and text.
+
+- `Prepare-NptelPilot.py` (archive or extracted folder), `Prepare-LocalCase.py`
+  (any shareable recording with a reference), `Make-NoiseCases.py` (silence,
+  noise, and noisy copies) and `Make-DictationSamples.ps1` (20 synthetic
+  dictation phrases) write evaluation manifests.
+- `audio-transcriber evaluate MANIFEST --model A --model B --device CPU` compares
+  speech models on the same cases; `Analyze-Seams.py` counts words lost at cuts,
+  interior WER and a paired bootstrap between two models.
+- `Benchmark-TextModel.py` times one cleanup (and with `--with-notes`, notes) job
+  under one text-pipeline configuration per process.
+- `Measure-InAppLecture.py` imports a recording through the real desktop window
+  on a separate library and samples the app's process-tree memory.
+- `Measure-DictationJobs.py` times dictation jobs through the two resident model
+  processes, speech-only and with cleanup.
+
+Results and exact commands: [speech](evidence/2026-12-18/speech/README.md),
+[text model](evidence/2026-12-18/text-model/README.md),
+[time to results](evidence/2026-12-18/replay/README.md),
+[in the app](evidence/2026-12-18/in-app/README.md),
+[dictation](evidence/2026-12-18/dictation/README.md),
+[formats](evidence/2026-12-18/formats/README.md) and
+[installer](evidence/2026-12-18/installer/README.md).

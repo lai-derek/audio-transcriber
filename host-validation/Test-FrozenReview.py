@@ -14,6 +14,8 @@ import subprocess
 import wave
 from pathlib import Path
 
+from audio_transcriber.desktop_setup import MODEL_SETUP_VERSION
+
 
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -91,7 +93,14 @@ def main() -> None:
     hashes = [digest(path) for path in originals]
     # No first-run model downloads or background work during the review.
     (library / "desktop-settings.json").write_text(
-        json.dumps({"model_setup": "done", "background_versions": "off"}), encoding="utf-8"
+        json.dumps(
+            {
+                "model_setup": MODEL_SETUP_VERSION,
+                "background_versions": "off",
+                "tray_dictation": "off",
+            }
+        ),
+        encoding="utf-8",
     )
     native_report = work / "native-result.json"
     powershell = windows / "System32/WindowsPowerShell/v1.0/powershell.exe"

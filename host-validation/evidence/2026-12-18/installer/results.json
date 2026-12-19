@@ -1,0 +1,86 @@
+{
+  "compiler_version": "see compile.log",
+  "compile": "passed",
+  "installer_sha256": "8a0e04db05b574a61bd1d029a0c9a48e2a138fe7d436c0f1fed28f6da2d24888",
+  "payload_files_verified": 1310,
+  "fresh_install": "passed",
+  "startup_default": "unchecked",
+  "desktop_shortcut_created_and_target_verified": true,
+  "desktop_shortcut_opened_without_cli_arguments": true,
+  "desktop_shortcut_removed_on_uninstall": true,
+  "shortcuts_outside_validation_storage_created": false,
+  "installed_worker_cpu_inference": "passed",
+  "reinstall": "passed",
+  "versioned_reinstall": "1.0.0 to 1.0.1; same application payload",
+  "independent_updater_and_reopen": "passed",
+  "installed_worker_model_download": "not requested",
+  "installed_lecture_defaults": "medium / mixed",
+  "installed_worker_cleanup_and_formatting": "passed",
+  "installed_worker_ai_notes_and_summary_exports": "passed",
+  "uninstall": "passed",
+  "installed_payload_removed": true,
+  "validation_registration_removed": true,
+  "inside_library_files_preserved": 53,
+  "separate_library_files_preserved": 54,
+  "unknown_nested_file_preserved": true,
+  "frozen_window": {
+    "scope": "Production frozen Windows GUI through owned UI Automation; silent synthetic audio and mock transcription; no visual review, real speech accuracy or device inference claim.",
+    "fixture_seconds": 61,
+    "fixture_chunks": 3,
+    "gui_sha256": "c76adc29cebdfb13833e113468ec6f41f88e7504719504e12d122127011fb135",
+    "worker_sha256": "51cabb9974180c4fc2e1082fd29695282a13c7079050cd086d499c2670bcb2dd",
+    "native": {
+      "runs": [
+        {
+          "exit_code": 0,
+          "lock_removed": true,
+          "history_revisions": 2,
+          "newest_revision_preview_matches": true,
+          "history_read_only": true,
+          "older_revision_preview_matches": true,
+          "edited_layer_matches": true
+        },
+        {
+          "exit_code": 0,
+          "lock_removed": true,
+          "history_revisions": 2,
+          "newest_revision_preview_matches": true,
+          "history_read_only": true,
+          "older_revision_preview_matches": true,
+          "edited_layer_matches": true
+        }
+      ],
+      "playback": {
+        "requested_ms": 5000,
+        "displayed_position_matches": true,
+        "advanced_ms": 6152,
+        "line_click_seek_ms": 30000
+      },
+      "edits_saved": 2,
+      "edits_typed_in_transcript": true,
+      "search_selection_matches": true,
+      "reopened_place_and_history_persisted": true,
+      "native_exports": 8,
+      "dictation_controls": true,
+      "fresh_dictation_defaults": "Off / prose (no cleanup model)",
+      "microphone_recording_started": false,
+      "dropdown_selection": true,
+      "dropdowns": [
+        "Speech device (dictation)",
+        "Shortcut mode (dictation)"
+      ]
+    },
+    "raw_balanced_unchanged": true,
+    "timestamps_unchanged": true,
+    "source_hash_preserved": true,
+    "revisions": 2,
+    "previous_revision_preserved_on_disk": true,
+    "unverified": [
+      "close during active job",
+      "uncertainty marker (right-click menu, not driven here)",
+      "visual/manual usability",
+      "another Windows host"
+    ]
+  },
+  "scope": "One Windows x64 host; separate validation identity, silent install/reinstall/uninstall, desktop shortcut in isolated storage; supplied recording CPU inference; owned native GUI workflows and fresh processing defaults. No visual installer wizard or real microphone capture."
+}
