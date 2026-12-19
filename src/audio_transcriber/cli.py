@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -174,7 +175,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     evaluation = subparsers.add_parser("evaluate")
     evaluation.add_argument("manifest", type=Path)
-    evaluation.add_argument("--model", default=None)
+    evaluation.add_argument(
+        "--model",
+        action="append",
+        default=None,
+        help="speech model to measure; repeat to compare models on the same cases",
+    )
     evaluation.add_argument("--device", default="auto")
     evaluation.add_argument("--overlap-seconds", type=float, default=DEFAULT_OVERLAP_SECONDS)
     evaluation.add_argument(
@@ -939,54 +945,84 @@ def run_evaluate(args: argparse.Namespace, data_dir: Path) -> int:
         evaluate_case,
         fetch_case_audio,
         load_manifest,
+        pooled,
         select_model,
         write_report,
     )
+    from .metrics import NORMALIZATION
 
     manifest = load_manifest(args.manifest)
-    model_id = args.model or str(manifest.get("model_id", ""))
+    models = args.model or [str(manifest.get("model_id", ""))]
+    if isinstance(models, str):
+        models = [models]
     model_root = getattr(args, "model_root", None)
-    provider = make_engine_provider(model_id, data_dir, model_root)
-    requested, _benchmarks = resolve_device(args.device, provider, model_id, data_dir, model_root)
-    chunk_seconds, chunk_strategy = chunk_settings(args, model_id)
     report = EvaluationReport(manifest_name=str(manifest.get("name", args.manifest.stem)))
     eval_media = data_dir / "evaluation" / "media"
     eval_store = SessionStore(data_dir)
-    runner = BatchRunner(
-        eval_store,
-        provider,
-        _benchmarks,
-        BatchOptions(
-            model_id=model_id,
-            requested_device=requested,
-            chunk_seconds=chunk_seconds,
-            overlap_seconds=getattr(args, "overlap_seconds", DEFAULT_OVERLAP_SECONDS),
-            chunk_strategy=chunk_strategy,
-        ),
-    )
+    runtime = "unavailable"
+    try:
+        import openvino as ov
 
-    for source_case in manifest["cases"]:
-        case = {**source_case, "model_id": model_id, "device": requested}
+        runtime = str(ov.__version__)
+    except ImportError:
+        pass
 
-        def transcribe(
-            path: Path, _case: dict[str, Any] = case
-        ) -> tuple[str, float, None, str, str]:
-            session = runner.run_new(path)
-            transcript = eval_store.load_transcript(session.id, "raw")
-            inference = float(session.diagnostics["inference_seconds"])
-            runtime = "unavailable"
-            try:
-                import openvino as ov
+    # Keep each model loaded across its cases, as the desktop's resident worker does,
+    # so case times measure recognition rather than loading the model again.
+    previous_cache = resident.CACHE
+    resident.CACHE = {}
+    try:
+        for model_id in models:
+            provider = make_engine_provider(model_id, data_dir, model_root)
+            requested, _benchmarks = resolve_device(
+                args.device, provider, model_id, data_dir, model_root
+            )
+            chunk_seconds, chunk_strategy = chunk_settings(args, model_id)
+            # Load the model before the first case, so case times measure recognition only.
+            load_seconds: float | None = None
+            if requested != "auto":
+                started = time.perf_counter()
+                engine = provider(requested)
+                if hasattr(engine, "load"):
+                    engine.load(requested)
+                load_seconds = round(time.perf_counter() - started, 3)
+            report.model_loads[model_id] = load_seconds
+            runner = BatchRunner(
+                eval_store,
+                provider,
+                _benchmarks,
+                BatchOptions(
+                    model_id=model_id,
+                    requested_device=requested,
+                    chunk_seconds=chunk_seconds,
+                    overlap_seconds=getattr(args, "overlap_seconds", DEFAULT_OVERLAP_SECONDS),
+                    chunk_strategy=chunk_strategy,
+                ),
+            )
 
-                runtime = str(ov.__version__)
-            except ImportError:
-                pass
-            actual = str(session.diagnostics["actual_device"])
-            return transcript.text, inference, None, actual, runtime
+            for source_case in manifest["cases"]:
+                case = {**source_case, "model_id": model_id, "device": requested}
 
-        audio_path = fetch_case_audio(case, eval_media)
-        result = evaluate_case(case, audio_path, transcribe)
-        report.results.append(result)
+                def transcribe(
+                    path: Path, _runner: BatchRunner = runner
+                ) -> tuple[str, float, None, str, str]:
+                    session = _runner.run_new(path)
+                    transcript = eval_store.load_transcript(session.id, "raw")
+                    inference = float(session.diagnostics["inference_seconds"])
+                    actual = str(session.diagnostics["actual_device"])
+                    return transcript.text, inference, None, actual, runtime
+
+                audio_path = fetch_case_audio(case, eval_media)
+                result = evaluate_case(case, audio_path, transcribe)
+                report.results.append(result)
+                print(
+                    f"{model_id} {result.case_id}: WER={result.wer} "
+                    f"RTF={result.rtf_end_to_end} status={result.status}",
+                    flush=True,
+                )
+            resident.unload()
+    finally:
+        resident.CACHE = previous_cache
     report.selection = select_model(report.results)
 
     reports_dir = data_dir / "evaluation" / "reports"
@@ -994,11 +1030,20 @@ def run_evaluate(args: argparse.Namespace, data_dir: Path) -> int:
     json_path = reports_dir / f"{args.manifest.stem}.report.json"
     write_report(report, json_path)
     md_path = reports_dir / f"{args.manifest.stem}.report.md"
-    lines = [f"# Evaluation: {report.manifest_name}", ""]
+    lines = [f"# Evaluation: {report.manifest_name}", "", f"Normalization: {NORMALIZATION}.", ""]
+    for model_id, total in pooled(report.results).items():
+        lines.append(
+            f"- {model_id}: pooled WER={total['pooled_wer']} "
+            f"({total['word_edits']}/{total['reference_words']} words, {total['cases']} cases), "
+            f"RTF={total['rtf']} recognition, {total['rtf_end_to_end']} end to end, "
+            f"load={report.model_loads.get(model_id)} s"
+        )
+    lines.append("")
     for r in report.results:
         lines.append(
-            f"- {r.case_id}: WER={r.wer} CER={r.cer} RTF={r.rtf} "
-            f"device={r.actual_device} status={r.status}"
+            f"- {r.model_id} {r.case_id}: WER={r.wer} ({r.word_edits}/{r.reference_words}) "
+            f"strict WER={r.strict_wer} CER={r.cer} RTF={r.rtf} "
+            f"end-to-end RTF={r.rtf_end_to_end} device={r.actual_device} status={r.status}"
         )
     lines.append(f"- selection: {report.selection.get('selected_model_id')}")
     atomic_text(md_path, "\n".join(lines) + "\n")

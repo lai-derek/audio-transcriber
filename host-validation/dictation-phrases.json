@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "name": "synthetic-dictation-20",
+  "note": "Synthetic dictation fixture written for this project. Make-DictationSamples.ps1 speaks each text with a built-in Windows voice; '|' is a 900 ms pause. The reference is the spoken text without the pause marks. Synthetic voices are cleaner than people: use these for repeatable timing and number/name checks, not as an accuracy estimate for real speech.",
+  "phrases": [
+    {"id": "d01-name-time", "voice": "David", "text": "Remind Priya Raman that the design review moved to Thursday at 3:30."},
+    {"id": "d02-money", "voice": "Zira", "text": "The quote came in at $1,250, which is about 12 percent over budget."},
+    {"id": "d03-correction", "voice": "David", "text": "Book the room for Tuesday | no wait | Wednesday morning at nine."},
+    {"id": "d04-pause", "voice": "Zira", "text": "First point | the samples arrive on Monday. | Second point | we test them the same day."},
+    {"id": "d05-phone", "voice": "David", "text": "Call the front desk at 555 0142 and ask for extension 18."},
+    {"id": "d06-technical", "voice": "Zira", "text": "Set the learning rate to 0.001 and train for 40 epochs with a batch size of 256."},
+    {"id": "d07-names", "voice": "David", "text": "Thanks to Dr. Nguyen and Chidi Okonkwo for reviewing the second draft."},
+    {"id": "d08-date", "voice": "Zira", "text": "The lease ends on March 31st, 2027, so give notice by the end of January."},
+    {"id": "d09-hedge", "voice": "David", "text": "I think the shipment might arrive Friday, but I am not sure."},
+    {"id": "d10-negation", "voice": "Zira", "text": "Do not merge the branch until the tests pass on Windows."},
+    {"id": "d11-list", "voice": "David", "text": "Buy eggs, | two cartons of milk, | and a five pound bag of flour."},
+    {"id": "d12-correction-number", "voice": "Zira", "text": "Order 30 chairs | sorry | 35 chairs for the seminar."},
+    {"id": "d13-email", "voice": "David", "text": "Hi Marcus, the slides are attached. Let me know if anything is missing. Best, Elena."},
+    {"id": "d14-percent", "voice": "Zira", "text": "Attendance rose from 68 percent to 74 percent after the schedule change."},
+    {"id": "d15-units", "voice": "David", "text": "The bridge span is 420 meters and the deck weighs about 9,000 tons."},
+    {"id": "d16-short", "voice": "Zira", "text": "Sounds good, see you then."},
+    {"id": "d17-year", "voice": "David", "text": "The library was founded in 1887 and rebuilt in the 1960s."},
+    {"id": "d18-code", "voice": "Zira", "text": "Rename the function to parse config and return none on failure."},
+    {"id": "d19-long-pause", "voice": "David", "text": "Let me think. | | The budget is fine | but the timeline is too tight."},
+    {"id": "d20-question", "voice": "Zira", "text": "Can Jordan cover the 7 a.m. shift on Saturday the 14th?"}
+  ]
+}
