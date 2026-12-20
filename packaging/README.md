@@ -87,6 +87,16 @@ directory. Detailed logs, recordings, and transcripts stay in ignored storage.
 A failed run may leave its isolated installation registered; inspect the logs
 and use that validation directory's own `installed/unins000.exe` before rerunning.
 
+The Notes and Summary reading view adds Qt WebEngine to the app (not to the worker)
+and bundles `src/audio_transcriber/assets/reader`. The spec stops the build if
+WebEngine pulls in a Qt library it does not list. After a build, check offline on a
+clean Windows account, with the network off: open a lecture whose Notes contain
+`\(\phi\)`, confirm **Read** typesets it, `QtWebEngineProcess.exe` starts from
+`_internal`, and switching tabs and lectures leaves one renderer process. Record the
+bundle size, idle memory and first and repeat render times against the 1.0.0
+bundle. Qt WebEngine's sources (with Chromium's notices) must join the
+[library sources](LIBRARY_BUILD.md) before a release that bundles it.
+
 Native review helpers and earlier results are in
 [host validation](../host-validation/README.md). Before publishing a binary,
 include the [corresponding library sources](LIBRARY_BUILD.md).

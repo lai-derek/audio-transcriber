@@ -33,19 +33,22 @@ about 9 GiB on the tested ThinkPad after first GPU use. Cache size varies by dev
   address, such as a Canvas lecture page.
 - **Dictate:** open **Live dictation…**, tick **Enable global shortcuts**, and
   dictate into a text box. Turn on **Settings → Keep dictation running in the tray**
-  to use the shortcut with both Audio Transcriber windows closed. Word, email, and
+  to use the shortcut with both Audio Transcriber windows closed. Change a shortcut
+  by clicking its field and pressing the new keys. A small indicator near the bottom
+  of the screen shows each take's stage without taking focus. Word, email, and
   chat use Medium cleanup by default. Code editors and terminals use Off.
   Dictation history is kept for 30 days.
 - **Customize wording:** in **Settings → Words and snippets…**, fix recurring
   transcription errors or give a phrase a saved dictation expansion.
 
 Each recording has tabs for the **Original** transcript, the AI-cleaned
-**Transcript**, study **Notes**, and a **Summary**. Each Transcript passage, Notes
-heading, and Summary point the app can place has a time you can click to hear that
-part of the recording. Notes follow the style chosen under **Format**. The Summary's
-shape follows the recording's length: a few sentences for a short clip, a handful of
-bullets for a typical lecture, and short topic sections for a long one. You can type
-corrections into any tab; the original and the AI's versions are kept.
+**Transcript**, study **Notes**, and a **Summary**. Each Transcript passage and Notes
+heading the app can place has a time you can click to hear that part of the
+recording. Notes follow the style chosen under **Format**. The Summary is prose whose
+length follows the recording: a few sentences for a short clip, one paragraph for a
+typical lecture, and two to four short paragraphs for a long one. Formulas in Notes and
+the Summary are typeset offline in **Read** and edited as LaTeX in **Edit**. You can
+type corrections into any tab; the original and the AI's versions are kept.
 The AI can make mistakes, so check anything important against the recording.
 
 ## What to expect
@@ -98,7 +101,8 @@ The [user guide](docs/USER_GUIDE.md) covers each step, settings, updates, and
   verifies and downloads it with FFmpeg. Sign-in cookies are only sent to the
   site that issued them.
 - **Desktop and packaging:** Python 3.14 with a Qt (PySide6) interface. Models
-  run in background workers. PyInstaller and Inno Setup build
+  run in background workers. Formulas are typeset by a bundled, pinned KaTeX in an
+  offline Qt WebEngine view that loads only the app's own files. PyInstaller and Inno Setup build
   the installer, CI compiles a bundled FFmpeg, and in-app updates check each
   download's SHA-256 checksum. [CI](.github/workflows/ci.yml) runs the automated
   test suite on Windows.
