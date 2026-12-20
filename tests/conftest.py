@@ -11,6 +11,14 @@ import pytest
 STUB_DIR = Path(__file__).parent / ".stubs"
 
 
+@pytest.fixture(autouse=True)
+def text_box_instead_of_reading_view(monkeypatch):
+    """Notes and Summary open in the text box: Qt WebEngine is not started unless a test
+    asks for it, or AUDIO_TRANSCRIBER_TEST_WEBENGINE=1 runs the real reading view."""
+    if os.environ.get("AUDIO_TRANSCRIBER_TEST_WEBENGINE") != "1":
+        monkeypatch.setenv("AUDIO_TRANSCRIBER_NO_READING_VIEW", "1")
+
+
 @pytest.fixture
 def tiny_desktop_models(monkeypatch):
     """Use empty synthetic weights for the desktop's manifest-size checks."""

@@ -23,6 +23,17 @@ each build are recorded in its `runtime-inventory.json`, described below.
   `_internal/licenses/onnxruntime-ThirdPartyNotices.txt`, copied unchanged from the
   prebuilt archive that sherpa-onnx 2.0.3 pins,
   [`onnxruntime-win-x64-MT-Release-1.28.2.tar.bz2`](https://github.com/csukuangfj/onnxruntime-libs/releases/tag/v1.28.2).
+- KaTeX 0.19.1 (`audio_transcriber/assets/reader/katex/`: `katex.min.js`,
+  `katex.min.css`, `contrib/copy-tex.min.js` and the WOFF2 fonts) — MIT,
+  Copyright (c) 2013-2020 Khan Academy and other contributors; the text is in
+  `katex/LICENSE` beside the files. Copied unchanged from the npm package
+  `katex-0.19.1.tgz` (SHA-256
+  `24da5a599eb2fcede2e270b99a6ff48bca816beecc95feeb84e8cccbd1bb34fd`, matching
+  the registry's published integrity). It typesets formulas in the Notes and
+  Summary reading view.
+- Qt WebEngine (Chromium) for the reading view — LGPL-3.0 with Chromium's
+  third-party notices. Its matching sources must be added to the library sources
+  before a release that bundles it.
 - Qt Multimedia's FFmpeg 9.0.2 playback libraries — LGPL-2.1 or later.
   Their reported configuration uses shared libraries, zlib 1.3.1, and does not
   enable GPL or nonfree components.

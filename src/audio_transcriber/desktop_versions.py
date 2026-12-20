@@ -79,12 +79,16 @@ def find_derived(
     source: str = "ai",
     *,
     model: str = "",
+    any_prompt: bool = False,
 ) -> SavedResult | None:
-    """Find the newest result matching the source layer, revision and requested style."""
+    """Find the newest result matching the source layer, revision and requested style.
+    With `any_prompt`, a result made with an earlier prompt still counts."""
     matches = []
     for result in results:
         # Summaries made before styles existed were outlines (structured).
-        if style is not None and (result.style or "structured") != style or not usable(result):
+        if style is not None and (result.style or "structured") != style:
+            continue
+        if not (result.source_available if any_prompt else usable(result)):
             continue
         uses_model = (result.layer, result.style) != ("formatted", "prose")
         if (
@@ -189,7 +193,8 @@ def background_plan(
     """Worker arguments for the versions not saved yet, most likely picks first: the
     current cleanup's note styles and its summary, then (with `levels`) the other
     cleanup levels with their note styles and summary. With `since` (after Redo), older
-    results count as missing."""
+    results count as missing. A version made with an earlier prompt is never remade in
+    the background: only Redo, or picking it again, asks the model for a new one."""
     current = current_info(store, session_id, "ai")
     revision, mode = current.get("revision_id"), current.get("mode")
     if not revision or not mode:
@@ -205,7 +210,11 @@ def background_plan(
         # Each style's notes in the background order; the one summary after the first.
         jobs: list[list[str]] = []
         for style in BACKGROUND_STYLES:
-            if want_notes and find_derived(made_notes, ai_revision, style, model=model) is None:
+            if (
+                want_notes
+                and find_derived(made_notes, ai_revision, style, model=model, any_prompt=True)
+                is None
+            ):
                 jobs.append(
                     [
                         "format",
@@ -223,7 +232,7 @@ def background_plan(
                 )
             if (
                 style == BACKGROUND_STYLES[0]
-                and find_derived(made_summaries, ai_revision, model=model) is None
+                and find_derived(made_summaries, ai_revision, model=model, any_prompt=True) is None
             ):
                 jobs.append(
                     [

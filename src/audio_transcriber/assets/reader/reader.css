@@ -1,0 +1,45 @@
+/* Reading view for Notes and Summary. Colours, font and size come from the app. */
+:root {
+  --text: #1f1f1f;
+  --base: #ffffff;
+  --link: #0b57d0;
+  --muted: #5f6368;
+  --highlight: #c2dbff;
+  --highlight-text: #1f1f1f;
+  --font-family: "Segoe UI", sans-serif;
+  --font-size: 14px;
+  --reading-width: none;
+}
+html, body { margin: 0; padding: 0; background: var(--base); color: var(--text); }
+body {
+  font-family: var(--font-family);
+  font-size: var(--font-size);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+main { padding: 6px 8px 24px 8px; max-width: var(--reading-width); }
+::selection { background: var(--highlight); color: var(--highlight-text); }
+p { margin: 0 0 12px 0; }
+h1, h2 { font-size: 1.2em; margin: 16px 0 8px 0; }
+h3, h4, h5, h6 { font-size: 1em; margin: 12px 0 6px 0; }
+ul, ol { margin: 0 0 10px 0; padding-left: 22px; }
+ul.lvl2, ol.lvl2 { padding-left: 44px; }
+ul.lvl3, ol.lvl3 { padding-left: 66px; }
+ul.lvl4, ol.lvl4, ul.lvl5, ol.lvl5, ul.lvl6, ol.lvl6 { padding-left: 88px; }
+li { margin: 0 0 4px 0; }
+blockquote { margin: 0 0 12px 0; padding-left: 12px; border-left: 3px solid var(--muted); }
+pre, code { font-family: Consolas, "Courier New", monospace; }
+pre { white-space: pre-wrap; margin: 0 0 12px 0; }
+table { border-collapse: collapse; margin: 0 0 12px 0; }
+th, td { border: 1px solid var(--muted); padding: 3px 6px; }
+a.play { color: var(--link); cursor: pointer; text-decoration: none; font-size: 0.9em; }
+a.play:focus { outline: 1px dotted var(--link); }
+.katex { font-size: 1.1em; }
+.katex-display { margin: 8px 0; overflow-x: auto; overflow-y: hidden; }
+.math-source {
+  font-family: Consolas, "Courier New", monospace;
+  white-space: pre-wrap;
+  color: var(--muted);
+}
+.summary main > p:first-child:not(:only-child) { font-size: 1.07em; }
+.summary p { line-height: 1.55; }

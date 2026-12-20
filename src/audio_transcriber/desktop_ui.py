@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from PySide6.QtCore import (
     QByteArray,
@@ -64,6 +64,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
     QSplitter,
     QStackedWidget,
     QStyle,
@@ -87,6 +88,14 @@ from .config import PROCESSING_DEFAULTS
 from .desktop_dictation import DictationWindow, set_saved_model
 from .desktop_editing import RevisionHistoryDialog, SegmentEditDialog
 from .desktop_link_import import LinkImportDialog, ask_for_link
+from .desktop_math import (
+    document_markdown,
+    reading_html,
+    reading_theme,
+    reading_view_available,
+    set_markdown,
+    text_formulas,
+)
 from .desktop_player import LecturePlayer
 from .desktop_setup import (
     AI_DEVICES,
@@ -108,7 +117,9 @@ from .desktop_setup import (
 )
 from .desktop_storage import StorageDialog, ai_cache_locations
 from .desktop_text_view import (
+    PageScrollArea,
     PopoutTextWindow,
+    WheelRouter,
     WrappingControls,
     ensure_usable_splitter,
 )
@@ -145,7 +156,6 @@ from .export import ExportError, prepare_export
 from .formatting import (
     PLAY_LINK,
     linked_notes,
-    linked_summary,
     linked_transcript,
     strip_play_links,
 )
@@ -177,6 +187,9 @@ from .versions import (
     use_saved,
 )
 from .windows_startup import set_startup, startup_enabled
+
+if TYPE_CHECKING:
+    from .desktop_reader import ReadView
 
 AI_STAGES = {"cleanup": "Cleaning up", "format": "Formatting", "summarize": "Writing summary"}
 AI_STEP_NAMES = {"cleanup": "AI cleanup", "format": "Notes", "summarize": "Summary"}
@@ -279,6 +292,7 @@ SOURCE_NAMES = {
 
 MEDIA_SUFFIXES = (".wav", ".mp3", ".m4a", ".mp4")
 DEFAULT_TEXT_SIZE = 14
+EDITOR_MIN_HEIGHT = 220  # Logical pixels: several readable lines at the default size.
 DICTATION_PRUNE_MS = 60 * 60 * 1000  # How often old dictation takes are looked for.
 
 
@@ -349,8 +363,9 @@ def style_markdown(
     document: QTextDocument, text: str, palette: QPalette, summary: bool = False
 ) -> None:
     """Notes and summaries; headings a modest step above the text instead of Qt's
-    default, which made top headings about twice the body size."""
-    document.setMarkdown(text, QTextDocument.MarkdownFeature.MarkdownNoHTML)
+    default, which made top headings about twice the body size. Formulas show their
+    LaTeX source exactly as saved (see desktop_math)."""
+    set_markdown(document, text)
     document.setIndentWidth(22)  # Qt's 40 px per level pushed bullets far right.
     if summary:
         space_summary(document)
@@ -442,6 +457,8 @@ class TranscriptBox(QTextEdit):
         self.text_cursor_shape = Qt.CursorShape.IBeamCursor
         self.currentCharFormatChanged.connect(self._leave_link)
         self.reading_chars = 0  # A summary keeps lines this many characters wide at most.
+        # Scrolls the surrounding page once the text has reached its top or bottom.
+        self.overscroll: Callable[[QWheelEvent], bool] | None = None
 
     def set_reading_width(self, chars: int) -> None:
         self.reading_chars = chars
@@ -562,6 +579,8 @@ class TranscriptBox(QTextEdit):
             event.accept()
             return
         super().wheelEvent(event)
+        if not event.isAccepted() and self.overscroll is not None and self.overscroll(event):
+            event.accept()
 
 
 class LectureWindow(QMainWindow):
@@ -910,6 +929,8 @@ class LectureWindow(QMainWindow):
         right.setContentsMargins(0, 0, 0, 0)
         self.details = QLabel("Import audio or select a lecture from the library.")
         self.details.setWordWrap(True)
+        # A long recording name without spaces must not widen the page.
+        self.details.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         right.addWidget(self.details)
         tools = WrappingControls()
         self.layer = QComboBox()
@@ -1081,6 +1102,8 @@ class LectureWindow(QMainWindow):
         self.transcript.setObjectName("transcript")
         self.transcript.setReadOnly(True)
         self.transcript.setPlaceholderText("The transcript appears here once it is ready.")
+        # Several readable lines at any window height; a short window scrolls the page.
+        self.transcript.setMinimumHeight(EDITOR_MIN_HEIGHT)
         # Typing is saved shortly after it stops, and before switching away.
         self.rendering = False
         self.dirty = False  # Typing not yet saved.
@@ -1111,6 +1134,13 @@ class LectureWindow(QMainWindow):
         self.saved_label = QLabel("")
         self.saved_label.setStyleSheet("color: palette(placeholder-text);")
         tabs_row.addWidget(self.saved_label)
+        # Notes and Summary: Read typesets formulas; Edit is the text box with their source.
+        self.read_button = QPushButton("Read")
+        self.read_button.setObjectName("readButton")
+        self.read_button.setStyleSheet("padding: 5px 10px;")
+        self.read_button.clicked.connect(self.toggle_reading)
+        self.read_button.hide()
+        tabs_row.addWidget(self.read_button)
         self.popout_button = QPushButton("Pop out")
         self.popout_button.setObjectName("popoutButton")
         self.popout_button.setAccessibleName("Pop out text view")
@@ -1119,7 +1149,13 @@ class LectureWindow(QMainWindow):
         self.popout_button.clicked.connect(self.toggle_popout)
         tabs_row.addWidget(self.popout_button)
         page.addLayout(tabs_row)
-        page.addWidget(self.transcript, 1)
+        self.text_stack = QStackedWidget()
+        self.text_stack.addWidget(self.transcript)
+        self.read_view: ReadView | None = None  # Made the first time Read is used.
+        self.reading = False
+        self.read_choice: dict[tuple[str, str], bool] = {}  # Read or Edit, as last chosen.
+        self.reading_failed = ""  # Why the reading view is unavailable this session.
+        page.addWidget(self.text_stack, 1)
         right.addLayout(page, 1)
         self.popout_placeholder = QWidget()
         placeholder_layout = QVBoxLayout(self.popout_placeholder)
@@ -1127,6 +1163,9 @@ class LectureWindow(QMainWindow):
         self.popout_status_label = QLabel("Text view is open in a separate window.")
         self.popout_status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.popout_status_label.setWordWrap(True)
+        self.popout_status_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
         placeholder_layout.addWidget(self.popout_status_label)
         placeholder_buttons = QVBoxLayout()
         self.show_popout_button = QPushButton("Show text window")
@@ -1153,12 +1192,11 @@ class LectureWindow(QMainWindow):
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
         self.progress.hide()  # Shown only while a job runs.
-        layout.addWidget(self.progress)
         self.status = QLabel(settings_error or "Ready.")
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        layout.addWidget(self.status)
+        self.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.updates = UpdateDialog(self)
         file_menu = self.menuBar().addMenu("File")
         file_menu.setToolTipsVisible(True)
@@ -1311,7 +1349,25 @@ class LectureWindow(QMainWindow):
             self.format_style,
         ):
             selector.currentIndexChanged.connect(self.preload_models)
-        self.setCentralWidget(central)
+        # The page scrolls when the window is too short; progress and status stay in view
+        # below it.
+        layout.setContentsMargins(20, 18, 20, 8)
+        self.page_scroll = PageScrollArea(central)
+        self.wheel_router = WheelRouter(self.page_scroll)
+        self.wheel_router.watch_control(self.player.slider)
+        self.wheel_router.watch_control(self.version_tabs)
+        self.transcript.overscroll = self._overscroll
+        frame = QWidget()
+        frame_layout = QVBoxLayout(frame)
+        frame_layout.setContentsMargins(0, 0, 0, 0)
+        frame_layout.setSpacing(0)
+        frame_layout.addWidget(self.page_scroll, 1)
+        footer = QVBoxLayout()
+        footer.setContentsMargins(20, 0, 20, 12)
+        footer.addWidget(self.progress)
+        footer.addWidget(self.status)
+        frame_layout.addLayout(footer)
+        self.setCentralWidget(frame)
         self.setStyleSheet(
             # Combo-box padding would clip item text: Qt sizes boxes without it.
             "QPushButton { padding: 7px 12px; } QLineEdit { padding: 5px; }"
@@ -1322,6 +1378,7 @@ class LectureWindow(QMainWindow):
             ("F3", self.find_text),
             ("Ctrl+Space", self.player.toggle),
             ("Ctrl+=", lambda: self.set_text_size(self.text_size + 1)),
+            ("Ctrl+E", self.toggle_reading),
         ):
             QShortcut(QKeySequence(keys), self, slot)
         delete_key = QShortcut(QKeySequence(QKeySequence.StandardKey.Delete), self.library)
@@ -2278,6 +2335,8 @@ class LectureWindow(QMainWindow):
         self.text_size = max(10, min(32, size))
         self.transcript.setStyleSheet(f"QTextEdit {{ font-size: {self.text_size}px; }}")
         self.transcript.set_reading_width(self.transcript.reading_chars)
+        if self.read_view is not None:
+            self.read_view.setZoomFactor(self.text_size / DEFAULT_TEXT_SIZE)
         percent = round(self.text_size * 100 / DEFAULT_TEXT_SIZE)
         self.zoom_reset_button.setText(f"{percent}%")
         self.zoom_reset_button.setToolTip(
@@ -2448,6 +2507,10 @@ class LectureWindow(QMainWindow):
 
     def changeEvent(self, event: QEvent) -> None:
         super().changeEvent(event)
+        if event.type() in (QEvent.Type.PaletteChange, QEvent.Type.StyleChange) and hasattr(
+            self, "read_view"
+        ):
+            self._reading_theme_changed()
         if event.type() == QEvent.Type.WindowStateChange and not (
             self.windowState() & (Qt.WindowState.WindowMaximized | Qt.WindowState.WindowMinimized)
         ):
@@ -2472,9 +2535,7 @@ class LectureWindow(QMainWindow):
             if layer == "AI":
                 box.setPlainText(strip_play_links(self.transcript.linked_text()))
             else:
-                markdown = self.transcript.document().toMarkdown(
-                    QTextDocument.MarkdownFeature.MarkdownNoHTML
-                )
+                markdown = document_markdown(self.transcript.document())
                 style_markdown(box.document(), strip_play_links(markdown), self.palette())
             box.selectAll()
             box.copy()
@@ -4338,18 +4399,19 @@ class LectureWindow(QMainWindow):
             try:
                 transcript = self.store.load_transcript(session.id, layer.lower())
                 if layer in USER_COPIES:
-                    # Notes headings, Summary points, and Transcript blocks start with a
-                    # link that plays their passage; headings and points are placed by the
-                    # words they share with the Original transcript.
+                    # Notes headings and Transcript blocks start with a link that plays
+                    # their passage; headings are placed by the words they share with the
+                    # Original transcript. A summary is read as prose, without links.
                     if layer == "AI":
                         text = linked_transcript(transcript.segments, timestamp)
-                    else:
-                        linked = linked_notes if layer == "Formatted" else linked_summary
-                        text = linked(
+                    elif layer == "Formatted":
+                        text = linked_notes(
                             transcript.segments,
                             timestamp,
                             self.store.load_transcript(session.id, "raw").segments,
                         )
+                    else:
+                        text = "\n\n".join(segment.text for segment in transcript.segments)
                     metadata = transcript.transformation or {}
                     cleaned = current_info(self.store, session.id, "ai")
                     if (
@@ -4386,7 +4448,10 @@ class LectureWindow(QMainWindow):
                         self.store, session.id, USER_COPIES[layer], based_on_revision=ai_revision
                     )
                     if copy is not None:
-                        text, mine = copy.text, True
+                        # Copies typed over older summaries kept their play links; they
+                        # stay saved but are not shown.
+                        text = strip_play_links(copy.text) if layer == "Summary" else copy.text
+                        mine = True
                         lines.append("Showing your edited copy.")
                     elif retained:
                         lines.append(
@@ -4496,6 +4561,7 @@ class LectureWindow(QMainWindow):
         self.rendered_user_rev = user_revision
         self.transcript.setReadOnly(not self._editable(session, layer))
         self.transcript.set_reading_width(72 if layer == "Summary" else 0)
+        self._choose_reading(session, layer)
         self.cursor_segment = 0
         self.playing_segment = -1
         self.transcript.setExtraSelections([])
@@ -4524,7 +4590,7 @@ class LectureWindow(QMainWindow):
                 text = (
                     self.transcript.linked_text()  # Plain text that keeps its play links.
                     if layer == "AI"
-                    else document.toMarkdown(QTextDocument.MarkdownFeature.MarkdownNoHTML)
+                    else document_markdown(document)  # Formulas exactly as written.
                 )
                 copy = save_user_text(
                     self.store,
@@ -4640,6 +4706,154 @@ class LectureWindow(QMainWindow):
     def _show_markdown(self, text: str, summary: bool = False) -> None:
         """Notes and summaries (see style_markdown)."""
         style_markdown(self.transcript.document(), text, self.palette(), summary)
+
+    # -- reading view (Notes and Summary) ---------------------------------------------
+
+    @property
+    def reading_offered(self) -> bool:
+        return not self.read_button.isHidden()
+
+    def _choose_reading(self, session: Session | None, layer: str) -> None:
+        """Offer Read for Notes and Summary; open in Read when the text has formulas,
+        unless Read or Edit was chosen for this version earlier."""
+        offered = (
+            session is not None
+            and layer in ("Formatted", "Summary")
+            and not self.reading_failed
+            and reading_view_available()
+        )
+        self.read_button.setVisible(offered)
+        if not offered or session is None:
+            self._set_reading(False)
+            return
+        choice = self.read_choice.get((session.id, layer))
+        if choice is None:
+            choice = bool(text_formulas(self.transcript.document())[1])
+        self._set_reading(choice)
+
+    def toggle_reading(self) -> None:
+        """The Read/Edit button and Ctrl+E."""
+        if not self.reading_offered or self.rendered is None:
+            return
+        self.read_choice[self.rendered] = not self.reading
+        self._set_reading(not self.reading)
+        target: QWidget | None = self.read_view if self.reading else self.transcript
+        if target is not None:
+            target.setFocus()
+
+    def _editor_fraction(self) -> float:
+        bar = self.transcript.verticalScrollBar()
+        return bar.value() / bar.maximum() if bar.maximum() > 0 else 0.0
+
+    def _set_reading(self, on: bool) -> None:
+        if on and self.read_view is None and not self._make_read_view():
+            on = False
+        view = self.read_view
+        if on and view is not None:
+            fraction = view.scroll_fraction() if self.reading else self._editor_fraction()
+            self._render_reading(view, fraction)
+            self.text_stack.setCurrentWidget(view)
+        else:
+            if self.reading and view is not None:
+                fraction = view.scroll_fraction()
+                view.clear_document()
+                self.text_stack.setCurrentWidget(self.transcript)
+                bar = self.transcript.verticalScrollBar()
+                QTimer.singleShot(0, lambda: bar.setValue(round(fraction * bar.maximum())))
+            self.text_stack.setCurrentWidget(self.transcript)
+            on = False
+        self.reading = on
+        self.read_button.setText("Edit" if on else "Read")
+        self.read_button.setAccessibleName("Edit text" if on else "Read with formulas")
+        self.read_button.setToolTip(
+            "Edit the text; formulas show their LaTeX source (Ctrl+E)."
+            if on
+            else "Read with formulas typeset (Ctrl+E). Your text is unchanged."
+        )
+
+    def _make_read_view(self) -> bool:
+        """The one reading view, made the first time it is needed."""
+        try:
+            view = self._new_read_view()
+        except Exception as error:  # A missing or broken WebEngine leaves the text box.
+            self._reading_failed(f"The reading view is unavailable ({error}).")
+            return False
+        view.setMinimumHeight(EDITOR_MIN_HEIGHT)
+        view.setZoomFactor(self.text_size / DEFAULT_TEXT_SIZE)
+        view.overscroll = self._overscroll
+        view.seek.connect(self.play_from)
+        view.failed.connect(self._reading_failed)
+        view.rendered.connect(self._reading_rendered)
+        view.zoom_step.connect(lambda step: self.set_text_size(self.text_size + step))
+        view.edit_requested.connect(self.toggle_reading)
+        self.text_stack.addWidget(view)
+        self.read_view = view
+        return True
+
+    def _overscroll(self, event: QWheelEvent) -> bool:
+        """A wheel turn past the end of the text scrolls the page (not while popped out)."""
+        return self.transcript.window() is self and self.page_scroll.scroll_by_wheel(event)
+
+    def _new_read_view(self) -> ReadView:
+        from .desktop_reader import ReadView  # Loads Qt WebEngine on first use only.
+
+        return ReadView()
+
+    def _render_reading(self, view: ReadView, scroll: float) -> None:
+        session_id, layer = self.rendered or ("", "")
+        notes = layer == "Formatted"
+
+        def accepted(seconds: float) -> bool:
+            duration = self.player.player.duration() / 1000
+            return (
+                notes
+                and self.rendered == (session_id, layer)
+                and 0 <= seconds
+                and (duration <= 0 or seconds <= duration + 1)
+            )
+
+        def link(href: str) -> str | None:
+            seconds = seek_seconds(href)
+            return f"{seconds:.2f}" if seconds is not None and accepted(seconds) else None
+
+        markdown = document_markdown(self.transcript.document())
+        html, formulas = reading_html(markdown, link)
+        theme = reading_theme(self.palette(), self.transcript.font().family(), DEFAULT_TEXT_SIZE)
+        if layer == "Summary":
+            theme["--reading-width"] = "72ch"
+        view.show_document(
+            html,
+            formulas,
+            theme,
+            zoom=self.text_size / DEFAULT_TEXT_SIZE,
+            scroll=scroll,
+            summary=layer == "Summary",
+            seek_allowed=accepted,
+        )
+
+    def _reading_failed(self, message: str) -> None:
+        """The text box takes over; nothing saved or typed is touched."""
+        self.reading_failed = message
+        self.read_button.hide()
+        if self.reading:
+            self._set_reading(False)
+        self.status.setText(f"{message} The text box is shown instead; your text is unchanged.")
+
+    def _reading_rendered(self, typeset: int, failed: int) -> None:
+        if failed:
+            self.status.setText(
+                f"{failed} formula{'s' if failed != 1 else ''} could not be typeset, so "
+                "the source is shown. Edit shows and changes it."
+            )
+
+    def _reading_theme_changed(self) -> None:
+        if self.read_view is not None and self.reading:
+            theme = reading_theme(
+                self.palette(), self.transcript.font().family(), DEFAULT_TEXT_SIZE
+            )
+            if self.rendered is not None and self.rendered[1] == "Summary":
+                theme["--reading-width"] = "72ch"
+            self.read_view.set_theme(theme)
 
     def _show_segments(self, segments: Iterable[Segment]) -> None:
         """One paragraph per segment with a light start time; the blank line between
@@ -4757,6 +4971,9 @@ class LectureWindow(QMainWindow):
 
     def find_text(self) -> None:
         query = self.search.text()
+        if query and self.reading and self.read_view is not None:
+            self.read_view.findText(query)
+            return
         if query and not self.transcript.find(query):
             self.transcript.moveCursor(QTextCursor.MoveOperation.Start)
             self.transcript.find(query)

@@ -3,16 +3,28 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import cast
 
-from PySide6.QtCore import QEvent, QRect, QSize, Qt
+from PySide6.QtCore import QEvent, QObject, QRect, QSize, Qt
 from PySide6.QtGui import (
     QCloseEvent,
     QKeySequence,
     QMoveEvent,
     QResizeEvent,
     QShortcut,
+    QWheelEvent,
 )
-from PySide6.QtWidgets import QHBoxLayout, QMainWindow, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QHBoxLayout,
+    QMainWindow,
+    QScrollArea,
+    QSplitter,
+    QStyle,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .desktop_widgets import clamp_rect_to_screen, encode_geometry, screen_for_rect
 
@@ -70,6 +82,89 @@ class WrappingControls(QHBoxLayout):
             item.setGeometry(QRect(rect.x() + x, rect.y() + y, width, full.height()))
             x += width + gap
         return y + full.height()
+
+
+class PageScrollArea(QScrollArea):
+    """The main window's page: scrolls vertically when the window is too short for the
+    controls and a usable text area, never sideways. At ordinary sizes the page fits and
+    no scroll bar shows."""
+
+    def __init__(self, content: QWidget) -> None:
+        super().__init__()
+        self.setObjectName("pageScroll")
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.setWidget(content)
+
+    def _bar(self) -> int:
+        return self.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent, None, self)
+
+    def minimumSizeHint(self) -> QSize:
+        # Narrower than the page's controls would clip them, since nothing scrolls
+        # sideways; any height works because the page scrolls.
+        content = self.widget()
+        width = content.minimumSizeHint().width() if content is not None else 0
+        return QSize(width + self._bar() + 2 * self.frameWidth(), 120)
+
+    def sizeHint(self) -> QSize:
+        content = self.widget()
+        if content is None:
+            return super().sizeHint()
+        hint = content.sizeHint()
+        return QSize(hint.width() + self._bar() + 2 * self.frameWidth(), hint.height())
+
+    def scroll_by_wheel(self, event: QWheelEvent) -> bool:
+        """Scroll the page as a wheel turn would; True when it moved."""
+        bar = self.verticalScrollBar()
+        pixels = event.pixelDelta().y()
+        if not pixels:
+            notches = event.angleDelta().y() / 120
+            pixels = round(notches * bar.singleStep() * QApplication.wheelScrollLines())
+        before = bar.value()
+        bar.setValue(before - pixels)
+        return bar.value() != before
+
+
+class WheelRouter(QObject):
+    """Sends wheel turns to the page instead of to controls that would change a value
+    under the pointer (the player position, the version tabs) unless they have keyboard
+    focus, and to the page when a reading view has reached its top or bottom. Ctrl+wheel
+    is left alone for zoom."""
+
+    def __init__(
+        self,
+        page: PageScrollArea,
+        at_edge: Callable[[QObject, QWheelEvent], bool] | None = None,
+    ) -> None:
+        super().__init__(page)
+        self.page = page
+        self.at_edge = at_edge
+        self.views: set[QObject] = set()
+
+    def watch_control(self, widget: QWidget) -> None:
+        widget.installEventFilter(self)
+
+    def watch_view(self, widget: QObject) -> None:
+        self.views.add(widget)
+        widget.installEventFilter(self)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() != QEvent.Type.Wheel:
+            return False
+        wheel = cast(QWheelEvent, event)
+        if wheel.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            return False
+        if watched in self.views:
+            if self.at_edge is not None and self.at_edge(watched, wheel):
+                self.page.scroll_by_wheel(wheel)
+                return True
+            return False
+        if isinstance(watched, QWidget) and watched.hasFocus():
+            return False
+        self.page.scroll_by_wheel(wheel)
+        return True
 
 
 def ensure_usable_splitter(split: QSplitter, min_left: int, min_right: int) -> None:

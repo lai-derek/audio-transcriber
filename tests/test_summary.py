@@ -69,10 +69,11 @@ def test_cli_summary_is_separate_markdown_and_not_subtitles(ready, monkeypatch):
     monkeypatch.setattr("audio_transcriber.cli.make_model", lambda *args: model)
     assert main(["--data-dir", str(store.data_dir), "summarize", session.id]) == 0
     summary = store.load_transcript(session.id, "summary")
-    assert summary.text == "- The pump moves 5 liters per minute."
+    # A list the model wrote anyway reads as prose.
+    assert summary.text == "The pump moves 5 liters per minute."
     assert model.calls == [("final-brief", "The pump moves 5 liters per minute.")]
     assert summary.transformation["source_layer"] == "ai"
-    assert summary.transformation["prompt_version"] == "summary-v10"
+    assert summary.transformation["prompt_version"] == "summary-v11"
     assert summary.transformation["style"] == "structured"
     assert summary.provenance.actual_device == "GPU"
     assert len(list((directory / "summary-history").glob("*.json"))) == 1
@@ -117,9 +118,7 @@ def test_long_sessions_are_summarized_in_bounded_parts_then_merged(ready):
                 return f"1-1: Alpha topic\n2-{len(self.part_ids)}: Beta topic"
             if style == "section":
                 topic = text.split("\n")[0].split()[1]
-                return (
-                    f"**Main claims:**\n- {topic} one.\n- {topic} two.\n- {topic} three.\n- Four."
-                )
+                return f"**Main claims:**\n- {topic} one.\n- {topic} two.\n- Four."
             return "- Final takeaways."
 
     model = TraceParts()
@@ -147,9 +146,10 @@ def test_long_sessions_are_summarized_in_bounded_parts_then_merged(ready):
     assert request.startswith("Topic: Beta topic\n\n- part_1")
     assert re.findall(r"part_\d+", request) == model.part_ids[1:]
     summary = store.load_transcript(session.id, "summary").text
+    # Each topic is a short paragraph under its heading; a sentence an earlier topic
+    # already has ("Four.") is not repeated, and labels are dropped.
     assert summary == (
-        "## Alpha topic\n- Alpha one.\n- Alpha two.\n- Alpha three.\n\n"
-        "## Beta topic\n- Beta one.\n- Beta two.\n- Beta three."
+        "## Alpha topic\n\nAlpha one. Alpha two. Four.\n\n## Beta topic\n\nBeta one. Beta two."
     )
     assert progress[-1][0] == progress[-1][1] == len(model.calls)
     assert len(store.load_transcript(session.id, "summary").segments) == 1
@@ -238,7 +238,7 @@ def test_invented_numbers_are_flagged_for_review(ready):
     assert summary.transformation["warnings"] == ["new-number"]
     assert summary.segments[0].uncertain
     assert summary.text == (
-        "1. The pump moves five liters per minute.\n2. The spare moves fifty. ⚠ check this number"
+        "The pump moves five liters per minute. The spare moves fifty. ⚠ check this number"
     )
     for fmt in ("text", "markdown"):
         exported = write_export(store, session.id, "summary", fmt).read_text(encoding="utf-8")
@@ -294,11 +294,10 @@ def test_summary_layout_keeps_priority_numbered_points_and_standalone_headings(r
 
     summarize_session(store, session.id, Outline(), DEFAULT_MODEL)
     summary = store.load_transcript(session.id, "summary")
-    assert summary.text.startswith("#1 priority is the permit.\n1. Check timing.")
+    assert summary.text.startswith("#1 priority is the permit.\n\nCheck timing. Open the gate.")
     assert summary.transformation["points"] == [
         "#1 priority is the permit.",
-        "Check timing.",
-        "Open the gate.",
+        "Check timing. Open the gate.",
         "Assign responsibility",
         "Keep the gate staffed",
     ]
@@ -377,3 +376,59 @@ def test_other_layouts_reuse_the_saved_takeaways_without_another_model_pass(read
 
     revision = relayout_summary(store, session.id, prose.revision_id, "mixed")
     assert read_saved(history / f"{revision}.json").segments[0].text == "Intro. One. Two."
+
+
+def test_summary_prompts_ask_for_prose_and_keep_formulas():
+    from audio_transcriber.summary import summary_prompt
+
+    assert "one paragraph of plain prose" in summary_prompt("final")
+    assert "two to four short paragraphs" in summary_prompt("final-long")
+    assert "two or three short sentences" in summary_prompt("final-brief")
+    assert "plain prose" in summary_prompt("section")
+    for stage in ("final", "final-long", "final-brief", "section", "part"):
+        assert "\\(" in summary_prompt(stage) and "never add a formula" in summary_prompt(stage)
+    # Intermediate notes stay lists.
+    assert "Markdown bullets" in summary_prompt("part")
+    assert "Markdown bullets" in summary_prompt("merge")
+
+
+@pytest.mark.parametrize(
+    ("answer", "prose"),
+    [
+        ("- One.\n- Two", "One. Two."),
+        ("Para one.\n\nPara two.", "Para one.\n\nPara two."),
+        (
+            "Intro.\n\\[\n\\phi = \\frac{n \\times a}{k}\n- x\n\\]\nAfter.",
+            "Intro.\n\n\\[\n\\phi = \\frac{n \\times a}{k}\n- x\n\\]\n\nAfter.",
+        ),
+        ("- Uses \\(a_1 - b^2\\)\n- Then $$x$$", "Uses \\(a_1 - b^2\\). Then $$x$$"),
+        ("- Wrapped item\n  continues here.", "Wrapped item continues here."),
+        ("## Topic\n- A.\n- B.", "## Topic\n\nA. B."),
+    ],
+)
+def test_summary_prose_turns_lists_into_sentences_without_touching_formulas(answer, prose):
+    from audio_transcriber.summary import summary_prose
+
+    assert summary_prose(answer) == prose
+
+
+def test_summary_flags_only_the_sentence_with_a_new_number():
+    from audio_transcriber.summary import shape_summary
+
+    shaped = shape_summary(
+        "The pump moves 5 liters. The spare moves fifty. It stops at night.",
+        known_numbers("The pump moves 5 liters."),
+    )
+    assert shaped == (
+        "The pump moves 5 liters. The spare moves fifty. ⚠ check this number It stops at night."
+    )
+
+
+def test_a_repetitive_podcast_summary_drops_a_repeated_section_sentence():
+    from audio_transcriber.summary import section_paragraph
+
+    seen: set[str] = set()
+    first = section_paragraph("- Sleep matters.\n- Sleep matters.\n- Naps help.", seen)
+    second = section_paragraph("Sleep matters. Caffeine delays sleep.", seen)
+    assert first == "Sleep matters. Naps help."
+    assert second == "Caffeine delays sleep."

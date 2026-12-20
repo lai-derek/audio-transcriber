@@ -488,13 +488,18 @@ def test_popout_preserves_readonly_playback_search_copy_export_history_and_layer
     assert seeks == [1.5]
     assert window.history_button.isEnabled()
 
-    # Play link / Ctrl+Enter in Summary and Notes.
+    # A summary reads as prose without play links; Notes keep theirs for Ctrl+Enter.
     window._show_layer("Summary")
     assert not window.transcript.isReadOnly()
+    assert "▶" not in window.transcript.toPlainText()
     played: list[float] = []
     window.play_from = played.append  # type: ignore[method-assign]
     window.play_from_cursor()
-    assert played == [0.0]
+    assert played == []
+    window._show_layer("Formatted")
+    window.transcript.moveCursor(QTextCursor.MoveOperation.End)
+    window.play_from_cursor()
+    assert len(played) == 1
 
     # Edit Notes while popped out, save, verify user copy and revert button.
     window._show_layer("Formatted")
