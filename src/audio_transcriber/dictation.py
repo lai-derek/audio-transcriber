@@ -69,6 +69,91 @@ def parse_hotkey(text: str) -> Hotkey:
     return Hotkey(modifiers, code)
 
 
+DEFAULT_HOTKEY = "Ctrl+Alt+Space"
+DEFAULT_SPEECH_HOTKEY = "Ctrl+Alt+Shift+Space"
+KEY_NAMES = {
+    32: "Space",
+    13: "Enter",
+    9: "Tab",
+    27: "Esc",
+    8: "Backspace",
+    36: "Home",
+    35: "End",
+    45: "Insert",
+    46: "Delete",
+    37: "Left",
+    38: "Up",
+    39: "Right",
+    40: "Down",
+}
+# (modifiers, key) pairs Windows or everyday typing already uses; Ctrl=2, Alt=1,
+# Shift=4, Win=8. RegisterHotKey refuses many of these anyway; the reason is clearer.
+RESERVED = {
+    (1, 9): "Alt+Tab switches windows.",
+    (5, 9): "Alt+Shift+Tab switches windows.",
+    (1, 115): "Alt+F4 closes windows.",
+    (1, 27): "Alt+Esc switches windows.",
+    (2, 27): "Ctrl+Esc opens Start.",
+    (6, 27): "Ctrl+Shift+Esc opens Task Manager.",
+    (3, 46): "Ctrl+Alt+Delete belongs to Windows.",
+    **{(8, ord(key)): f"Win+{key} belongs to Windows." for key in "ADEILMRSVX"},
+    (8, 9): "Win+Tab belongs to Windows.",
+    (8, 32): "Win+Space switches keyboard layouts.",
+    **{
+        (2, ord(key)): f"Ctrl+{key} is used for {use} in most apps."
+        for key, use in (
+            ("A", "Select all"),
+            ("C", "Copy"),
+            ("V", "Paste"),
+            ("X", "Cut"),
+            ("Z", "Undo"),
+            ("Y", "Redo"),
+        )
+    },
+}
+
+
+def format_hotkey(hotkey: Hotkey) -> str:
+    """The shortcut as the settings save it and parse_hotkey reads it back."""
+    names = [
+        name
+        for bit, name in ((2, "Ctrl"), (1, "Alt"), (4, "Shift"), (8, "Win"))
+        if hotkey.modifiers & bit
+    ]
+    if 112 <= hotkey.key <= 135:
+        key = f"F{hotkey.key - 111}"
+    else:
+        key = KEY_NAMES.get(hotkey.key) or chr(hotkey.key)
+    return "+".join([*names, key])
+
+
+def check_hotkey(text: str, other: str = "", *, optional: bool = False) -> str:
+    """The normalized shortcut, or ValueError saying why it can't be used. An empty
+    `optional` shortcut is allowed (the speech-only shortcut can be off)."""
+    if not text.strip():
+        if optional:
+            return ""
+        raise ValueError("The dictation shortcut can't be empty.")
+    hotkey = parse_hotkey(text)
+    if hotkey.key == 27:
+        raise ValueError("Esc cancels a take, so it can't start one.")
+    if hotkey.key == 123:
+        raise ValueError("Windows keeps F12 for debuggers.")
+    if hotkey.modifiers == 4 and (hotkey.key == 32 or chr(hotkey.key).isalnum()):
+        raise ValueError("Shift with a letter, number or Space is ordinary typing.")
+    if reason := RESERVED.get((hotkey.modifiers, hotkey.key)):
+        raise ValueError(reason + " Choose another shortcut.")
+    normalized = format_hotkey(hotkey)
+    if other.strip():
+        try:
+            same = parse_hotkey(other) == hotkey
+        except ValueError:
+            same = False
+        if same:
+            raise ValueError("Both shortcuts would be the same. Choose a different one.")
+    return normalized
+
+
 def normalize_capture(
     source: Path,
     destination: Path,

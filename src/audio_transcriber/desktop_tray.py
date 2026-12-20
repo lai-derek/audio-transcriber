@@ -6,8 +6,8 @@ import time
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QCursor, QGuiApplication, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QLabel, QMenu, QSystemTrayIcon, QVBoxLayout, QWidget
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
 if TYPE_CHECKING:
     from .desktop_dictation import DictationWindow
@@ -53,28 +53,10 @@ class DictationTray:
         self.icon.activated.connect(self.activate)
         self.icon.messageClicked.connect(owner._bring_to_front)
 
-        flags = (
-            Qt.WindowType.ToolTip
-            | Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.WindowDoesNotAcceptFocus
-        )
-        self.pill = QWidget(None, flags)
-        self.pill.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.pill.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.pill.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.pill.setObjectName("dictationStatus")
-        self.pill.setStyleSheet(
-            "QWidget#dictationStatus { background: #202124; border-radius: 14px; }"
-            "QLabel { color: white; padding: 4px; }"
-        )
-        layout = QVBoxLayout(self.pill)
-        layout.setContentsMargins(10, 3, 10, 3)
-        self.label = QLabel()
-        self.label.setAccessibleName("Dictation status")
-        layout.addWidget(self.label)
-        self.timer = QTimer(self.pill)
-        self.timer.setInterval(200)
+        # The on-screen status is the dictation window's indicator (desktop_overlay).
+        self.pill = dictation.overlay
+        self.timer = QTimer(owner)
+        self.timer.setInterval(1000)
         self.timer.timeout.connect(self.refresh)
         dictation.changed.connect(self.refresh)
         dictation.feedback.connect(self.feedback)
@@ -118,21 +100,10 @@ class DictationTray:
         self.record.setText("Stop recording" if state == "recording" else "Record a copy")
         self.record.setEnabled(state in ("idle", "recording"))
         self.cancel.setEnabled(state != "idle")
-        if state == "idle" or self.dictation.isVisible():
-            self.timer.stop()
-            self.pill.hide()
-            return
-        self.label.setText(caption)
-        self.pill.adjustSize()
-        screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
-        if screen is not None:
-            area = screen.availableGeometry()
-            self.pill.move(
-                area.center().x() - self.pill.width() // 2, area.bottom() - self.pill.height() - 40
-            )
-            self.pill.show()
         if state == "recording" and not self.timer.isActive():
-            self.timer.start()
+            self.timer.start()  # The tooltip's elapsed time.
+        elif state != "recording":
+            self.timer.stop()
 
     def feedback(self, message: str) -> None:
         if not self.dictation.isVisible() and not message.startswith("Text saved and input sent"):
@@ -142,8 +113,6 @@ class DictationTray:
         self.dictation.changed.disconnect(self.refresh)
         self.dictation.feedback.disconnect(self.feedback)
         self.timer.stop()
-        self.pill.close()
-        self.pill.deleteLater()
         self.icon.hide()
         self.icon.deleteLater()
         self.menu.deleteLater()
