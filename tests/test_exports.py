@@ -110,3 +110,31 @@ def test_srt_blank_lines_in_segment_do_not_create_extra_cues() -> None:
     content = render(transcript, "raw", "srt", "Multiline speech")
     assert "First line.\nSecond line." in content
     assert len(content.strip().split("\n\n")) == 2
+
+
+class _NoAIStore:
+    def load_transcript(self, session_id, layer):
+        raise FileNotFoundError(layer)
+
+
+@pytest.mark.parametrize("layer", ["ai", "formatted", "summary"])
+def test_an_edited_copy_exports_its_text_as_the_app_shows_it(layer) -> None:
+    from types import SimpleNamespace
+
+    from audio_transcriber.export import render_user_copy
+
+    if layer == "ai":
+        # The Transcript copy is plain text: every character is the student's own.
+        saved = "Saved in C:\\Users\\student\\_drafts\\#1 and a\\*b, 2 * 3 = 6_x."
+        shown = saved
+    else:
+        # Notes and Summary are Markdown: its backslash escapes are not shown.
+        saved = "Saved in C:\\\\Users\\\\student\\\\\\_drafts\\\\\\#1 and a\\*b."
+        shown = "Saved in C:\\Users\\student\\_drafts\\#1 and a*b."
+    user = SimpleNamespace(
+        text=saved, created_at="2026-12-20T00:00:00+00:00", revision_id="u1", based_on_revision="r1"
+    )
+    text = render_user_copy(_NoAIStore(), "lec", layer, "text", user)
+    assert text == shown + "\n"
+    value = json.loads(render_user_copy(_NoAIStore(), "lec", layer, "json", user))
+    assert value["text"] == shown

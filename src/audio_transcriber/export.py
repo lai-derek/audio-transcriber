@@ -191,9 +191,10 @@ def render_user_copy(store: Any, session_id: str, layer: str, fmt: str, user: An
     if fmt not in FORMATS:
         raise ExportError(f"unknown export format '{fmt}'")
     # Exports match exports of the AI version: the app's play links are dropped. Text
-    # and JSON hold the text as the app shows it, without Markdown's backslash escapes.
+    # and JSON hold the text as the app shows it: Notes and Summary are Markdown, shown
+    # without its backslash escapes; the Transcript copy is plain text, kept as saved.
     markdown_text = strip_play_links(str(user.text))
-    shown = without_escapes(markdown_text)
+    shown = without_escapes(markdown_text) if layer in ("formatted", "summary") else markdown_text
     text = markdown_text.strip() + "\n"
     if fmt == "text":
         return shown.strip() + "\n"
