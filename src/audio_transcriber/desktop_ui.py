@@ -90,14 +90,14 @@ from .desktop_link_import import LinkImportDialog, ask_for_link
 from .desktop_log import describe_exception, log_folder
 from .desktop_log import event as log_event
 from .desktop_log import log as desktop_log
-from .desktop_math import (
+from .desktop_markdown import (
+    LoadedMarkdown,
+    clear_marks,
     document_markdown,
-    reading_html,
-    reading_theme,
-    reading_view_available,
+    offline,
     set_markdown,
-    text_formulas,
 )
+from .desktop_math import reading_html, reading_theme, reading_view_available
 from .desktop_player import LecturePlayer
 from .desktop_setup import (
     AI_DEVICES,
@@ -173,6 +173,7 @@ from .link_import import (
     safe_filename,
     validate_link,
 )
+from .math_text import has_formulas
 from .media import resolve_ffmpeg
 from .models import Segment, Session
 from .pipeline import RESUMABLE_STATUSES
@@ -437,6 +438,9 @@ class TranscriptBox(QTextEdit):
 
     def __init__(self) -> None:
         super().__init__()
+        # Never loads an image or other resource: not a local file, not a file:/// link,
+        # and not a //host/share path that would make Windows contact the host.
+        offline(self)
         self.viewport().setMouseTracking(True)  # The hand cursor over play links.
         self.pressed_link = ""
         self.over_link = False
@@ -445,18 +449,22 @@ class TranscriptBox(QTextEdit):
         # Scrolls the surrounding page once the text has reached its top or bottom.
         self.overscroll: Callable[[QWheelEvent], bool] | None = None
 
+    def loadResource(self, kind: int, name: QUrl | str) -> None:  # noqa: N802 (Qt's name)
+        """Images in Notes show as their Markdown; nothing is ever fetched."""
+        return None
+
     def play_link(self, position: QPoint) -> str:
         link = self.anchorAt(position)
         return link if seek_seconds(link) is not None else ""
 
     def _leave_link(self, current: QTextCharFormat) -> None:
-        """Typing next to a play link must not become part of it."""
-        if (
-            current.isAnchor()
-            and current.anchorHref().startswith("seek:")
-            and not self.textCursor().hasSelection()  # Would reformat the selection.
-        ):
-            plain = QTextCharFormat(current)
+        """Typing next to a play link must not become part of it, and typing next to a
+        formula or image is ordinary text."""
+        if self.textCursor().hasSelection():
+            return  # Setting the format would reformat the selection.
+        plain = QTextCharFormat(current)
+        changed = clear_marks(plain)
+        if current.isAnchor() and current.anchorHref().startswith("seek:"):
             for link_property in (
                 QTextFormat.Property.IsAnchor,
                 QTextFormat.Property.AnchorHref,
@@ -466,6 +474,8 @@ class TranscriptBox(QTextEdit):
             plain.clearForeground()
             plain.setFontUnderline(False)
             plain.clearProperty(QTextFormat.Property.FontSizeAdjustment)
+            changed = True
+        if changed:
             self.setCurrentCharFormat(plain)
 
     def linked_text(self) -> str:
@@ -1077,6 +1087,9 @@ class LectureWindow(QMainWindow):
         self.rendered_key: tuple[object, ...] | None = None
         self.rendered_ai_rev: str | None = None
         self.rendered_user_rev: str | None = None
+        # Notes and Summary: the Markdown shown, kept so saving rewrites only typing.
+        self.loaded_markdown: LoadedMarkdown | None = None
+        self.saved_markdown = ""  # What the shown version holds on disk now.
         self.save_timer = QTimer(self)
         self.save_timer.setSingleShot(True)
         self.save_timer.setInterval(1500)
@@ -1090,6 +1103,7 @@ class LectureWindow(QMainWindow):
         self.transcript.play_here.connect(self.play_from_cursor)
         # Copy all builds its clipboard text here, without the play links.
         self.copy_box = QTextEdit(self)
+        offline(self.copy_box)
         self.copy_box.hide()
         # Version tabs sit on the top edge of the text they switch.
         page = QVBoxLayout()
@@ -2501,7 +2515,7 @@ class LectureWindow(QMainWindow):
             if layer == "AI":
                 box.setPlainText(strip_play_links(self.transcript.linked_text()))
             else:
-                markdown = document_markdown(self.transcript.document())
+                markdown = self._current_markdown()
                 style_markdown(box.document(), strip_play_links(markdown), self.palette())
             box.selectAll()
             box.copy()
@@ -4543,6 +4557,7 @@ class LectureWindow(QMainWindow):
             # which made the whole Transcript large and bold. Start from a blank box.
             self.transcript.clear()
             self.transcript.setCurrentCharFormat(QTextCharFormat())
+            self.loaded_markdown = None
             fill()
             # Replacing the document keeps the old scroll position; start at the top.
             self.transcript.moveCursor(QTextCursor.MoveOperation.Start)
@@ -4573,7 +4588,6 @@ class LectureWindow(QMainWindow):
         """Save typing in the box as the user's copy (Notes, Summary, Transcript) or as
         Edited segments (Original); nothing to do when the text is unchanged."""
         self.save_timer.stop()
-        document = self.transcript.document()
         if self.rendered is None or not self.dirty:
             return True
         session_id, layer = self.rendered
@@ -4583,8 +4597,11 @@ class LectureWindow(QMainWindow):
                 text = (
                     self.transcript.linked_text()  # Plain text that keeps its play links.
                     if layer == "AI"
-                    else document_markdown(document)  # Formulas exactly as written.
+                    else self._current_markdown()  # Untouched parts exactly as saved.
                 )
+                if layer != "AI" and text == self.saved_markdown:
+                    self.saved_label.setText("Saved")  # Typing undone: nothing changed.
+                    return True
                 copy = save_user_text(
                     self.store,
                     session_id,
@@ -4594,6 +4611,8 @@ class LectureWindow(QMainWindow):
                     based_on_revision=self.rendered_ai_rev,
                 )
                 self.rendered_user_rev = copy.revision_id
+                if layer != "AI":
+                    self.saved_markdown = text
                 self.revert_button.show()
                 self.showing_copy = True
                 self._buttons()  # Whole-document edits no longer have subtitle timing.
@@ -4697,8 +4716,19 @@ class LectureWindow(QMainWindow):
         self.status.setText("Showing the AI version again. Your edits are kept in history.")
 
     def _show_markdown(self, text: str, summary: bool = False) -> None:
-        """Notes and summaries (see style_markdown)."""
-        style_markdown(self.transcript.document(), text, self.palette(), summary)
+        """Notes and summaries (see style_markdown), with the Markdown kept so saving
+        rewrites only what is typed."""
+        document = self.transcript.document()
+        style_markdown(document, text, self.palette(), summary)
+        self.loaded_markdown = LoadedMarkdown(document, text)
+        self.saved_markdown = text
+
+    def _current_markdown(self) -> str:
+        """Notes or Summary as Markdown: the saved source with any typing applied."""
+        document = self.transcript.document()
+        if self.loaded_markdown is None:
+            return document_markdown(document)
+        return self.loaded_markdown.markdown(document)
 
     # -- reading view (Notes and Summary) ---------------------------------------------
 
@@ -4721,7 +4751,7 @@ class LectureWindow(QMainWindow):
             return
         choice = self.read_choice.get((session.id, layer))
         if choice is None:
-            choice = bool(text_formulas(self.transcript.document())[1])
+            choice = has_formulas(self._current_markdown())
         self._set_reading(choice)
 
     def toggle_reading(self) -> None:
@@ -4811,8 +4841,7 @@ class LectureWindow(QMainWindow):
             seconds = seek_seconds(href)
             return f"{seconds:.2f}" if seconds is not None and accepted(seconds) else None
 
-        markdown = document_markdown(self.transcript.document())
-        html, formulas = reading_html(markdown, link)
+        html, formulas = reading_html(self._current_markdown(), link)
         theme = reading_theme(self.palette(), self.transcript.font().family(), DEFAULT_TEXT_SIZE)
         view.show_document(
             html,

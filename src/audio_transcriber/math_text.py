@@ -20,6 +20,9 @@ MAX_FORMULAS = 2000  # Per document; the rest stay literal text.
 FENCE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
 # A LaTeX command, sub- or superscript, or relation: a $...$ span needs one to count.
 MATHLIKE = re.compile(r"\\[A-Za-z]+|[\^_=]")
+QUOTE = re.compile(r"^(?:[ ]{0,3}>[ ]?)+")
+# A blank line, or one with only quote markers, ends a paragraph and anything in it.
+PARAGRAPH_END = re.compile(r"\n[ \t>]*\r?\n")
 
 
 @dataclass(frozen=True)
@@ -41,7 +44,7 @@ def _escaped(text: str, index: int) -> bool:
     return count % 2 == 1
 
 
-def _code_ranges(text: str) -> list[tuple[int, int]]:
+def code_ranges(text: str) -> list[tuple[int, int]]:
     """Fenced code blocks and `inline code` spans, where nothing is a formula."""
     ranges: list[tuple[int, int]] = []
     offset = 0
@@ -58,9 +61,34 @@ def _code_ranges(text: str) -> list[tuple[int, int]]:
         offset += len(line)
     if fence:
         ranges.append((fence_start, len(text)))
-    for match in re.finditer(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)", text, re.DOTALL):
-        if "\n\n" not in match[2]:
-            ranges.append((match.start(), match.end()))
+    fenced = list(ranges)
+    index = 0
+    while index < len(text):
+        if text[index] != "`" or _inside(fenced, index):
+            index += 1
+            continue
+        opener = index
+        while index < len(text) and text[index] == "`":
+            index += 1
+        if _escaped(text, opener):
+            index = opener + 1  # \` is a literal backtick; the rest of the run may open.
+            continue
+        width = index - opener
+        close = index
+        while True:
+            close = text.find("`" * width, close)
+            if close < 0:
+                break
+            end = close
+            while end < len(text) and text[end] == "`":
+                end += 1
+            if end - close == width:
+                break
+            close = end
+        # A code span ends at its paragraph: an unmatched run is literal backticks.
+        if close >= 0 and not PARAGRAPH_END.search(text, index, close):
+            ranges.append((opener, close + width))
+            index = close + width
     return sorted(ranges)
 
 
@@ -75,8 +103,9 @@ def _closing(text: str, start: int, closer: str, multiline: bool) -> int:
         index = text.find(closer, index)
         if index < 0:
             return -1
-        blank = text.find("\n\n", start, index)
-        if blank >= 0 or (not multiline and "\n" in text[start:index]):
+        if PARAGRAPH_END.search(text, start, index) or (
+            not multiline and "\n" in text[start:index]
+        ):
             return -1
         if not _escaped(text, index):
             return index
@@ -85,7 +114,7 @@ def _closing(text: str, start: int, closer: str, multiline: bool) -> int:
 
 def find_formulas(text: str) -> list[Formula]:
     """The formulas in `text`, in order, that are safe to typeset."""
-    code = _code_ranges(text)
+    code = code_ranges(text)
     found: list[Formula] = []
     index = 0
     while index < len(text) and len(found) < MAX_FORMULAS:
@@ -112,11 +141,27 @@ def find_formulas(text: str) -> list[Formula]:
             and len(formula.tex) <= MAX_FORMULA_CHARS
             and not _inside(code, formula.end - 1)
         ):
-            found.append(formula)
+            found.append(_unquoted(text, formula))
             index = formula.end
         else:
             index += 2 if pair in ("\\(", "\\[", "$$") else 1
     return found
+
+
+def _unquoted(text: str, formula: Formula) -> Formula:
+    """A formula over several lines of a blockquote, without the quote markers that
+    start its later lines (they belong to the Markdown, not the LaTeX)."""
+    if "\n" not in formula.tex:
+        return formula
+    line = text[text.rfind("\n", 0, formula.start) + 1 : formula.start]
+    prefix = QUOTE.match(line)
+    depth = prefix[0].count(">") if prefix else 0
+    if not depth:
+        return formula
+    marker = re.compile(rf"^(?:[ ]{{0,3}}>[ ]?){{1,{depth}}}")
+    first, *rest = formula.tex.split("\n")
+    tex = "\n".join([first, *(marker.sub("", part, count=1) for part in rest)])
+    return Formula(formula.start, formula.end, tex, formula.display)
 
 
 def _dollar_formula(text: str, index: int) -> Formula | None:
@@ -136,6 +181,32 @@ def _dollar_formula(text: str, index: int) -> Formula | None:
 
 def has_formulas(text: str) -> bool:
     return bool(find_formulas(text))
+
+
+ESCAPABLE = re.compile(r"\\([!-/:-@\[-`{-~])|\\(?=\r?\n)|&#9([13]);")
+
+
+def _unescape(match: re.Match[str]) -> str:
+    if match[2]:
+        return "[" if match[2] == "1" else "]"
+    return match[1] or ""
+
+
+def without_escapes(text: str) -> str:
+    """Markdown with its backslash escapes removed (`C:\\\\Users` -> `C:\\Users`,
+    `\\[ref 3]` -> `[ref 3]`), as the text box shows it. Code and formulas keep every
+    backslash."""
+    kept = sorted([*code_ranges(text), *((f.start, f.end) for f in find_formulas(text))])
+    parts: list[str] = []
+    last = 0
+    for start, end in kept:
+        if start < last:
+            continue
+        parts.append(ESCAPABLE.sub(_unescape, text[last:start]))
+        parts.append(text[start:end])
+        last = end
+    parts.append(ESCAPABLE.sub(_unescape, text[last:]))
+    return "".join(parts)
 
 
 @dataclass(frozen=True)

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .formatting import strip_play_links
+from .math_text import without_escapes
 from .models import SCHEMA_VERSION, Transcript
 from .storage import atomic_write
 from .summary import summary_review_message
@@ -179,10 +180,13 @@ def render_user_copy(store: Any, session_id: str, layer: str, fmt: str, user: An
         )
     if fmt not in FORMATS:
         raise ExportError(f"unknown export format '{fmt}'")
-    # Exports match exports of the AI version: the app's play links are dropped.
-    text = strip_play_links(str(user.text)).strip() + "\n"
+    # Exports match exports of the AI version: the app's play links are dropped. Text
+    # and JSON hold the text as the app shows it, without Markdown's backslash escapes.
+    markdown_text = strip_play_links(str(user.text))
+    shown = without_escapes(markdown_text)
+    text = markdown_text.strip() + "\n"
     if fmt == "text":
-        return text
+        return shown.strip() + "\n"
     if fmt == "markdown":
         title = str(store.load_session(session_id).title)
         return f"# {title}\n\n- layer: {layer}\n- edited by the user\n\n{text}"
@@ -195,7 +199,7 @@ def render_user_copy(store: Any, session_id: str, layer: str, fmt: str, user: An
         "schema_version": SCHEMA_VERSION,
         "layer": layer,
         "created_at": user.created_at,
-        "text": strip_play_links(str(user.text)),
+        "text": shown,
         "edit_provenance": {
             "author": "user",
             "operation": "whole-document-edit",

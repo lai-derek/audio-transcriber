@@ -1,8 +1,9 @@
-"""Formulas in the Notes and Summary text box, and the reading view's HTML.
+"""The reading view's HTML for Notes and Summary.
 
-The text box (Edit) shows Markdown with each formula's LaTeX source exactly as saved;
-saving writes it back unchanged. The reading view (Read) gets HTML rebuilt here from
-Markdown with plain text tags only, and the formulas as separate data for KaTeX.
+The text box (Edit) shows Markdown with each formula's LaTeX source exactly as saved
+(see desktop_markdown, which also saves it back). The reading view (Read) gets HTML
+rebuilt here from the saved Markdown with plain text tags only, and the formulas as
+separate data for KaTeX.
 """
 
 from __future__ import annotations
@@ -15,20 +16,26 @@ from collections.abc import Callable
 from html.parser import HTMLParser
 from pathlib import Path
 
-from PySide6.QtGui import (
-    QFont,
-    QFontInfo,
-    QGuiApplication,
-    QPalette,
-    QTextCharFormat,
-    QTextCursor,
-    QTextDocument,
+from PySide6.QtGui import QPalette
+
+from .desktop_markdown import (
+    LINE_SEPARATOR,
+    MARKDOWN,
+    OfflineDocument,
+    document_markdown,
+    set_markdown,
 )
+from .math_text import protect
 
-from .math_text import Formula, find_formulas, protect
-
-MARKDOWN = QTextDocument.MarkdownFeature.MarkdownNoHTML
-LINE_SEPARATOR = "\u2028"  # A line break inside one paragraph of the text box.
+__all__ = [
+    "LINE_SEPARATOR",
+    "document_markdown",
+    "reader_assets",
+    "reading_html",
+    "reading_theme",
+    "reading_view_available",
+    "set_markdown",
+]
 ASSETS = Path(__file__).resolve().parent / "assets" / "reader"
 KATEX_VERSION = "0.19.1"
 
@@ -51,103 +58,6 @@ def reading_view_available() -> bool:
         and (ASSETS / "reader.html").is_file()
         and (ASSETS / "katex" / "katex.min.js").is_file()
     )
-
-
-def set_markdown(document: QTextDocument, text: str) -> None:
-    """Fill the text box from Markdown, each formula shown as its source."""
-    protected = protect(text)
-    document.setMarkdown(protected.text, MARKDOWN)
-    for index, token in reversed(list(protected.tokens())):
-        cursor = document.find(token, 0, QTextDocument.FindFlag.FindCaseSensitively)
-        if cursor.isNull():
-            continue  # Markdown dropped it (an image alt text, say); nothing to restore.
-        source = protected.sources[index].replace("\r\n", "\n").replace("\n", LINE_SEPARATOR)
-        cursor.insertText(source)
-
-
-def _raw_text(document: QTextDocument) -> str:
-    """The document's characters, one for one with cursor positions."""
-    raw = document.toRawText()
-    return re.sub("[\u2028\u2029\ufdd0\ufdd1]", "\n", raw).replace("\u00a0", " ")
-
-
-def _in_code(document: QTextDocument, position: int) -> bool:
-    cursor = QTextCursor(document)
-    cursor.setPosition(min(position + 1, max(0, document.characterCount() - 1)))
-    block = cursor.block()
-    return cursor.charFormat().fontFixedPitch() or bool(block.blockFormat().nonBreakableLines())
-
-
-def text_formulas(document: QTextDocument) -> tuple[str, list[Formula]]:
-    text = _raw_text(document)
-    return text, [f for f in find_formulas(text) if not _in_code(document, f.start)]
-
-
-def _lost_marker(fmt: QTextCharFormat) -> str:
-    """The Markdown emphasis Qt's writer would drop for this text. The writer goes by
-    the font actually resolved (QFontInfo), so a font with no italic or bold face (as
-    under Windows' offscreen platform) would save *run* as plain run."""
-    if QGuiApplication.instance() is None:
-        return ""  # No fonts to resolve without an application; nothing is lost.
-    info = QFontInfo(fmt.font())
-    italic = fmt.fontItalic() and not info.italic()
-    bold = fmt.fontWeight() >= QFont.Weight.Bold and not info.bold()
-    return "*" * (italic + 2 * bold)
-
-
-def _keep_emphasis(document: QTextDocument, mark: str) -> None:
-    """Write the emphasis the writer would drop as `mark` characters, one for each
-    asterisk, so the writer still wraps its lines exactly where it would."""
-    spans: list[tuple[int, int, str]] = []
-    block = document.begin()
-    while block.isValid():
-        if block.blockFormat().headingLevel() == 0 and not block.blockFormat().nonBreakableLines():
-            it = block.begin()
-            while not it.atEnd():
-                fragment = it.fragment()
-                fmt = fragment.charFormat()
-                marker = "" if fmt.fontFixedPitch() else _lost_marker(fmt)
-                text = fragment.text()
-                core = text.strip()
-                if marker and core and "\ufffc" not in core:
-                    start = fragment.position() + len(text) - len(text.lstrip())
-                    spans.append((start, start + len(core), marker))
-                it += 1
-        block = block.next()
-    for start, end, marker in reversed(spans):
-        token = mark * len(marker)
-        cursor = QTextCursor(document)
-        cursor.setPosition(start)
-        cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
-        plain = QTextCharFormat()
-        plain.setFontItalic(False)
-        plain.setFontWeight(QFont.Weight.Normal)
-        cursor.mergeCharFormat(plain)  # So no writer adds its own markers as well.
-        cursor.setPosition(end)
-        cursor.insertText(token)
-        cursor.setPosition(start)
-        cursor.insertText(token)
-
-
-def document_markdown(document: QTextDocument) -> str:
-    """The text box as Markdown, each formula written back exactly as shown. Qt's
-    Markdown writer would escape its backslashes and underscores."""
-    clone = document.clone()
-    text, formulas = text_formulas(clone)
-    protected = protect(text, formulas)
-    for index in reversed(range(len(formulas))):
-        formula = formulas[index]
-        cursor = QTextCursor(clone)
-        cursor.setPosition(formula.start)
-        cursor.setPosition(formula.end, QTextCursor.MoveMode.KeepAnchor)
-        cursor.insertText(protected.token(index))
-    mark = next((c for c in map(chr, range(0xF8FF, 0xF7FF, -1)) if c not in text), "")
-    if mark:  # A private-use character the text doesn't hold.
-        _keep_emphasis(clone, mark)
-    markdown = clone.toMarkdown(MARKDOWN)
-    if mark:
-        markdown = markdown.replace(mark, "*")
-    return protected.restore(markdown) if formulas else markdown
 
 
 ALLOWED = {
@@ -270,7 +180,7 @@ def reading_html(
     the seconds of a play link it accepts, or None; links it does not accept and all
     other links become plain text."""
     protected = protect(markdown)
-    document = QTextDocument()
+    document = OfflineDocument()  # Images are dropped below; never load them.
     document.setMarkdown(protected.text, MARKDOWN)
     parser = _Rebuild(seek or (lambda _href: None))
     parser.feed(document.toHtml())

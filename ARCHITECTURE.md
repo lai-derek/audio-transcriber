@@ -51,7 +51,10 @@ earlier one:
   complete result plus a history of earlier ones. Results for each cleanup level
   and notes style are saved, so switching between them is instant.
 - Typing in Transcript, Notes, or Summary saves the user's own copy, tied to the
-  AI result it was typed on.
+  AI result it was typed on. Notes and Summary keep the Markdown they were loaded
+  from (`desktop_markdown.py`): a save writes untouched paragraphs, headings and
+  list items byte for byte, patches the ones with typing in them, and writes new
+  ones fresh. Read renders the saved Markdown, not a regenerated copy.
 - Transcript and Notes blocks keep their source start and end times. The window
   starts each Transcript block, and puts under each Notes heading, a
   `[▶ 12:34](seek:754.20)` link the player follows. A heading's time is worked
@@ -173,7 +176,7 @@ Code is in [`src/audio_transcriber`](src/audio_transcriber).
 | Text | `cleanup.py` (Balanced rules), `dictionary.py`, `ai_cleanup.py` (text model, prompts, checks), `formatting.py` (notes), `summary.py` |
 | Output | `export.py` (text, Markdown, SRT, JSON) |
 | Models and updates | `acquisition.py`, `updates.py`, `update_helper.py` |
-| Desktop | `desktop.py` (launcher), `desktop_ui.py` (main window), `desktop_player.py`, `desktop_editing.py`, `desktop_versions.py`, `desktop_trash.py`, `desktop_storage.py`, `desktop_setup.py`, `desktop_worker.py` |
+| Desktop | `desktop.py` (launcher), `desktop_ui.py` (main window), `desktop_player.py`, `desktop_markdown.py` (Notes and Summary Markdown in the text box), `desktop_math.py` (reading view HTML), `desktop_editing.py`, `desktop_versions.py`, `desktop_trash.py`, `desktop_storage.py`, `desktop_setup.py`, `desktop_worker.py` |
 | Model processes | `resident.py`, `cli.py` (commands, also run inside the model process) |
 | Link import (prototype) | `link_import.py` (link checks, FFmpeg download, Chrome and Edge over a DevTools pipe), `desktop_link_import.py` |
 | Dictation | `desktop_dictation.py`, `dictation.py`, `dictation_speech.py`, `windows_dictation.py`, `insertion.py`, `config.py` |

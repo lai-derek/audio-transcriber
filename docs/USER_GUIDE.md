@@ -105,9 +105,13 @@ such as `$5` stays text. A Notes or Summary tab with a formula opens in **Read**
 which typesets the formulas offline with the bundled KaTeX. Choose **Edit** (or
 press **Ctrl+E**, or right-click and choose **Edit text**) to change the text: the
 text box shows each formula's LaTeX exactly as saved, and switching back and
-forth without typing changes nothing. A formula KaTeX can't read is shown as its
-source. Copying a selected formula in **Read** copies its LaTeX; **Copy all** and
-Markdown export keep the source. If the reading view can't start, the tab stays
+forth without typing changes nothing. Saving rewrites only what you typed: the
+rest of the Markdown, including code, tables, line breaks and escapes, stays
+exactly as it was. An image in the Markdown shows as its Markdown text and is
+never loaded. A formula KaTeX can't read is shown as its source. Copying a
+selected formula in **Read** copies its LaTeX; **Copy all** and Markdown export
+keep the source. Text and JSON exports of an edited copy hold the text as the
+app shows it, without Markdown's backslash escapes. If the reading view can't start, the tab stays
 in the text box with your text unchanged. For SRT subtitles, **Original**,
 **Words**, and **Edited** use the source segment times. A generated **Transcript**
 has approximate timing for whole passages. Notes, summaries, and typed copies
