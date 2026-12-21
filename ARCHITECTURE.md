@@ -69,6 +69,15 @@ earlier one:
   text and Markdown exports drop them (`formatting.strip_play_links`). JSON
   exports keep the block times, not the estimated heading or point times.
 - Deleting a lecture moves its whole folder to the Trash for 30 days.
+- History is kept forever unless the student chooses a period under Settings →
+  Storage (`retention.py`). Then the window deletes, at start-up and hourly,
+  non-current AI versions and their edited copies, and superseded copy and Edited
+  revisions, older than it, holding each lecture's job lock (and the edit lock)
+  while it does. The current version of each layer, the copy over it, the current
+  Edited revision, and any version a kept one was made from stay. Indexes change
+  first: `<layer>-user.json` stops listing a copy, and `edits/trimmed.json` names
+  where the Edited chain now stops, before files are removed, so a crash leaves only
+  unreferenced files for the next run.
 
 ## AI text steps
 
@@ -179,7 +188,7 @@ Code is in [`src/audio_transcriber`](src/audio_transcriber).
 
 | Area | Modules |
 |---|---|
-| Records and storage | `models.py` (records), `storage.py` (library, atomic writes, path checks), `editing.py` (Edited revisions), `versions.py` (saved AI results, user copies), `trash.py`, `reclaim.py` (freeing space) |
+| Records and storage | `models.py` (records), `storage.py` (library, atomic writes, path checks), `editing.py` (Edited revisions), `versions.py` (saved AI results, user copies), `retention.py` (deleting old history), `trash.py`, `reclaim.py` (freeing space) |
 | Speech | `media.py` (decoding), `chunking.py`, `checkpoint.py`, `engines.py` (sherpa-onnx and OpenVINO engines), `devices.py` (benchmarks), `pipeline.py` (`BatchRunner`) |
 | Text | `cleanup.py` (Balanced rules), `dictionary.py`, `ai_cleanup.py` (text model, prompts, checks), `formatting.py` (notes), `summary.py` |
 | Output | `export.py` (text, Markdown, SRT, JSON) |

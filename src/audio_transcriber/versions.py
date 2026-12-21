@@ -389,3 +389,28 @@ def discard_user_text(
     if remaining:
         value["other_copies"] = remaining
     atomic_json(path, value)
+
+
+def drop_user_copies(store: SessionStore, session_id: str, layer: str, revisions: set[str]) -> None:
+    """Stop indexing the active copies `revisions` in one atomic write, so their files can
+    be deleted afterwards without the index ever naming a missing file. When the copy the
+    index holds goes, the most recently edited remaining copy takes its place."""
+    path = _user_path(store, session_id, layer)
+    if not path.is_file():
+        return
+    value = _read_user_copy(path)
+    heads = _user_heads(path)
+    remaining = {base: rev for base, rev in heads.items() if rev not in revisions}
+    if len(remaining) == len(heads):
+        return
+    if not remaining:
+        path.unlink()
+        return
+    if value["revision_id"] in revisions:
+        copies = [_history_copy(path, layer, revision) for revision in remaining.values()]
+        value = max(copies, key=lambda copy: str(copy.get("created_at", "")))
+    value = {key: item for key, item in value.items() if key != "other_copies"}
+    others = {base: rev for base, rev in remaining.items() if rev != value["revision_id"]}
+    if others:
+        value["other_copies"] = others
+    atomic_json(path, value)

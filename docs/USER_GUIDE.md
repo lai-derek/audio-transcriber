@@ -89,7 +89,9 @@ brings back the AI's version, and **Revision history** shows earlier edits.
 If you regenerate a Transcript, Notes, or Summary you had edited, the new AI
 version is shown and your edited copy is kept. The details above the text say
 so: choose **Open my edited copy** to see and keep editing it, and **Show the
-newer AI version** to go back. Neither version is changed or removed.
+newer AI version** to go back. Neither version is changed or removed, unless
+you choose a period under **Delete old versions and edit history after** (see
+[Library, Trash, and storage](#library-trash-and-storage)).
 
 If your typing can't be saved, for example because the same lecture was changed
 from the command line or another window, or the disk is full, the app asks what
@@ -349,6 +351,26 @@ folder out of `%LOCALAPPDATA%\audio-transcriber`.
   - **Temporary transcription audio → Clear**: removes audio prepared for
     paused or stopped transcriptions. Resuming prepares it again.
   - **Browser cache → Clear**: keeps your sign-ins.
+  - **Earlier versions and edit history** shows the space taken by earlier AI
+    versions of Transcript, Notes, and Summary, your edited copies, and earlier
+    revisions of your edits. It grows slowly (a lecture's history is usually far
+    smaller than its recording).
+  - **Delete old versions and edit history after**: **Never** (the default), 7,
+    14, 30, or 90 days. Choosing a period, or a shorter one, first asks you to
+    confirm and says how many items and how much space it removes now; after
+    that the app checks at start-up and every hour. It deletes, once older than
+    the period: AI versions that are not the one shown (by when they were made),
+    your edited copies of those versions (by your last edit, together with the
+    version, so **Open my edited copy** is no longer offered for them), and
+    earlier revisions of your edited copies and of **Edited**. A copy you edited
+    within the period keeps the AI version it is based on.
+    It always keeps the version each Transcript, Notes, and Summary shows and
+    your edited copy of it, the current **Edited** transcript (**Revision
+    history** then says older revisions were removed), any version that a kept
+    one was made from, recordings, Original, and everything else that isn't
+    history. It skips a lecture while a job is working on it, while an AI step
+    is paused or it isn't finished, and while it has unsaved typing, and it
+    leaves the Trash to its own 30 days. Deleted versions can't be restored.
 - When you import a video, the app keeps only its audio. To keep the whole
   video, turn on **Settings → Keep video when importing**.
 - **Settings → Model folder…** stores models on another drive.

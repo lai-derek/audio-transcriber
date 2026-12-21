@@ -149,8 +149,8 @@ from .dictionary import WordSettings
 from .editing import (
     EditRevision,
     current_revision,
+    edit_history,
     load_revision,
-    revision_history,
     save_segment_edit,
     save_segment_edits,
 )
@@ -178,6 +178,7 @@ from .media import resolve_ffmpeg
 from .models import Segment, Session
 from .pipeline import RESUMABLE_STATUSES
 from .reclaim import folder_bytes, model_folders, remove_model
+from .retention import Cleanup, clean_history, parse_days
 from .storage import (
     SAFE_ID,
     SessionStore,
@@ -632,6 +633,9 @@ class LectureWindow(QMainWindow):
         self.hidden_in_tray = False
         self.dictation_tray: DictationTray | None = None
         self.tray_preference = settings.get("tray_dictation", "")
+        # Settings → Storage: delete old versions and edit history after this many days.
+        # None (Never) unless the student chose a period.
+        self.history_days = parse_days(settings.get("history_days", ""))
         self.setup_dialog: ModelDialog | None = None
         # Settings → AI features. Off: no AI steps, the AI model is neither loaded nor
         # downloaded, and earlier AI results stay readable.
@@ -1440,6 +1444,12 @@ class LectureWindow(QMainWindow):
         self.dictation_prune_timer.setInterval(DICTATION_PRUNE_MS)
         self.dictation_prune_timer.timeout.connect(self.prune_dictation)
         self.dictation_prune_timer.start()
+        # So do old versions and edit history, once a period is chosen (Settings → Storage).
+        self.prune_history()
+        self.history_prune_timer = QTimer(self)
+        self.history_prune_timer.setInterval(DICTATION_PRUNE_MS)
+        self.history_prune_timer.timeout.connect(self.prune_history)
+        self.history_prune_timer.start()
         self.refresh()
         for session_id, item in self.sessions.items():
             marker = self.store.session_dir(session_id) / "pending-ai.json"
@@ -1484,6 +1494,32 @@ class LectureWindow(QMainWindow):
         if removed and dictation is not None and not busy:
             dictation._refresh_history()
         return removed
+
+    def prune_history(self) -> Cleanup:
+        """Delete saved AI versions and edit history older than the Storage setting
+        (Never by default). Lectures a job or an unsaved draft uses are left alone."""
+        if self.history_days is None:
+            return Cleanup()
+        try:
+            result = clean_history(self.store, self.history_days, self._history_skip())
+        except OSError:
+            return Cleanup()  # Tried again within the hour.
+        if self.rendered is not None and self.rendered[0] in result.lectures and not self.dirty:
+            self.rendered_key = None  # An edited copy it offered may be gone.
+            self.show_selected()
+        return result
+
+    def _history_skip(self) -> set[str]:
+        busy = self._lectures_in_use()
+        if self.dirty and self.rendered is not None:
+            busy.add(self.rendered[0])
+        return busy
+
+    def set_history_days(self, days: int | None) -> Cleanup:
+        """Settings → Storage: save the period, then delete what is older than it now."""
+        self.history_days = days
+        self._save_settings()
+        return self.prune_history()
 
     @property
     def processing(self) -> bool:
@@ -2711,6 +2747,7 @@ class LectureWindow(QMainWindow):
                 "pending_setup_ai": " ".join(self.pending_setup_ai),
                 "link_browser": choice(self.link_browser),
                 "keep_video": "on" if self.keep_video_action.isChecked() else "off",
+                "history_days": str(self.history_days or "never"),
                 "model": self.model.currentData(),
                 "device": choice(self.device),
                 "text_size": str(self.text_size),
@@ -2763,6 +2800,9 @@ class LectureWindow(QMainWindow):
             ffmpeg=self.ffmpeg,
             in_use=self._lectures_in_use,
             release_recordings=self._release_recordings,
+            history_days=self.history_days,
+            set_history_days=self.set_history_days,
+            history_skip=self._history_skip,
             browser_in_use=lambda: (
                 "Finish or cancel the link import before clearing the browser cache."
                 if self.link_dialog is not None
@@ -5303,7 +5343,8 @@ class LectureWindow(QMainWindow):
         session_id = self.selected_id()
         if session_id:
             try:
-                RevisionHistoryDialog(revision_history(self.store, session_id)).exec()
+                records, trimmed = edit_history(self.store, session_id)
+                RevisionHistoryDialog(records, trimmed=trimmed).exec()
             except (OSError, ValueError, TypeError, KeyError) as error:
                 self.status.setText(f"Could not open history: {error}")
 

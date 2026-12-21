@@ -139,6 +139,21 @@ edits, and internal exports into **File → Trash**. It can be restored for 30 d
 expired items are removed when the app starts. **Empty Trash** permanently
 removes the deleted lectures immediately. Exported copies elsewhere remain separate.
 
+Earlier AI versions of each Transcript, Notes, and Summary, your edited copies of
+them, and earlier revisions of your edits are kept until you choose otherwise.
+**Settings → Storage → Delete old versions and edit history after** is
+**Never** by default; with 7, 14, 30, or 90 days chosen, the app permanently deletes
+(without the Trash) those that are older than the period, at start-up and every
+hour: AI versions that are not current (`ai-cleanup-history/`,
+`formatting-history/`, `summary-history/`), edited copies of them in
+`*-user-history/` (measured from the last edit, and only together with their AI
+version), and superseded revisions in `*-user-history/` and `edits/`. Always kept:
+the current version of each layer and the edited copy over it, the current Edited
+transcript, versions a kept one was made from, recordings, the Original and
+Transcript layers, and lectures that are busy, unfinished, or in the Trash. A
+history file that can't be read, a date that isn't certain, and anything reached
+through a link are left as they are.
+
 Quit the desktop app and ensure its worker has stopped before manually managing
 or backing up library files. Uninstalling keeps the library, including recordings,
 models, dictation history (still subject to its automatic deletion the next time

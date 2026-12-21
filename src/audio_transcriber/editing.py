@@ -16,6 +16,10 @@ from .models import InferenceProvenance, Segment, Transcript, utc_now
 from .storage import SessionStore, atomic_json, sha256_file
 
 POINTER = re.compile(r"edits/([a-f0-9]{32})\.json")
+REVISION = re.compile(r"[a-f0-9]{32}")
+# Where the revision chain stops after older revisions were deleted. It is written before
+# they are removed, so the history never runs into a missing file.
+TRIMMED = "trimmed.json"
 
 
 class EditError(ValueError):
@@ -128,19 +132,47 @@ def load_revision(
     )
 
 
-def revision_history(store: SessionStore, session_id: str) -> list[EditRevision]:
-    """Return the published revision chain; ignore uncommitted orphan files."""
-    result = []
+def trimmed_at(store: SessionStore, session_id: str) -> str | None:
+    """The revision where the history now stops because it and older revisions were
+    deleted (Settings → Storage), or None. "" when the record of it is damaged."""
+    path = store.session_dir(session_id) / "edits" / TRIMMED
+    if not path.exists():
+        return None
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+        revision = value["removed_from"]
+    except OSError, ValueError, TypeError, KeyError, RecursionError:
+        return ""
+    return revision if isinstance(revision, str) and REVISION.fullmatch(revision) else ""
+
+
+def edit_history(store: SessionStore, session_id: str) -> tuple[list[EditRevision], bool]:
+    """The published revision chain, newest first, and whether older revisions were
+    deleted. Uncommitted orphan files are ignored."""
+    result: list[EditRevision] = []
+    trimmed = trimmed_at(store, session_id)
     revision = current_revision(store, session_id)
     seen: set[str] = set()
     while revision is not None:
+        if result and revision == trimmed:
+            return result, True
         if revision in seen:
             raise EditError("Edit revision history contains a cycle")
         seen.add(revision)
-        record = load_revision(store, session_id, revision)
+        try:
+            record = load_revision(store, session_id, revision)
+        except FileNotFoundError:
+            if result and trimmed is not None:
+                return result, True  # Removed, and the record of where is damaged.
+            raise
         result.append(record)
         revision = record.parent
-    return result
+    return result, False
+
+
+def revision_history(store: SessionStore, session_id: str) -> list[EditRevision]:
+    """Return the published revision chain; ignore uncommitted orphan files."""
+    return edit_history(store, session_id)[0]
 
 
 def save_segment_edit(
