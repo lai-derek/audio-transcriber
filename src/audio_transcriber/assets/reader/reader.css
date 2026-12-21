@@ -8,7 +8,6 @@
   --highlight-text: #1f1f1f;
   --font-family: "Segoe UI", sans-serif;
   --font-size: 14px;
-  --reading-width: none;
 }
 html, body { margin: 0; padding: 0; background: var(--base); color: var(--text); }
 body {
@@ -17,7 +16,7 @@ body {
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
-main { padding: 6px 8px 24px 8px; max-width: var(--reading-width); }
+main { padding: 6px 8px 24px 8px; }
 ::selection { background: var(--highlight); color: var(--highlight-text); }
 p { margin: 0 0 12px 0; }
 h1, h2 { font-size: 1.2em; margin: 16px 0 8px 0; }
@@ -41,5 +40,4 @@ a.play:focus { outline: 1px dotted var(--link); }
   white-space: pre-wrap;
   color: var(--muted);
 }
-.summary main > p:first-child:not(:only-child) { font-size: 1.07em; }
 .summary p { line-height: 1.55; }

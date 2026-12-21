@@ -13,7 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QPoint, QPointF, Qt, Signal  # noqa: E402
-from PySide6.QtGui import QFont, QTextDocument, QWheelEvent  # noqa: E402
+from PySide6.QtGui import QFont, QTextDocument, QTextFormat, QWheelEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 from test_transcript_view import _create_synthetic_lecture, _write_derived  # noqa: E402
 
@@ -245,7 +245,15 @@ class FakeReadView(QWidget):
         self.overscroll = None
 
     def show_document(self, html, formulas, theme, *, zoom, scroll, summary, seek_allowed):
-        self.shown.append({"html": html, "formulas": formulas, "seek": seek_allowed})
+        self.shown.append(
+            {
+                "html": html,
+                "formulas": formulas,
+                "seek": seek_allowed,
+                "theme": theme,
+                "summary": summary,
+            }
+        )
         return len(self.shown)
 
     def clear_document(self):
@@ -353,6 +361,58 @@ def test_summary_without_formulas_opens_in_the_text_box_and_read_is_offered(app,
     assert not window.read_button.isVisibleTo(window)
 
 
+SUMMARY = (
+    "The lecture opens with how valves set the pressure in a pipe, and why each one "
+    "must be sized for the flow it carries.\n\n"
+    "Next it compares gate and globe valves, weighing cost against control.\n\n"
+    "- Gate valves open fully.\n"
+    "- Globe valves throttle well.\n\n"
+    "It closes with the budget vote set for Friday."
+)
+
+
+def test_every_summary_paragraph_has_one_size_and_uses_the_full_width(app, window, reading):
+    _create_synthetic_lecture(window.store, "lec-sum", "Summary sizes")
+    _write_derived(
+        window.store,
+        "lec-sum",
+        "summary",
+        SUMMARY,
+        {"revision_id": "sum-sizes", "source_layer": "formatted"},
+    )
+    window.refresh()
+    window.show()
+    window.resize(1400, 800)
+    window._show_layer("Summary")
+    settle(app)
+    document = window.transcript.document()
+    sizes = set()
+    paragraphs = 0
+    block = document.begin()
+    while block.isValid():
+        if block.text().strip():
+            paragraphs += 1
+            fragments = block.begin()
+            while not fragments.atEnd():
+                fmt = fragments.fragment().charFormat()
+                sizes.add(fmt.intProperty(QTextFormat.Property.FontSizeAdjustment))
+                fragments += 1
+            # The even line spacing and paragraph gaps stay.
+            assert block.blockFormat().lineHeight() == 112
+            assert block.blockFormat().bottomMargin() in (12, 6)
+        block = block.next()
+    assert paragraphs == 5 and sizes == {0}
+    margins = window.transcript.viewportMargins()
+    assert (margins.left(), margins.right()) == (0, 0)  # No narrow reading column.
+
+    window.toggle_reading()
+    shown = reading[0].shown[-1]
+    assert shown["summary"] is True
+    assert "--reading-width" not in shown["theme"]
+    window.set_text_size(21)  # A new size keeps the full width too.
+    assert window.transcript.viewportMargins().right() == 0
+
+
 def test_a_reading_view_failure_keeps_the_text_box_and_the_text(app, window, reading):
     _math_lecture(window)
     window.show()
@@ -420,5 +480,46 @@ def test_real_reading_view_typesets_offline_and_shows_bad_formulas_as_source(app
     loop.exec()
     body, typeset = json.loads(text[0])
     assert typeset == 5 and "\\frac{1}{" in body
+    view.close()
+    view.deleteLater()
+
+
+@pytest.mark.skipif(
+    os.environ.get("AUDIO_TRANSCRIBER_TEST_WEBENGINE") != "1",
+    reason="set AUDIO_TRANSCRIBER_TEST_WEBENGINE=1 to start Qt WebEngine",
+)
+def test_real_reading_view_shows_every_summary_paragraph_at_one_size_full_width(app):
+    from PySide6.QtCore import QEventLoop, QTimer
+
+    from audio_transcriber.desktop_reader import ReadView
+
+    view = ReadView()
+    view.resize(1400, 500)
+    view.show()
+    loop = QEventLoop()
+    view.rendered.connect(lambda ok, bad: loop.quit())
+    view.failed.connect(lambda message: loop.quit())
+    html, formulas = reading_html(SUMMARY + "\n\nAnd \\(\\phi\\) to end.")
+    view.show_document(
+        html, formulas, {}, zoom=1.0, scroll=0.0, summary=True, seek_allowed=lambda s: True
+    )
+    QTimer.singleShot(30000, loop.quit)
+    loop.exec()
+    found: list[str] = []
+    view.page().runJavaScript(
+        "JSON.stringify(["
+        "Array.from(document.querySelectorAll('main p, main li'),"
+        " e => getComputedStyle(e).fontSize),"
+        "getComputedStyle(document.querySelector('main')).maxWidth,"
+        "document.querySelector('main').getBoundingClientRect().width,"
+        "document.body.clientWidth])",
+        0,
+        lambda value: (found.append(value), loop.quit()),
+    )
+    QTimer.singleShot(30000, loop.quit)
+    loop.exec()
+    sizes, max_width, main_width, body_width = json.loads(found[0])
+    assert len(sizes) == 6 and len(set(sizes)) == 1
+    assert max_width == "none" and main_width == body_width
     view.close()
     view.deleteLater()

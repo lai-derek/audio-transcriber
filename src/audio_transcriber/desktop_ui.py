@@ -36,7 +36,6 @@ from PySide6.QtGui import (
     QKeySequence,
     QMouseEvent,
     QPalette,
-    QResizeEvent,
     QShortcut,
     QStandardItemModel,
     QTextBlockFormat,
@@ -330,33 +329,17 @@ def play_link_format(link: QTextCharFormat, palette: QPalette, href: str = "") -
 
 
 def space_summary(document: QTextDocument) -> None:
-    """Even line spacing for a summary's short paragraphs, and the first one a step larger
-    as the lead when more follow. Only formats are set, so typed copies, copying and
-    Markdown export keep the same text."""
-    blocks = []
+    """Even line spacing and paragraph gaps for a summary, every paragraph the same size.
+    Only formats are set, so typed copies, copying and Markdown export keep the same
+    text."""
     block = document.begin()
     while block.isValid():
-        blocks.append(block)
-        block = block.next()
-    lead = (
-        blocks[0]
-        if len(blocks) > 1
-        and blocks[0].textList() is None
-        and not blocks[0].blockFormat().headingLevel()
-        else None
-    )
-    for block in blocks:
         cursor = QTextCursor(block)
         spacing = block.blockFormat()
         spacing.setLineHeight(112, QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)
         spacing.setBottomMargin(12 if block.textList() is None else 6)
         cursor.setBlockFormat(spacing)
-    if lead is not None:
-        emphasis = QTextCharFormat()
-        emphasis.setProperty(QTextFormat.Property.FontSizeAdjustment, 1)
-        cursor = QTextCursor(lead)
-        cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
-        cursor.mergeCharFormat(emphasis)
+        block = block.next()
 
 
 def style_markdown(
@@ -456,28 +439,8 @@ class TranscriptBox(QTextEdit):
         self.over_link = False
         self.text_cursor_shape = Qt.CursorShape.IBeamCursor
         self.currentCharFormatChanged.connect(self._leave_link)
-        self.reading_chars = 0  # A summary keeps lines this many characters wide at most.
         # Scrolls the surrounding page once the text has reached its top or bottom.
         self.overscroll: Callable[[QWheelEvent], bool] | None = None
-
-    def set_reading_width(self, chars: int) -> None:
-        self.reading_chars = chars
-        self._fit_reading_width()
-
-    def _fit_reading_width(self) -> None:
-        """Keep the text in a left-aligned column on wide windows (such as the pop-out) so
-        lines stay easy to follow; narrow windows use the full width."""
-        side = 0
-        if self.reading_chars:
-            self.ensurePolished()  # The text size comes from the style sheet.
-            column = self.fontMetrics().averageCharWidth() * self.reading_chars
-            side = max(0, self.width() - self.verticalScrollBar().sizeHint().width() - column)
-        self.setViewportMargins(0, 0, side, 0)
-
-    def resizeEvent(self, event: QResizeEvent) -> None:
-        super().resizeEvent(event)
-        if self.reading_chars:
-            self._fit_reading_width()
 
     def play_link(self, position: QPoint) -> str:
         link = self.anchorAt(position)
@@ -2334,7 +2297,6 @@ class LectureWindow(QMainWindow):
     def set_text_size(self, size: int) -> None:
         self.text_size = max(10, min(32, size))
         self.transcript.setStyleSheet(f"QTextEdit {{ font-size: {self.text_size}px; }}")
-        self.transcript.set_reading_width(self.transcript.reading_chars)
         if self.read_view is not None:
             self.read_view.setZoomFactor(self.text_size / DEFAULT_TEXT_SIZE)
         percent = round(self.text_size * 100 / DEFAULT_TEXT_SIZE)
@@ -4560,7 +4522,6 @@ class LectureWindow(QMainWindow):
         self.rendered_ai_rev = ai_revision
         self.rendered_user_rev = user_revision
         self.transcript.setReadOnly(not self._editable(session, layer))
-        self.transcript.set_reading_width(72 if layer == "Summary" else 0)
         self._choose_reading(session, layer)
         self.cursor_segment = 0
         self.playing_segment = -1
@@ -4819,8 +4780,6 @@ class LectureWindow(QMainWindow):
         markdown = document_markdown(self.transcript.document())
         html, formulas = reading_html(markdown, link)
         theme = reading_theme(self.palette(), self.transcript.font().family(), DEFAULT_TEXT_SIZE)
-        if layer == "Summary":
-            theme["--reading-width"] = "72ch"
         view.show_document(
             html,
             formulas,
@@ -4851,8 +4810,6 @@ class LectureWindow(QMainWindow):
             theme = reading_theme(
                 self.palette(), self.transcript.font().family(), DEFAULT_TEXT_SIZE
             )
-            if self.rendered is not None and self.rendered[1] == "Summary":
-                theme["--reading-width"] = "72ch"
             self.read_view.set_theme(theme)
 
     def _show_segments(self, segments: Iterable[Segment]) -> None:
