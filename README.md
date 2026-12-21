@@ -18,7 +18,17 @@ After model setup, local files and dictation work offline.
 
 Drag in a recording or [import a lecture from Canvas](docs/USER_GUIDE.md#import-from-a-link).
 Edit the transcript, check the notes against the audio, and export as text,
-Markdown, subtitles, or JSON. You can also [dictate into other apps](docs/USER_GUIDE.md#live-dictation).
+Markdown, subtitles, or JSON.
+
+## Live dictation
+
+Enable global shortcuts in **Live dictation** and press **Ctrl+Alt+Space** to
+dictate into another app. Choose hold-to-talk or toggle mode, and keep
+dictation running in the tray with the main window closed.
+
+By default, AI cleanup is on in Word and Slack and off in VS Code and Windows
+Terminal. [Custom words and snippets](docs/USER_GUIDE.md#words-and-snippets)
+let you correct names and expand spoken shortcuts into saved text.
 
 ## On-device AI and performance
 
