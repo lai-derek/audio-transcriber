@@ -427,3 +427,70 @@ def test_low_space_blocks_download_before_ffmpeg_runs(tmp_path: Path, monkeypatc
     monkeypatch.setattr(li.shutil, "disk_usage", lambda _: SimpleNamespace(free=1024))
     with pytest.raises(li.LinkError, match="Not enough free space"):
         li.download_audio("ffmpeg", KALTURA, li.RequestHeaders(), tmp_path, "Lecture", 30)
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://www.youtube.com/watch?v=nCDOa63Jd6M&list=other",
+        "https://youtu.be/nCDOa63Jd6M?t=90",
+        "https://m.youtube.com/shorts/nCDOa63Jd6M",
+    ],
+)
+def test_single_youtube_video(link):
+    assert li.youtube_video(link) == "https://www.youtube.com/watch?v=nCDOa63Jd6M"
+
+
+def test_youtube_only_handles_single_videos():
+    assert li.youtube_video("https://youtube.com.example.org/watch?v=nCDOa63Jd6M") is None
+    assert li.youtube_video(KALTURA) is None
+    with pytest.raises(li.LinkError):
+        li.youtube_video("https://www.youtube.com/playlist?list=abc")
+
+
+def test_youtube_retry_uses_metadata_without_reusing_a_media_url(monkeypatch, tmp_path):
+    from subprocess import CompletedProcess
+
+    monkeypatch.setattr(li, "_youtube_helper", lambda _: tmp_path / "yt-dlp.exe")
+    video = "https://www.youtube.com/watch?v=nCDOa63Jd6M"
+
+    def run(args, *a, **kw):
+        assert "--skip-download" in args and args[-1] == video
+        return CompletedProcess(args, 0, b'{"title":"Lecture","duration":590}')
+
+    monkeypatch.setattr(li, "_run", run)
+    assert li.probe_youtube(video, threading.Event()) == li.ProbeResult(590, "Lecture")
+
+
+def test_youtube_rejects_partial_audio(monkeypatch, tmp_path):
+    from subprocess import CompletedProcess
+
+    monkeypatch.setattr(li, "_youtube_helper", lambda _: tmp_path / "yt-dlp.exe")
+
+    def run(args, *a, **kw):
+        Path(args[args.index("-o") + 1]).write_bytes(b"partial")
+        return CompletedProcess(args, 0, b'{"title":"Lecture","duration":590}')
+
+    monkeypatch.setattr(li, "_run", run)
+    monkeypatch.setattr(li, "saved_duration", lambda *a: 12)
+    folder = li.new_link_folder(tmp_path)
+    with pytest.raises(li.LinkError, match="incomplete"):
+        li.download_youtube("ffmpeg", "https://youtu.be/nCDOa63Jd6M", folder, threading.Event())
+    assert not li.pending_link_downloads(tmp_path)
+
+
+def test_youtube_helper_verifies_download_and_cache(monkeypatch, tmp_path):
+    import hashlib
+    import io
+
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    monkeypatch.setattr(li, "YT_SIZE", 4)
+    monkeypatch.setattr(li, "YT_SHA256", hashlib.sha256(b"good").hexdigest())
+    monkeypatch.setattr(li, "open_url", lambda url: io.BytesIO(b"good"))
+    helper = li._youtube_helper(threading.Event())
+    monkeypatch.setattr(li, "open_url", lambda url: io.BytesIO(b"fake"))
+    assert li._youtube_helper(threading.Event()) == helper
+    helper.write_bytes(b"fake")
+    with pytest.raises(li.LinkError, match="verification"):
+        li._youtube_helper(threading.Event())
+    assert not list(helper.parent.glob("*.part"))

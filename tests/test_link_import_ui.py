@@ -57,7 +57,6 @@ def test_direct_failure_prompt_explains_reason_names_browser_and_guides_playback
     assert browser.name in prompt
     assert "Sign in if asked" in prompt
     assert "Play" in prompt
-    assert "Leave the" in prompt and "open until the download finishes" in prompt
     assert "browser profile remembers your sign-in" in prompt
 
     assert not dialog.browser_button.isHidden()
@@ -106,11 +105,8 @@ def test_browser_fallback_keeps_next_step_visible_through_playback_and_selection
     assert browser.name in dialog.status.text()
     assert "Play" in dialog.status.text()
     assert not dialog.guidance.isHidden()
-    assert (
-        f"Leave the {browser.name} window open until the download finishes."
-        in dialog.guidance.text()
-    )
-    assert "select it and click Download and import" in dialog.guidance.text()
+    assert "Keep the browser open" in dialog.status.text()
+    assert "Click Refresh" in dialog.guidance.text()
     assert not dialog.list.isHidden()
 
     # After a recording is found, the next-step guidance stays visible alongside the list.
@@ -123,7 +119,7 @@ def test_browser_fallback_keeps_next_step_visible_through_playback_and_selection
     assert dialog.import_button.isEnabled()
     assert dialog.import_button.text() == "Download and import"
     assert not dialog.guidance.isHidden()
-    assert "select it and click Download and import" in dialog.guidance.text()
+    assert "Click Refresh" in dialog.guidance.text()
 
     dialog._browser_closed()
     assert dialog.guidance.isHidden()
@@ -133,7 +129,7 @@ def test_browser_fallback_keeps_next_step_visible_through_playback_and_selection
     assert closed_sessions == [True]
 
 
-def test_non_browser_direct_failure_offers_retry_without_browser_prompt(app, tmp_path, monkeypatch):
+def test_timeout_offers_browser_and_direct_retry(app, tmp_path, monkeypatch):
     started: list[str] = []
 
     def fake_start(self):
@@ -147,13 +143,12 @@ def test_non_browser_direct_failure_offers_retry_without_browser_prompt(app, tmp
     monkeypatch.setattr(
         dli.QMessageBox,
         "exec",
-        lambda *_: pytest.fail("Non-browser failure should not open browser prompt"),
+        lambda prompt: prompt.reject(),
     )
     dialog._direct_failed(LinkError("Could not reach the link: timed out", needs_browser=False))
 
     assert "timed out" in dialog.status.text()
-    assert dialog.guidance.isHidden()
-    assert dialog.browser_button.isHidden()
+    assert not dialog.browser_button.isHidden()
     assert not dialog.retry_button.isHidden()
 
     dialog.retry_button.click()
@@ -243,7 +238,8 @@ def test_direct_import_progress_retry_on_error_and_cancellation(app, tmp_path, m
     assert "Canceling download" in dialog.status.text()
     assert not dialog.cancel_button.isEnabled()
 
-    # Reset cancelled for error retry check.
+    # A browser-sourced download keeps the selected stream for retry.
+    dialog.browser_mode = True
     dialog.cancelled.clear()
     dialog.cancel_button.setEnabled(True)
     dialog._downloaded(
@@ -264,3 +260,87 @@ def test_direct_import_progress_retry_on_error_and_cancellation(app, tmp_path, m
     dialog._downloaded(entry, saved_file, None)
     assert imported_paths == [saved_file]
     assert dialog.result() == dli.QDialog.DialogCode.Accepted
+
+
+def test_refresh_rechecks_replayed_stream_and_ignores_old_probe(app, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(dli.LinkImportDialog, "_start_direct", lambda self: None)
+    dialog = dli.LinkImportDialog(None, "https://example.edu", "ffmpeg", tmp_path)
+    assert dialog.refresh_button.isHidden()
+    browser = SimpleNamespace(close=lambda: None)
+    dialog.browser = browser
+    jobs = []
+    monkeypatch.setattr(
+        dli.threading,
+        "Thread",
+        lambda **kw: SimpleNamespace(start=lambda: jobs.append(kw["target"])),
+    )
+    monkeypatch.setattr(dialog, "_later", lambda callback: callback())
+    monkeypatch.setattr(
+        dli, "probe_with_fallback", lambda *args: (ProbeResult(551, "Lecture"), RequestHeaders())
+    )
+    ad = Candidate("https://example.edu/ad", "media", RequestHeaders())
+    stream = Candidate("https://example.edu/video", "media", RequestHeaders())
+    dialog._usable(ad, ProbeResult(15, "Ad"))
+    assert "Click Refresh" in dialog.guidance.text()
+    dialog._candidate(stream)
+    dialog._candidate(ad)
+    dialog.refresh_button.click()
+    assert dialog.browser is browser and dialog.hint_timer.isActive()
+    assert dialog.list.count() == 0 and not dialog.import_button.isEnabled()
+    assert not dialog.to_probe
+    dialog._candidate(stream)
+    assert len(jobs) == 2
+    jobs[0]()
+    assert dialog.probing and not dialog.found
+    jobs[1]()
+    assert dialog.list.count() == 1 and dialog._selected().title == "Lecture"
+    dialog._browser_closed()
+    assert dialog.refresh_button.isHidden()
+    dialog.reject()
+
+
+def test_direct_download_failure_offers_browser(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(dli.LinkImportDialog, "_start_direct", lambda self: None)
+    monkeypatch.setattr(dli.QMessageBox, "exec", lambda prompt: prompt.reject())
+    dialog = dli.LinkImportDialog(None, "https://example.edu/lecture.mp4", "ffmpeg", tmp_path)
+    entry = dialog._usable(Candidate(dialog.link, "media", RequestHeaders()), ProbeResult(590))
+    dialog.downloading = entry
+    dialog._downloaded(entry, None, LinkError("Expired"))
+    assert not dialog.found and dialog.list.count() == 0
+    assert not dialog.retry_button.isHidden()
+    assert not dialog.browser_button.isHidden()
+    dialog.reject()
+
+
+def test_youtube_failure_opens_browser_and_refresh_resolves_again(app, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    video = "https://www.youtube.com/watch?v=jxstE6A_CYQ"
+    attempts = []
+
+    def fail(*args):
+        raise LinkError("YouTube download failed.")
+
+    def resolve(url, cancelled):
+        attempts.append(url)
+        return ProbeResult(550, "Lecture")
+
+    monkeypatch.setattr(dli, "download_youtube", fail)
+    monkeypatch.setattr(dli, "probe_youtube", resolve)
+    monkeypatch.setattr(dli, "find_browser", lambda choice: tmp_path / "browser.exe")
+    monkeypatch.setattr(dli, "BrowserSession", lambda *a, **kw: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(dli.QMessageBox, "exec", lambda prompt: prompt.defaultButton().click())
+    monkeypatch.setattr(dli, "probe_with_fallback", lambda *a: (ProbeResult(550), RequestHeaders()))
+    monkeypatch.setattr(dli.threading, "Thread", lambda **kw: SimpleNamespace(start=kw["target"]))
+    monkeypatch.setattr(dli.LinkImportDialog, "_later", lambda self, callback: callback())
+    dialog = dli.LinkImportDialog(None, video, "ffmpeg", tmp_path)
+    assert dialog.browser is not None and dialog.list.count() == 1
+    dialog._probed(
+        Candidate("https://example.org/cue", "media", RequestHeaders()), ProbeResult(0.5)
+    )
+    assert dialog.list.count() == 1 and dialog._selected().candidate.url == video
+    dialog.refresh_button.click()
+    assert attempts == [video, video] and dialog.list.count() == 1
+    dialog.reject()

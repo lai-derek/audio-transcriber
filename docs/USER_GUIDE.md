@@ -202,6 +202,11 @@ transcription needs it.
 a direct link to an audio or video file, or with a page that plays the
 recording, such as a Canvas or BruinLearn lecture page.
 
+For a public YouTube video, paste the individual video link. The first use
+downloads [yt-dlp](https://github.com/yt-dlp/yt-dlp) from GitHub (23 MB).
+The app verifies the download before use. Some videos require a compatible
+JavaScript runtime such as Node.js or may be unavailable.
+
 1. Click **Import from link…** and paste the address.
 2. Direct audio and video links start downloading automatically. If the app
    needs a browser, choose **Open Google Chrome** or **Open Microsoft Edge**.
@@ -214,6 +219,9 @@ To use Edge instead of Chrome, choose **Settings → Browser for link imports**.
 **Settings → Reset browser sign-in…** signs the app's browser out. If a
 download finishes but the import doesn't start, find it under **File →
 Pending link downloads…**.
+
+If the recording is missing, click **Refresh**, then press **Play** again.
+Refresh clears the results without closing the browser.
 
 Some players can't be saved this way, such as protected streaming services. If
 nothing appears in the list, use the player's own download button if it has one.

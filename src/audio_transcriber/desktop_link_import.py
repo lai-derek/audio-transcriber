@@ -38,10 +38,14 @@ from .link_import import (
     ProbeResult,
     RequestHeaders,
     download_audio,
+    download_youtube,
     find_browser,
     format_duration,
     new_link_folder,
     probe_with_fallback,
+    probe_youtube,
+    validate_link,
+    youtube_video,
 )
 
 NOTHING_FOUND_SECONDS = 15
@@ -81,6 +85,8 @@ class LinkImportDialog(QDialog):
         self.setWindowTitle("Import from link")
         self.resize(580, 340)
         self.link = link
+        self.browser_mode = False
+        self.video: str | None = None
         self.ffmpeg = ffmpeg
         self.data_dir = data_dir
         self.browser_choice = browser_choice or (lambda: LINK_BROWSERS[DEFAULT_LINK_BROWSER])
@@ -88,6 +94,7 @@ class LinkImportDialog(QDialog):
         self.seen: dict[tuple[str, RequestHeaders], tuple[str, ...]] = {}
         self.to_probe: deque[Candidate] = deque()
         self.probing = False
+        self.scan_cancelled = threading.Event()
         self.found: dict[tuple[str, ...], Recording] = {}
         self.downloading: Recording | None = None
         self.cancelled = threading.Event()
@@ -123,6 +130,10 @@ class LinkImportDialog(QDialog):
         self.retry_button.hide()
         self.retry_button.clicked.connect(self._start_direct)
         buttons.addWidget(self.retry_button)
+        self.refresh_button = QPushButton("Refresh")
+        self.refresh_button.hide()
+        self.refresh_button.clicked.connect(self._refresh)
+        buttons.addWidget(self.refresh_button)
         self.import_button = QPushButton("Download and import")
         self.import_button.hide()
         self.import_button.clicked.connect(self.confirm)
@@ -157,11 +168,31 @@ class LinkImportDialog(QDialog):
         self.guidance.hide()
         self.status.setText("Checking the link…")
 
+        try:
+            validate_link(self.link)
+        except LinkError as error:
+            self.status.setText(str(error))
+            return
+        try:
+            self.video = youtube_video(self.link)
+        except LinkError as error:
+            self._direct_failed(error)
+            return
+        if self.video:
+            video = self.video
+            self._download(
+                Recording(
+                    Candidate(video, "youtube", RequestHeaders(), "YouTube audio"),
+                    ProbeResult(0),
+                    QListWidgetItem(),
+                )
+            )
+            return
+
         def check() -> None:
-            candidate = Candidate(self.link, "media", RequestHeaders())
             try:
                 result, headers = probe_with_fallback(
-                    self.ffmpeg, self.link, candidate.headers, self.cancelled
+                    self.ffmpeg, self.link, RequestHeaders(), self.cancelled
                 )
             except LinkError as error:
                 self._later(partial(self._direct_failed, error))
@@ -171,12 +202,12 @@ class LinkImportDialog(QDialog):
 
         threading.Thread(target=check, daemon=True).start()
 
+    def _import_file(self, path: Path) -> None:
+        self._finish()
+        self.imported.emit(path)
+        self.accept()
+
     def _direct_failed(self, error: LinkError) -> None:
-        if not error.needs_browser:
-            self.guidance.hide()
-            self.status.setText(str(error))
-            self.retry_button.show()
-            return
         browser = self.browser_choice()
         self._sync_browser_button()
         self.status.setText(str(error))
@@ -185,9 +216,8 @@ class LinkImportDialog(QDialog):
         prompt.setTextFormat(Qt.TextFormat.PlainText)
         prompt.setText("We couldn't import audio directly from this link.")
         prompt.setInformativeText(
-            f"Open the page in {browser.name}. Sign in if asked, then press Play on the "
-            "recording you want to transcribe. Leave the browser window open until the "
-            "download finishes.\n\nThe app's browser profile remembers your sign-in."
+            f"Try {browser.name}? Sign in if asked, then press Play.\n"
+            "The app’s browser profile remembers your sign-in."
         )
         prompt.setDetailedText(str(error))
         open_button = prompt.addButton(f"Open {browser.name}", QMessageBox.ButtonRole.AcceptRole)
@@ -199,10 +229,7 @@ class LinkImportDialog(QDialog):
         else:
             self.browser_button.show()
             self.retry_button.show()
-            self.guidance.setText(
-                f"Click Open {browser.name} to sign in and press Play on the recording you want "
-                "to transcribe, or Check link again to retry direct import."
-            )
+            self.guidance.setText(f"Open {browser.name} or check the link again.")
             self.guidance.show()
 
     def _open_browser(self) -> None:
@@ -229,22 +256,39 @@ class LinkImportDialog(QDialog):
             self.status.setText(f"Could not open {choice.name}: {error}")
             self.browser_button.show()
             return
+        self.browser_mode = True
         self.seen.clear()
+        self.refresh_button.show()
         self.retry_button.hide()
         self.browser_button.hide()
         self.hint_timer.start()
-        self.status.setText(
-            f"{choice.name} is open. Sign in if asked, then press Play on the recording you want "
-            "to transcribe."
-        )
+        self.status.setText(f"Press Play in {choice.name}. Keep the browser open.")
         self._show_playback_guidance()
         self.list.show()
+        self._retry_video()
+
+    def _refresh(self) -> None:
+        if self.browser is None or self.downloading is not None:
+            return
+        self.scan_cancelled.set()
+        self.scan_cancelled = threading.Event()
+        self.probing = False
+        self.to_probe.clear()
+        self.seen.clear()
+        self.found.clear()
+        self.list.clear()
+        self._buttons()
+        self.hint_timer.start()
+        self.status.setText(f"Press Play again in {self._browser_name()}.")
+        self.guidance.hide()
+        self._retry_video()
+
+    def _retry_video(self) -> None:
+        if self.video:
+            self._candidate(Candidate(self.video, "youtube", RequestHeaders()))
 
     def _show_playback_guidance(self) -> None:
-        self.guidance.setText(
-            f"Leave the {self._browser_name()} window open until the download finishes.\n"
-            "When the recording appears below, select it and click Download and import."
-        )
+        self.guidance.setText("Missing a recording? Click Refresh, then press Play again.")
         self.guidance.show()
 
     def _candidate(self, candidate: Candidate) -> None:
@@ -262,23 +306,41 @@ class LinkImportDialog(QDialog):
         if not self.found and self.browser is not None:
             self.status.setText("Checking the recording stream…")
         candidate = self.to_probe.popleft()
+        scan = self.scan_cancelled
 
         def check() -> None:
             try:
-                result, headers = probe_with_fallback(
-                    self.ffmpeg, candidate.url, candidate.headers, self.cancelled
-                )
+                if candidate.kind == "youtube":
+                    result = probe_youtube(candidate.url, scan)
+                    headers = candidate.headers
+                else:
+                    result, headers = probe_with_fallback(
+                        self.ffmpeg, candidate.url, candidate.headers, scan
+                    )
             except LinkError as error:
-                self._later(partial(self._probed, candidate, None, str(error)))
+                self._later(partial(self._probed, candidate, None, str(error), scan=scan))
                 return
-            self._later(partial(self._probed, replace(candidate, headers=headers), result))
+            self._later(
+                partial(self._probed, replace(candidate, headers=headers), result, scan=scan)
+            )
 
         threading.Thread(target=check, daemon=True).start()
 
-    def _probed(self, candidate: Candidate, result: ProbeResult | None, error: str = "") -> None:
+    def _probed(
+        self,
+        candidate: Candidate,
+        result: ProbeResult | None,
+        error: str = "",
+        *,
+        scan: threading.Event | None = None,
+    ) -> None:
+        if scan is not None and scan.is_set():
+            return
         self.probing = False
         if result is not None:
-            self._usable(candidate, result)
+            # Ignore subsecond page sounds during a YouTube retry.
+            if not (self.video and candidate.kind == "media" and result.duration < 1):
+                self._usable(candidate, result)
         else:
             self.seen.pop((candidate.url, candidate.headers), None)
             if not self.found and not self.to_probe:
@@ -309,7 +371,7 @@ class LinkImportDialog(QDialog):
                 if not entry.error:
                     self._show_playback_guidance()
                 self.status.setText(
-                    "Recording ready below." if count == 1 else f"{count} recordings found below."
+                    "Recording ready." if count == 1 else f"{count} recordings found."
                 )
             else:
                 self.status.setText("Select the recording below and click Download and import.")
@@ -318,12 +380,8 @@ class LinkImportDialog(QDialog):
 
     def _nothing_found(self) -> None:
         if not self.found:
-            browser_name = self._browser_name()
-            self.status.setText(
-                f"No readable recording streams yet. Press Play on the recording in "
-                f"{browser_name}. If it keeps playing without appearing here, try the player's "
-                "download option."
-            )
+            self.status.setText("No recording found yet.")
+            self._show_playback_guidance()
 
     def _browser_closed(self) -> None:
         browser, self.browser = self.browser, None
@@ -364,6 +422,8 @@ class LinkImportDialog(QDialog):
             "Retry download" if selected and selected.error else "Download and import"
         )
         self.browser_button.setEnabled(available)
+        self.refresh_button.setVisible(self.browser is not None)
+        self.refresh_button.setEnabled(available)
 
     def confirm(self) -> None:
         entry = self._selected()
@@ -390,18 +450,21 @@ class LinkImportDialog(QDialog):
 
         def work() -> None:
             try:
-                path = download_audio(
-                    self.ffmpeg,
-                    candidate.url,
-                    candidate.headers,
-                    folder,
-                    title,
-                    result.duration,
-                    audio_kbps=result.audio_kbps,
-                    library_import=True,
-                    cancelled=self.cancelled,
-                    progress=report,
-                )
+                if candidate.kind == "youtube":
+                    path = download_youtube(self.ffmpeg, candidate.url, folder, self.cancelled)
+                else:
+                    path = download_audio(
+                        self.ffmpeg,
+                        candidate.url,
+                        candidate.headers,
+                        folder,
+                        title,
+                        result.duration,
+                        audio_kbps=result.audio_kbps,
+                        library_import=True,
+                        cancelled=self.cancelled,
+                        progress=report,
+                    )
             except LinkError as error:
                 shutil.rmtree(folder, ignore_errors=True)
                 self._later(partial(self._downloaded, entry, None, error))
@@ -424,10 +487,16 @@ class LinkImportDialog(QDialog):
                 shutil.rmtree(path.parent, ignore_errors=True)
             self.reject()
         elif path is not None:
-            self._finish()
-            self.imported.emit(path)
-            self.accept()
+            self._import_file(path)
         elif error is not None:
+            if not self.browser_mode:
+                self.progress.hide()
+                self.found.clear()
+                self.list.clear()
+                self.list.hide()
+                self._buttons()
+                self._direct_failed(error)
+                return
             entry.error = str(error)
             entry.show()
             self.progress.hide()
@@ -453,6 +522,7 @@ class LinkImportDialog(QDialog):
 
     def _finish(self) -> None:
         self.finished_flow = True
+        self.scan_cancelled.set()
         self.hint_timer.stop()
         self.to_probe.clear()
         browser, self.browser = self.browser, None

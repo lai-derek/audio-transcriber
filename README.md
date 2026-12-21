@@ -10,6 +10,12 @@ notes, and summaries on your Windows PC. No account required.
 [**Download for Windows x64**](https://github.com/lai-derek/audio-transcriber/releases/latest) ·
 [User guide](docs/USER_GUIDE.md) · [Privacy](PRIVACY.md)
 
+## Demo
+
+[![Import a lecture, review equations, and replay a passage](https://raw.githubusercontent.com/lai-derek/audio-transcriber/main/media/preview.gif)](https://github.com/lai-derek/audio-transcriber/blob/main/media/demo.mp4)
+
+[Full video with sound · 22 seconds](https://github.com/lai-derek/audio-transcriber/blob/main/media/demo.mp4) · [Lecture credit](https://github.com/lai-derek/audio-transcriber/blob/main/media/README.md)
+
 ## Get started
 
 Run the installer ending in `-windows-x64.exe`. [Windows may warn you](docs/USER_GUIDE.md#install-on-windows)
