@@ -187,9 +187,8 @@ for that); one recording. [Evidence](../host-validation/evidence/2026-12-18/repl
   32 GB laptop; available system memory stayed at 8.2 GiB or more with everyday
   apps open.
 - The lecture worker exited about 140 s after the job and memory fell to
-  0.06 GiB. The next import paid 11.4 s (11%) to reload both models, the
-  trade-off chosen in 0.9.1 for releasing about 5.5 GiB while idle. Below the 15%
-  threshold for a change, so none was made.
+  0.06 GiB. Releasing about 5.5 GiB while idle added 11.4 s (11%) to the
+  next import while both models reloaded.
 
 **Limits:** one run of each; GPU memory and the dictation speech worker are not
 counted. [Evidence](../host-validation/evidence/2026-12-18/in-app/README.md).

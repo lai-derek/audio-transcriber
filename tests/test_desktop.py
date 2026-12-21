@@ -2020,6 +2020,32 @@ def test_library_lines_rename_search_and_remembered_place(
     reopened.close()
 
 
+def test_original_tab_centers_playback_without_seeking(app, window, three_second_wav, monkeypatch):
+    from dataclasses import replace
+
+    window.show()
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    window.toggle_unclear(0)
+    assert window._layer() == "Edited"
+    raw = window.store.load_transcript(window.selected_id(), "raw")
+    segments = tuple(Segment(i / 50, (i + 1) / 50, f"Line {i}") for i in range(150))
+    monkeypatch.setattr(window.store, "load_transcript", lambda *_: replace(raw, segments=segments))
+    monkeypatch.setattr(window.player.player, "position", lambda: 2010)
+    seeks = []
+    window.player.seek = seeks.append
+    tabs = window.version_tabs
+    tabs.setCurrentIndex(next(i for i in range(tabs.count()) if tabs.tabData(i) == "Raw"))
+    app.processEvents()
+    box = window.transcript
+    assert box.textCursor().blockNumber() == 200
+    assert abs(box.cursorRect().center().y() - box.viewport().height() // 2) < 10
+    assert seeks == []
+    box.verticalScrollBar().setValue(0)
+    window._highlight_playing(2200)
+    assert box.verticalScrollBar().value() == 0
+
+
 def test_clicking_a_line_seeks_and_unclear_marker_toggles(app, window, three_second_wav):
     from PySide6.QtGui import QTextCursor
 

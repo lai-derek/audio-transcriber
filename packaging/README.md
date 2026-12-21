@@ -8,7 +8,7 @@ download through **Manage models**. See the [installed-app setup guide](../docs/
 
 The [October 4 check](../host-validation/evidence/2026-10-04/audio-transcriber-checkpoint/README.md)
 passed installed transcription/cleanup, model download, GUI workflows,
-reinstall, and uninstall on one Windows host. No binary release is published.
+reinstall, and uninstall on one Windows host.
 
 ## Build
 
@@ -137,9 +137,7 @@ hashes; a dirty tree needs committing before choosing the release tag's target.
 
 For a public release, use a merged revision with passing CI. Tag it `v<version>`
 using the version in the manifest, and attach all six listed files.
-The README and user guide send readers to the latest release's installer, so
-their install steps only work once a stable release is published. Do not put
-generated release attachments in Git.
+Keep generated release attachments out of Git.
 
 ## Automated build
 

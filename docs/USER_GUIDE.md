@@ -104,6 +104,9 @@ save, and whenever you switch lectures or versions, choose **Undo my edits**, or
 close the window with a draft that isn't saved. Nothing saved elsewhere is
 replaced.
 
+Switch to **Original** during playback to see the current passage highlighted.
+You can scroll freely while the recording continues.
+
 On **Original**, **Words**, or **Edited**, click a line to move the recording there. On
 **Transcript**, each passage starts with a small **▶ 12:34** link, and on **Notes**,
 each heading has one under it. Click it to play the recording from there. The
@@ -334,10 +337,8 @@ the app starts or during its hourly check. To change that, choose 7, 30, or 90
 days or **Never** under **Delete after** in the dictation window. **Clear
 history…** deletes every take. Deleted takes can't be restored.
 
-When you update from 0.5.0 or earlier, takes older than 30 days are deleted the first time the
-app opens, before you can change the setting. To keep them, copy their text from
-**Recovered text** before updating, or quit the app and copy the `dictation`
-folder out of `%LOCALAPPDATA%\audio-transcriber`.
+To back up dictation history, quit the app and copy the `dictation` folder
+from `%LOCALAPPDATA%\audio-transcriber` before the retention period expires.
 
 ## Library, Trash, and storage
 
