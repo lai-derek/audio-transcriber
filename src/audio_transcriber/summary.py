@@ -427,7 +427,8 @@ def unsupported_number(text: str, known: set[Decimal]) -> bool:
 
 def summary_review_message(transcript: Transcript) -> str:
     """Review message for a generated summary, including warnings saved by older versions."""
-    warnings = (transcript.transformation or {}).get("warnings", [])
+    metadata = transcript.transformation if isinstance(transcript.transformation, dict) else {}
+    warnings = metadata.get("warnings", [])
     if warnings == ["new-number"]:
         return "Summary review needed. Some numbers may differ from the transcript."
     if warnings or any(segment.uncertain for segment in transcript.segments):

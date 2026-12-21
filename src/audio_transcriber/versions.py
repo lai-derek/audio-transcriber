@@ -164,6 +164,11 @@ def _usable_info(revision_id: str, value: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("unusable source_revision_id")
     if not SAFE_ID.fullmatch(info.get("source_layer", "raw")):
         raise ValueError("unusable source_layer")
+    blocks = info.get("blocks")
+    if blocks is not None and (
+        not isinstance(blocks, list) or not all(isinstance(block, dict) for block in blocks)
+    ):
+        raise ValueError("unusable blocks")
     # Publishing it must leave a version the app can show.
     InferenceProvenance(**value["provenance"])
     if not all(isinstance(Segment(**s).text, str) for s in value["segments"]):

@@ -21,7 +21,7 @@ class ExportError(Exception):
 
 
 def plain_text(transcript: Transcript) -> str:
-    if transcript.transformation:
+    if isinstance(transcript.transformation, dict) and transcript.transformation:
         return "\n\n".join(s.text.strip() for s in transcript.segments if s.text.strip()) + "\n"
     return transcript.text + "\n"
 
@@ -70,7 +70,7 @@ def structured_json(transcript: Transcript, layer: str) -> str:
         "provenance": asdict(transcript.provenance),
         "segments": [asdict(segment) for segment in transcript.segments],
     }
-    if transcript.transformation:
+    if isinstance(transcript.transformation, dict) and transcript.transformation:
         value["transformation"] = transcript.transformation
     return json.dumps(value, indent=2, ensure_ascii=False) + "\n"
 
@@ -92,11 +92,11 @@ def render(transcript: Transcript, layer: str, fmt: str, title: str) -> str:
             f"- model: {transcript.provenance.model}\n"
             f"- actual device: {transcript.provenance.actual_device}\n"
         )
-        if transcript.transformation:
+        if isinstance(transcript.transformation, dict) and transcript.transformation:
             header += "- timing: source blocks; AI words are not individually aligned\n"
         if review:
             header += f"\n> **{review}**\n"
-        if transcript.transformation:
+        if isinstance(transcript.transformation, dict) and transcript.transformation:
             body = "\n\n".join(s.text for s in transcript.segments)
         else:
             body = "\n".join(
@@ -146,7 +146,11 @@ def prepare_export(
     if use_user_copy and layer in ("ai", "formatted", "summary"):
         from .versions import load_user_text
 
-        revision_id = (transcript.transformation or {}).get("revision_id")
+        revision_id = (
+            transcript.transformation.get("revision_id")
+            if isinstance(transcript.transformation, dict)
+            else None
+        )
         user = load_user_text(store, session_id, layer, based_on_revision=revision_id)
         if user is not None:
             return render_user_copy(store, session_id, layer, fmt, user)

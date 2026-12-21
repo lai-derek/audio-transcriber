@@ -4111,7 +4111,14 @@ class LectureWindow(QMainWindow):
                     ):
                         raise ValueError("invalid session metadata")
                     sessions[session.id] = session
-                except OSError, ValueError, TypeError, KeyError, AttributeError:
+                except (
+                    OSError,
+                    ValueError,
+                    TypeError,
+                    KeyError,
+                    AttributeError,
+                    RecursionError,
+                ):
                     errors += 1
         self.sessions = sessions
         target = selected
@@ -4384,7 +4391,10 @@ class LectureWindow(QMainWindow):
                         )
                     else:
                         text = "\n\n".join(segment.text for segment in transcript.segments)
-                    metadata = transcript.transformation or {}
+                    raw_metadata = transcript.transformation
+                    if raw_metadata is not None and not isinstance(raw_metadata, dict):
+                        raise ValueError("transcript metadata is damaged")
+                    metadata = raw_metadata if isinstance(raw_metadata, dict) else {}
                     cleaned = current_info(self.store, session.id, "ai")
                     if (
                         layer in ("Formatted", "Summary")
@@ -4394,6 +4404,10 @@ class LectureWindow(QMainWindow):
                     ):
                         lines.append("This version was made from an earlier cleanup.")
                     records = metadata.get("blocks", [])
+                    if not isinstance(records, list) or not all(
+                        isinstance(record, dict) for record in records
+                    ):
+                        raise ValueError("transcript block records are damaged")
                     retained = sum(bool(record.get("used_source")) for record in records)
                     provenance = transcript.provenance
                     if layer == "Formatted":
@@ -4453,8 +4467,16 @@ class LectureWindow(QMainWindow):
                     self.segment_starts = [s.start for s in transcript.segments]
                 if layer == "Edited":
                     lines.append("Edited by user; the original is kept.")
-            except (OSError, ValueError, TypeError, KeyError) as error:
-                message = f"Could not read transcript: {error}"
+            except (
+                OSError,
+                ValueError,
+                TypeError,
+                KeyError,
+                AttributeError,
+                RecursionError,
+            ) as err:
+                message = f"Could not read transcript: {err}"
+                lines = [message]
                 self._render(None, "", lambda: self.transcript.setPlainText(message))
         else:
             self._render(None, "", lambda: self.transcript.clear())
