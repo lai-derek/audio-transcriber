@@ -276,3 +276,45 @@ def test_the_desktop_and_the_command_line_take_turns(tmp_path, monkeypatch, tiny
         assert store.load_session(by_app).status == "ready"
     finally:
         window.close()
+
+
+def test_a_new_lecture_is_held_before_startup_recovery_can_see_it(
+    tmp_path, three_second_wav, monkeypatch
+):
+    """The app may start while the command line creates a lecture: recovery must not
+    mark that lecture interrupted."""
+    from audio_transcriber.engines import MockSpeechEngine
+
+    store = SessionStore(tmp_path / "library")
+    original = SessionStore.create_imported_session
+    recovered: list[list[str]] = []
+
+    def create_then_recover(self, session, source, note=None, on_folder=None):
+        result = original(self, session, source, note, on_folder)
+        recovered.append(store.recover_interrupted())  # The app starts in this gap.
+        return result
+
+    monkeypatch.setattr(SessionStore, "create_imported_session", create_then_recover)
+    session = BatchRunner(
+        store,
+        lambda _: MockSpeechEngine(),
+        [],
+        BatchOptions(model_id="mock", requested_device="CPU"),
+    ).run_new(three_second_wav)
+    assert recovered == [[]]
+    assert store.load_session(session.id).status == "ready"
+
+
+def test_a_failed_import_leaves_no_lecture_folder(tmp_path, monkeypatch):
+    from audio_transcriber.engines import MockSpeechEngine
+
+    store = SessionStore(tmp_path / "library")
+    runner = BatchRunner(
+        store,
+        lambda _: MockSpeechEngine(),
+        [],
+        BatchOptions(model_id="mock", requested_device="CPU"),
+    )
+    with pytest.raises(FileNotFoundError):
+        runner.run_new(tmp_path / "missing.wav")
+    assert not store.lectures.exists() or list(store.lectures.iterdir()) == []

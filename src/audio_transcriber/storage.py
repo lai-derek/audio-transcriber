@@ -8,7 +8,7 @@ import shutil
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
@@ -201,17 +201,29 @@ class SessionStore:
     # -- imported source preservation ------------------------------------------------
 
     def create_imported_session(
-        self, session: Session, source: Path, note: dict[str, Any] | None = None
+        self,
+        session: Session,
+        source: Path,
+        note: dict[str, Any] | None = None,
+        on_folder: Callable[[Path], None] | None = None,
     ) -> tuple[Path, str]:
         """Copy the original media into durable storage so moving or deleting the
         original can never break the session. Returns (copy path, sha-256).
 
-        `note` is saved with the copy's record, e.g. that only its audio was kept."""
+        `note` is saved with the copy's record, e.g. that only its audio was kept.
+        `on_folder` gets the new lecture folder before anything else is in it, so a job
+        can hold the lecture before its session.json makes it visible."""
         resolved = source.resolve()
         if not resolved.is_file():
             raise MediaMissing(resolved.name)
         directory = safe_child(self.lectures, session.id)
         directory.mkdir(parents=True, exist_ok=False)
+        if on_folder is not None:
+            try:
+                on_folder(directory)
+            except BaseException:
+                shutil.rmtree(directory, ignore_errors=True)
+                raise
         source_dir = directory / "source"
         source_dir.mkdir()
         copy_name = f"original{resolved.suffix.casefold()}"

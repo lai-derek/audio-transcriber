@@ -115,11 +115,13 @@ def start_transcription(
     store: SessionStore,
     source: Path,
     options: BatchOptions,
+    on_folder: Callable[[Path], None] | None = None,
 ) -> tuple[Session, str]:
     """Create a session, preserve the source, and return it ready to run.
 
     The settings a resume must match are saved from the start; the decoder is added
-    once the file has been read.
+    once the file has been read. `on_folder` gets the lecture folder before the
+    lecture is visible (see SessionStore.create_imported_session).
     """
     session_id = new_session_id()
     session = Session(
@@ -127,7 +129,7 @@ def start_transcription(
     )
     with tempfile.TemporaryDirectory(prefix="audio-transcriber-import-") as staging:
         kept, note = _import_copy(source, Path(staging), options)
-        _, fingerprint = store.create_imported_session(session, kept, note)
+        _, fingerprint = store.create_imported_session(session, kept, note, on_folder)
     return session, fingerprint
 
 
@@ -308,7 +310,10 @@ class BatchRunner:
 
     def _claim(self, session_id: str) -> AbstractContextManager[None]:
         """Hold the lecture for this job (LectureBusy if another job has it)."""
-        lock = lecture_job(self.store.session_dir(session_id))
+        return self._claim_folder(self.store.session_dir(session_id))
+
+    def _claim_folder(self, directory: Path) -> AbstractContextManager[None]:
+        lock = lecture_job(directory)
         if self.hold is None:
             return lock
         self.hold.enter_context(lock)
@@ -321,8 +326,26 @@ class BatchRunner:
         source: Path,
         previous_chunk: Callable[[ChunkWindow], ChunkResult | None] | None = None,
     ) -> Session:
-        session, fingerprint = start_transcription(self.store, source, self.options)
-        with self._claim(session.id):
+        # The lecture is held from the moment its folder exists, so the app starting in
+        # the meantime never takes the new lecture for an interrupted one.
+        claimed = ExitStack()
+        folders: list[Path] = []
+
+        def hold(directory: Path) -> None:
+            folders.append(directory)
+            claimed.enter_context(self._claim_folder(directory))
+
+        try:
+            session, fingerprint = start_transcription(
+                self.store, source, self.options, on_folder=hold
+            )
+        except BaseException:
+            claimed.close()
+            for directory in folders:  # Windows keeps a held lock file until released.
+                if not (directory / "session.json").exists():
+                    shutil.rmtree(directory, ignore_errors=True)
+            raise
+        with claimed:
             return self._run_new(session, fingerprint, source, previous_chunk)
 
     def _run_new(
