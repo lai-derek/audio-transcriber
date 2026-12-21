@@ -218,7 +218,9 @@ def test_export_freezes_layer_and_contents_before_save_dialog(window, tmp_path, 
     assert "A later edit." in load_user_text(window.store, session.id, "ai").text
 
 
-def test_undo_preserves_pending_typing_and_blocks_on_write_error(window, monkeypatch):
+def test_undo_preserves_pending_typing_and_blocks_on_write_error(
+    window, monkeypatch, keep_editing_drafts
+):
     session = _create_synthetic_lecture(window.store, "lec-undo", "Undo")
     window.refresh()
     window._show_layer("AI")
@@ -237,6 +239,7 @@ def test_undo_preserves_pending_typing_and_blocks_on_write_error(window, monkeyp
         window.revert_button.click()
         assert window.dirty and window.saved_label.text() == "Not saved"
         assert window.transcript.toPlainText() == "The latest correction."
+        assert keep_editing_drafts == ["Could not save your edits: disk full"]
     window.revert_button.click()
     assert not window.dirty and window.transcript.toPlainText() == original
     history = window.store.session_dir(session.id) / "ai-user-history"
@@ -405,7 +408,9 @@ def test_closing_popout_window_docks_back_without_losing_pane_or_edits(app, wind
     assert window.saved_label.text() == "Not saved"
 
 
-def test_unsaved_draft_blocks_tab_lecture_and_app_close_while_popped_out(app, window):
+def test_unsaved_draft_blocks_tab_lecture_and_app_close_while_popped_out(
+    app, window, keep_editing_drafts
+):
     _create_synthetic_lecture(
         window.store,
         "lec-one",
@@ -441,7 +446,8 @@ def test_unsaved_draft_blocks_tab_lecture_and_app_close_while_popped_out(app, wi
     draft = window.transcript.toPlainText()
     assert not window._save_edits()
 
-    # Switching tab, switching lecture, and closing main window are all blocked safely.
+    # Switching tab, switching lecture, and closing the main window each ask what to
+    # do with the draft; keeping on editing leaves everything in place.
     window.version_tabs.setCurrentIndex(1)
     assert window._layer() == "Raw"
     other_row = 1 - window.library.currentRow()
@@ -451,6 +457,7 @@ def test_unsaved_draft_blocks_tab_lecture_and_app_close_while_popped_out(app, wi
     assert window.popped_out
     assert window.popout_window.isVisible()
     assert window.transcript.toPlainText() == draft
+    assert len(keep_editing_drafts) == 3
 
 
 def test_popout_preserves_readonly_playback_search_copy_export_history_and_layers(

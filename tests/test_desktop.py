@@ -2864,7 +2864,9 @@ def test_pause_format_action_keeps_summary_followup(
 
 
 @pytest.mark.parametrize("action", ["tab", "lecture", "close", "summary", "cleanup", "format"])
-def test_unsavable_original_draft_stays_visible(app, window, three_second_wav, action):
+def test_unsavable_original_draft_stays_visible(
+    app, window, three_second_wav, action, keep_editing_drafts
+):
     from PySide6.QtGui import QTextCursor
 
     window.start_import(three_second_wav)
@@ -2902,12 +2904,14 @@ def test_unsavable_original_draft_stays_visible(app, window, three_second_wav, a
     assert window.transcript.toPlainText() == draft
     assert window.dirty and window.saved_label.text() == "Not saved"
     assert not window.busy
+    # The student was asked what to do with the draft, and chose to keep editing.
+    assert len(keep_editing_drafts) == 1 and "Not saved yet" in keep_editing_drafts[0]
     window.dirty = False  # The fixture can close without trying to save invalid layout.
 
 
 @pytest.mark.parametrize("save_fails", [False, True])
 def test_summary_published_during_edit_keeps_the_rendered_revision(
-    app, window, three_second_wav, tmp_path, monkeypatch, save_fails
+    app, window, three_second_wav, tmp_path, monkeypatch, save_fails, keep_editing_drafts
 ):
     from PySide6.QtGui import QTextCursor
 
@@ -3511,7 +3515,7 @@ def test_dictation_history_setting_and_clear_now(app, window, dictation, monkeyp
 
 
 def test_separator_draft_survives_navigation_export_and_save_failure(
-    app, window, three_second_wav, tmp_path, monkeypatch
+    app, window, three_second_wav, tmp_path, monkeypatch, keep_editing_drafts
 ):
     from PySide6.QtGui import QTextCursor
 
@@ -3548,6 +3552,7 @@ def test_separator_draft_survives_navigation_export_and_save_failure(
     assert not window.close()
     assert window.dirty and window.transcript.toPlainText() == draft
     assert not asked and not destination.exists()
+    assert len(keep_editing_drafts) == 3  # Export, the other lecture, and closing asked.
     assert not store.load_session(sid).edited_transcript
     corrected = draft.replace("First\nProfessor Okafor\n", "First Professor Okafor\n\n")
     window.transcript.setPlainText(corrected.replace("Second", "Corrected second"))
@@ -3772,3 +3777,70 @@ def test_export_filename_and_subtitle_timing(window, app, three_second_wav, tmp_
         "Physics Energy work - Transcript.srt",
         "Physics Energy work - Transcript (edited copy).txt",
     ]
+
+
+@pytest.mark.parametrize("layer", ["Summary", "Formatted", "AI"])
+def test_an_edited_copy_stays_reachable_after_regenerating(
+    app, window, three_second_wav, tmp_path, monkeypatch, layer
+):
+    from PySide6.QtGui import QTextCursor
+
+    from audio_transcriber.export import prepare_export
+    from audio_transcriber.versions import load_user_text, saved_results
+
+    stored = {"Summary": "summary", "Formatted": "formatted", "AI": "ai"}[layer]
+    use_fixture_model(monkeypatch, window, tmp_path, NOTES_FIXTURE)
+    install_cleanup_placeholder(window)
+    select(window.cleanup_style, "light")
+    select(window.format_style, "mixed")
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    session_id = window.selected_id()
+
+    def regenerate() -> None:
+        if layer == "Summary":
+            window.start_summary()
+        elif layer == "Formatted":
+            window.start_formatting("mixed")
+        else:
+            window.start_cleanup("light")
+        wait_finished(app, window)
+        window._show_layer(layer)
+
+    if layer == "Summary":
+        regenerate()  # Make a summary to edit.
+    window._show_layer(layer)
+    cursor = window.transcript.textCursor()
+    cursor.movePosition(QTextCursor.MoveOperation.End)
+    window.transcript.setTextCursor(cursor)
+    window.transcript.insertPlainText(" My own sentence.")
+    assert window._save_edits()
+    edited_on = window.rendered_ai_rev
+    regenerate()
+    newer = window.rendered_ai_rev
+    assert newer != edited_on
+    assert "My own sentence." not in window.transcript.toPlainText()
+    # The newer version says an edited copy exists and opens it on request.
+    assert "edited an earlier" in window.details.text()
+    assert window.other_copy_button.isVisibleTo(window)
+    assert window.other_copy_button.text() == "Open my edited copy"
+    window.other_copy_button.click()
+    assert "My own sentence." in window.transcript.toPlainText()
+    assert window.showing_copy and window.rendered_ai_rev == edited_on
+    exported = prepare_export(
+        window.store, session_id, stored, "text", based_on_revision=window.rendered_ai_rev
+    )
+    assert "My own sentence." in exported
+    # Typing in the opened copy saves to it; the newer AI version stays current.
+    window.transcript.insertPlainText(" More.")
+    assert window._save_edits()
+    copy = load_user_text(window.store, session_id, stored, based_on_revision=edited_on)
+    assert copy is not None and "More." in copy.text
+    assert load_user_text(window.store, session_id, stored, based_on_revision=newer) is None
+    revisions = {r.revision_id for r in saved_results(window.store, session_id, stored)}
+    assert {edited_on, newer} <= revisions  # Neither version is merged or deleted.
+    # And the newer AI version is one click away.
+    assert window.other_copy_button.text() == "Show the newer AI version"
+    window.other_copy_button.click()
+    assert window.rendered_ai_rev == newer and not window.showing_copy
+    assert "My own sentence." not in window.transcript.toPlainText()

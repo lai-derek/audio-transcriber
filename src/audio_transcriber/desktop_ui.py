@@ -182,8 +182,10 @@ from .storage import SAFE_ID, SessionStore, atomic_json, atomic_write, safe_chil
 from .summary import summary_review_message
 from .trash import BUSY_STATUSES, TRASH_DAYS, TrashError, empty_trash, trash_lecture
 from .versions import (
+    UserText,
     UserTextConflict,
     discard_user_text,
+    edited_revisions,
     load_user_text,
     save_user_text,
     saved_results,
@@ -1071,6 +1073,16 @@ class LectureWindow(QMainWindow):
         self.revert_button.clicked.connect(self.revert_edits)
         self.revert_button.hide()
         edit_controls.addWidget(self.revert_button)
+        # A copy typed on an earlier AI version stays one click from the newer version.
+        self.other_copy_button = QPushButton("Open my edited copy")
+        self.other_copy_button.setToolTip(
+            "Switch between your edited copy of an earlier AI version and the newer one. "
+            "Both are kept."
+        )
+        self.other_copy_button.clicked.connect(self.switch_edited_copy)
+        self.other_copy_button.hide()
+        edit_controls.addWidget(self.other_copy_button)
+        self.opened_copy: dict[tuple[str, str], str] = {}  # (lecture, version): AI revision
         edit_controls.addStretch(1)
         right.addLayout(edit_controls)
         self.transcript = TranscriptBox()
@@ -1090,10 +1102,16 @@ class LectureWindow(QMainWindow):
         # Notes and Summary: the Markdown shown, kept so saving rewrites only typing.
         self.loaded_markdown: LoadedMarkdown | None = None
         self.saved_markdown = ""  # What the shown version holds on disk now.
+        # A draft that cannot be saved: why, whether it conflicts with a change made
+        # elsewhere, and whether the student was already asked what to do with it.
+        self.save_problem = ""
+        self.save_conflict = False
+        self.draft_offered = False
+        self.resolving_draft = False
         self.save_timer = QTimer(self)
         self.save_timer.setSingleShot(True)
         self.save_timer.setInterval(1500)
-        self.save_timer.timeout.connect(self._save_edits)
+        self.save_timer.timeout.connect(self._autosave)
         self.transcript.textChanged.connect(self._text_edited)
         self.transcript.cursorPositionChanged.connect(self._cursor_moved)
         self.transcript.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -1974,7 +1992,7 @@ class LectureWindow(QMainWindow):
             if prompt.clickedButton() is not keep:
                 return True
             self.set_tray_dictation(True)
-        if self._save_edits():
+        if self._saved_or_resolved():
             self._hide_to_tray()
         elif self.popped_out and self.popout_window is not None:
             self.show_popout_window()
@@ -2100,7 +2118,7 @@ class LectureWindow(QMainWindow):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        if not self._save_edits():
+        if not self._saved_or_resolved():
             return
         self.background = [job for job in self.background if job[0] != session.id]
         self._update_background_label()
@@ -2587,7 +2605,7 @@ class LectureWindow(QMainWindow):
 
     def toggle_unclear(self, index: int) -> None:
         """Flip a line's "[unclear]" marker; saved as an Edited version like typing."""
-        if not self._save_edits():
+        if not self._saved_or_resolved():
             return
         session_id = self.selected_id()
         if session_id is None:
@@ -2933,7 +2951,7 @@ class LectureWindow(QMainWindow):
         session_id = self.selected_id()
         session = self.sessions.get(session_id or "")
         if self.failed_import and not self.resumable(session):
-            if not self.processing and self._save_edits():
+            if not self.processing and self._saved_or_resolved():
                 arguments = self.failed_import.copy()
                 model = self.model.currentData()
                 if model:
@@ -2941,7 +2959,7 @@ class LectureWindow(QMainWindow):
                 self.active_id = None
                 self._start(arguments)
             return
-        if session is None or not self.resumable(session) or not self._save_edits():
+        if session is None or not self.resumable(session) or not self._saved_or_resolved():
             return
         if session.status == "ready":
             # A paused AI step starts that step again; earlier versions are kept.
@@ -2971,7 +2989,7 @@ class LectureWindow(QMainWindow):
         session_id = self.selected_id()
         if self.processing or not session_id or not self.cleanup_action.isEnabled():
             return
-        if self._save_edits():
+        if self._saved_or_resolved():
             self._run_cleanup(session_id, style)
 
     def _applied_mode(self, session_id: str) -> str:
@@ -3030,7 +3048,7 @@ class LectureWindow(QMainWindow):
             return
         if style and not self.format_choices[style].isEnabled():
             return
-        if self._save_edits():
+        if self._saved_or_resolved():
             source, revision = self._generation_source(session_id)
             self._run_formatting(session_id, source, style, revision)
 
@@ -3172,7 +3190,7 @@ class LectureWindow(QMainWindow):
         session_id = self._ready_session()
         if session_id is None or not self.cleanup_action.isEnabled():
             return
-        if not self._save_edits():
+        if not self._saved_or_resolved():
             self._mark_choices()
             return
         current = current_info(self.store, session_id, "ai")
@@ -3210,7 +3228,7 @@ class LectureWindow(QMainWindow):
         session_id = self._ready_session()
         if session_id is None or not self.cleanup_action.isEnabled():
             return
-        if not self._save_edits():
+        if not self._saved_or_resolved():
             return
         self.redo_since[session_id] = datetime.now(UTC)
         self.background = [job for job in self.background if job[0] != session_id]
@@ -3230,7 +3248,7 @@ class LectureWindow(QMainWindow):
         session_id = self._ready_session()
         if session_id is None or not self.format_choices[style].isEnabled():
             return
-        if not self._save_edits():
+        if not self._saved_or_resolved():
             self._mark_choices()
             return
         source, revision = self._generation_source(session_id)
@@ -3263,7 +3281,7 @@ class LectureWindow(QMainWindow):
     def redo_selected(self) -> None:
         """Apply the selected mode, reusing compatible saved stages when possible."""
         session_id = self._ready_session()
-        if session_id is None or not self.cleanup_available or not self._save_edits():
+        if session_id is None or not self.cleanup_available or not self._saved_or_resolved():
             return
         mode = choice(self.cleanup_mode)
         current = current_info(self.store, session_id, "ai")
@@ -3509,7 +3527,7 @@ class LectureWindow(QMainWindow):
         session_id = self.selected_id()
         if self.processing or not session_id or not self.summary_action.isEnabled():
             return
-        if not self._save_edits():
+        if not self._saved_or_resolved():
             return
         self.active_id = session_id
         source, revision = self._generation_source(session_id)
@@ -4319,7 +4337,13 @@ class LectureWindow(QMainWindow):
 
     def show_selected(self, *_: object) -> None:
         # Typing not yet saved belongs to the version still in the box; save it first.
-        if not self._save_edits():
+        # If it cannot be saved and the student asked for another lecture or version,
+        # they choose what happens to the draft; otherwise the box stays as it is.
+        if not self._save_edits() and (
+            self.rendered is None
+            or (self.selected_id(), self._layer()) == self.rendered
+            or not self._resolve_draft(reload=False)
+        ):
             if self.rendered is not None:
                 session_id, layer = self.rendered
                 if self.selected_id() != session_id:
@@ -4343,6 +4367,7 @@ class LectureWindow(QMainWindow):
             self._render(None, "", lambda: self.transcript.clear())
             self.version_tabs.hide()
             self.revert_button.hide()
+            self.other_copy_button.hide()
             self.details.setText("Import audio or select a lecture from the library.")
             self.details.setToolTip("")
             self.shown_id = ""
@@ -4386,6 +4411,7 @@ class LectureWindow(QMainWindow):
                 else "Press Resume to continue processing."
             )
         mine = False
+        other_copy = ""  # "earlier": a copy of an earlier AI version; "newer": showing it.
         if session.status == "ready":
             self._offer_existing_layers(session)
             layer = self._layer()
@@ -4442,21 +4468,46 @@ class LectureWindow(QMainWindow):
                             + f"{provenance.model} on {provenance.actual_device}, from "
                             + SOURCE_NAMES.get(str(metadata.get("source_layer")), "Original")
                         )
-                    # The user's own copy is shown only over the AI version it was typed on.
+                    # The user's own copy is shown over the AI version it was typed on. A
+                    # copy of an earlier AI version of the same kind stays reachable.
                     ai_revision = metadata.get("revision_id")
-                    copy = load_user_text(
-                        self.store, session.id, USER_COPIES[layer], based_on_revision=ai_revision
-                    )
+                    shown_revision = ai_revision
+                    earlier = self._earlier_copies(session.id, layer, ai_revision)
+                    opened = self.opened_copy.get((session.id, layer))
+                    copy: UserText | None
+                    if opened in earlier:
+                        copy = earlier[opened]
+                        shown_revision = opened
+                        other_copy = "newer"
+                    else:
+                        self.opened_copy.pop((session.id, layer), None)
+                        copy = load_user_text(
+                            self.store,
+                            session.id,
+                            USER_COPIES[layer],
+                            based_on_revision=ai_revision,
+                        )
+                        other_copy = "earlier" if earlier else ""
                     if copy is not None:
                         # Copies typed over older summaries kept their play links; they
                         # stay saved but are not shown.
                         text = strip_play_links(copy.text) if layer == "Summary" else copy.text
                         mine = True
-                        lines.append("Showing your edited copy.")
+                        lines.append(
+                            "Showing your edited copy of an earlier AI version. The newer "
+                            "AI version is kept."
+                            if other_copy == "newer"
+                            else "Showing your edited copy."
+                        )
                     elif retained:
                         lines.append(
                             f"{retained} part(s) kept the original text after a check failed. "
                             "Review them against the Original tab."
+                        )
+                    if other_copy == "earlier":
+                        lines.append(
+                            "You edited an earlier AI version of this; your edited copy is "
+                            "kept. Open my edited copy shows it again."
                         )
                     if (
                         layer == "Summary"
@@ -4473,7 +4524,7 @@ class LectureWindow(QMainWindow):
                         session,
                         layer,
                         lambda: fill(text),
-                        ai_revision=ai_revision,
+                        ai_revision=shown_revision,
                         user_revision=copy.revision_id if copy else None,
                     )
                 else:
@@ -4497,6 +4548,10 @@ class LectureWindow(QMainWindow):
             self.version_tabs.hide()
         self.revert_button.setVisible(mine)
         self.showing_copy = mine
+        self.other_copy_button.setText(
+            "Show the newer AI version" if other_copy == "newer" else "Open my edited copy"
+        )
+        self.other_copy_button.setVisible(bool(other_copy))
         self.details.setText("\n".join(lines))
         self.details.setToolTip("\n".join(technical))
         self._buttons()
@@ -4562,6 +4617,7 @@ class LectureWindow(QMainWindow):
             # Replacing the document keeps the old scroll position; start at the top.
             self.transcript.moveCursor(QTextCursor.MoveOperation.Start)
             self.dirty = False
+            self.draft_offered = False
         finally:
             self.rendering = False
         self.rendered_key = key
@@ -4592,6 +4648,7 @@ class LectureWindow(QMainWindow):
             return True
         session_id, layer = self.rendered
         self.dirty = False
+        self.save_conflict = False
         try:
             if layer in USER_COPIES:
                 text = (
@@ -4620,16 +4677,20 @@ class LectureWindow(QMainWindow):
                 if not self._save_segment_edits(session_id, layer):
                     self.dirty = True
                     self.saved_label.setText("Not saved")
+                    self.save_problem = self.status.text()
                     return False
                 session = self.sessions.get(session_id)
                 if session is not None and self.rendered == (session_id, layer):
                     # The box already shows what was saved: no reload, cursor stays put.
                     self.rendered_key = (session_id, layer, self._version_stamp(session, layer))
             self.saved_label.setText("Saved")
+            self.save_problem = ""
+            self.draft_offered = False
             if self.pending_setup_ai:
                 QTimer.singleShot(0, self._next_import)
             return True
         except UserTextConflict:
+            self.save_conflict = True
             self.status.setText(
                 "The saved copy was changed elsewhere. Your unsaved typing is still in this tab."
             )
@@ -4637,16 +4698,131 @@ class LectureWindow(QMainWindow):
             self.status.setText(f"Could not save your edits: {error}")
         self.dirty = True  # Try again on the next pause in typing.
         self.saved_label.setText("Not saved")
+        self.save_problem = self.status.text()
         return False
+
+    def _autosave(self) -> None:
+        """The pause after typing: save, and ask once what to do with a draft that a
+        change made elsewhere keeps from being saved."""
+        if not self._save_edits() and self.save_conflict and not self.draft_offered:
+            self._resolve_draft()
+
+    def _saved_or_resolved(self, reload: bool = True) -> bool:
+        """Before leaving the box or acting on the lecture: save, or let the student say
+        what happens to a draft that cannot be saved. True once nothing unsaved is left."""
+        return self._save_edits() or self._resolve_draft(reload)
+
+    def _draft_text(self) -> tuple[str, str]:
+        """The unsaved draft as text, and its file extension."""
+        layer = self.rendered[1] if self.rendered else ""
+        if layer == "AI":
+            return strip_play_links(self.transcript.linked_text()), "txt"
+        if layer in USER_COPIES:
+            return strip_play_links(self._current_markdown()), "md"
+        return self.transcript.toPlainText(), "txt"
+
+    def _ask_about_draft(self, message: str) -> str:
+        """The student's choice for a draft that cannot be saved: "file", "copy",
+        "discard" or "stay"."""
+        box = QMessageBox(self._active_view_parent())
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Your edits are not saved")
+        box.setText(message)
+        box.setInformativeText(
+            "Your typing is still in the text box. Save it as a file or copy it, or "
+            "discard it and show the saved version. Nothing saved elsewhere is replaced."
+        )
+        keep = box.addButton("Save my draft as a file…", QMessageBox.ButtonRole.AcceptRole)
+        copy = box.addButton("Copy my draft", QMessageBox.ButtonRole.ActionRole)
+        discard = box.addButton(
+            "Discard my draft and reload", QMessageBox.ButtonRole.DestructiveRole
+        )
+        stay = box.addButton("Keep editing", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(keep)
+        box.setEscapeButton(stay)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is keep:
+            return "file"
+        if clicked is copy:
+            return "copy"
+        if clicked is discard:
+            return "discard"
+        return "stay"
+
+    def _save_draft_file(self) -> Path | None:
+        """Write the draft to a file the student picks outside the library."""
+        text, suffix = self._draft_text()
+        session_id, layer = self.rendered or ("", "")
+        session = self.sessions.get(session_id)
+        title = safe_filename(display_title(session.title) if session else "", "Lecture")
+        version = VERSION_TABS.get(layer, "Transcript")
+        file, _ = QFileDialog.getSaveFileName(
+            self._active_view_parent(),
+            "Save your draft",
+            f"{title} - {version} draft.{suffix}",
+            f"{suffix} (*.{suffix})",
+        )
+        if not file:
+            return None
+        path = Path(file)
+        try:
+            if path.resolve().is_relative_to(self.store.data_dir.resolve()):
+                raise ValueError("choose a folder outside the library, which the app manages")
+            atomic_write(path, text.encode("utf-8"))
+        except (OSError, ValueError, RuntimeError) as error:
+            QMessageBox.warning(self._active_view_parent(), "Draft not saved", str(error))
+            return None
+        return path
+
+    def _resolve_draft(self, reload: bool = True) -> bool:
+        """Offer the choices for a draft that cannot be saved. True when the draft is
+        safe in a file or discarded (and the saved version is shown again unless
+        `reload` is False); False when the student keeps editing."""
+        if self.rendered is None or not self.dirty:
+            return True
+        if self.resolving_draft:
+            return False  # Already asking; a refresh meanwhile changes nothing.
+        self.resolving_draft = True
+        self.draft_offered = True
+        self.save_timer.stop()
+        message = self.save_problem or "Your edits could not be saved."
+        try:
+            while True:
+                answer = self._ask_about_draft(message)
+                if answer == "copy":
+                    QApplication.clipboard().setText(self._draft_text()[0])
+                    message = f"Your draft is copied. {self.save_problem}".strip()
+                    continue
+                if answer == "file":
+                    path = self._save_draft_file()
+                    if path is None:
+                        continue
+                    note = f"Your draft is saved as {path}."
+                elif answer == "discard":
+                    note = "Your draft was discarded."
+                else:
+                    return False
+                break
+        finally:
+            self.resolving_draft = False
+        desktop_log.info("Unsaved draft resolved: %s", answer)
+        self.dirty = False
+        self.save_problem = ""
+        self.save_conflict = False
+        self.rendered_key = None  # Shown again from what is saved.
+        if reload:
+            self.show_selected()
+        self.status.setText(f"{note} Showing the saved version.")
+        return True
 
     def _save_segment_edits(self, session_id: str, layer: str) -> bool:
         """Original and Edited keep one paragraph per time stamp; save each changed line."""
         expected = current_revision(self.store, session_id)
         session = self.store.load_session(session_id)
         if self.rendered_key != (session_id, layer, self._version_stamp(session, layer)):
-            self.status.setText(
-                "The saved transcript changed elsewhere. Copy your draft before reloading."
-            )
+            self.save_conflict = True
+            self.status.setText("The saved transcript was changed elsewhere.")
             return False
         transcript = self.store.load_transcript(session_id, layer.lower())
         segments = transcript.segments
@@ -4700,7 +4876,12 @@ class LectureWindow(QMainWindow):
         """Show the AI's version again; the user's copy stays in its history."""
         if self.rendered is None or self.rendered[1] not in USER_COPIES:
             return
-        if not self._save_edits() or self.rendered_user_rev is None:
+        if not self._save_edits():
+            # The student chooses what happens to the draft; nothing is undone now, as
+            # the version shown afterwards may be a change made elsewhere.
+            self._resolve_draft()
+            return
+        if self.rendered_user_rev is None:
             return
         session_id, layer = self.rendered
         try:
@@ -4714,6 +4895,65 @@ class LectureWindow(QMainWindow):
         self.rendered_key = None
         self.show_selected()
         self.status.setText("Showing the AI version again. Your edits are kept in history.")
+
+    def _earlier_copies(
+        self, session_id: str, layer: str, ai_revision: str | None
+    ) -> dict[str, UserText]:
+        """Edited copies typed on other AI versions of the same kind (cleanup level and
+        recording type, or notes or summary style) as the one shown, by AI revision."""
+        stored = USER_COPIES[layer]
+        try:
+            edited = [
+                rev
+                for rev in edited_revisions(self.store, session_id, stored)
+                if rev and rev != ai_revision
+            ]
+            if not edited or not ai_revision:
+                return {}
+            results = {r.revision_id: r for r in saved_results(self.store, session_id, stored)}
+        except CleanupError, OSError, ValueError, TypeError, KeyError:
+            return {}
+        current = results.get(ai_revision)
+        if current is None:
+            return {}
+        found: dict[str, UserText] = {}
+        for revision in edited:
+            result = results.get(revision)
+            if (
+                revision == ai_revision
+                or result is None
+                or (result.style or "") != (current.style or "")
+                or (layer == "AI" and result.mode != current.mode)
+            ):
+                continue
+            try:
+                copy = load_user_text(self.store, session_id, stored, based_on_revision=revision)
+            except CleanupError, OSError, ValueError, TypeError, KeyError:
+                continue
+            if copy is not None:
+                found[revision] = copy
+        # The most recently edited copy is the one offered.
+        newest = sorted(found.values(), key=lambda copy: copy.created_at, reverse=True)
+        return {copy.based_on_revision or "": copy for copy in newest[:1]}
+
+    def switch_edited_copy(self) -> None:
+        """Open the edited copy of an earlier AI version, or go back to the newer one."""
+        if self.rendered is None or self.rendered[1] not in USER_COPIES:
+            return
+        if not self._saved_or_resolved():
+            return
+        session_id, layer = self.rendered
+        key = (session_id, layer)
+        if key in self.opened_copy:
+            del self.opened_copy[key]
+        else:
+            info = current_info(self.store, session_id, USER_COPIES[layer])
+            earlier = self._earlier_copies(session_id, layer, info.get("revision_id"))
+            if not earlier:
+                return
+            self.opened_copy[key] = next(iter(earlier))
+        self.rendered_key = None
+        self.show_selected()
 
     def _show_markdown(self, text: str, summary: bool = False) -> None:
         """Notes and summaries (see style_markdown), with the Markdown kept so saving
@@ -5004,7 +5244,7 @@ class LectureWindow(QMainWindow):
         session_id = self.selected_id()
         if self.processing or session_id is None or not self.edit_button.isEnabled():
             return
-        if not self._save_edits():
+        if not self._saved_or_resolved():
             return
         try:
             layer = self._layer().lower()
@@ -5048,7 +5288,7 @@ class LectureWindow(QMainWindow):
         session_id = self.selected_id()
         if not session_id:
             return
-        if not self._save_edits():
+        if not self._saved_or_resolved():
             return
         fmt = choice(self.export_format)
         if not self.export_actions[fmt].isEnabled():
@@ -5060,7 +5300,14 @@ class LectureWindow(QMainWindow):
         if self.showing_copy:
             version += " (edited copy)"
         try:
-            content = prepare_export(self.store, session_id, layer.lower(), fmt)
+            content = prepare_export(
+                self.store,
+                session_id,
+                layer.lower(),
+                fmt,
+                # The edited copy shown, even one typed on an earlier AI version.
+                based_on_revision=self.rendered_ai_rev if self.showing_copy else False,
+            )
         except (OSError, ValueError, RuntimeError, ExportError, KeyError, TypeError) as error:
             QMessageBox.warning(self._active_view_parent(), "Export failed", str(error))
             return
@@ -5082,7 +5329,7 @@ class LectureWindow(QMainWindow):
         if event.spontaneous() and not self.exiting and self._tray_close_requested():
             event.ignore()
             return
-        if not self._save_edits():
+        if not self._saved_or_resolved(reload=False):
             self.closing = False
             self.exiting = False
             if self.popped_out and self.popout_window is not None:

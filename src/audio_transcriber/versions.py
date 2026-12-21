@@ -278,6 +278,12 @@ def _user_heads(path: Path) -> dict[str, str]:
     return heads
 
 
+def edited_revisions(store: SessionStore, session_id: str, layer: str) -> list[str]:
+    """The AI versions of `layer` that have an active user copy ("" for a copy of a
+    result that recorded no revision)."""
+    return list(_user_heads(_user_path(store, session_id, layer)))
+
+
 def _history_copy(path: Path, layer: str, revision: str) -> dict[str, Any]:
     if not isinstance(revision, str) or not SAFE_ID.fullmatch(revision):
         raise ValueError("invalid edited copy revision")

@@ -86,6 +86,20 @@ notes directly from Edited. Corrections to a generated Transcript, Notes, or
 Summary are separate copies and only change that document. **Undo my edits**
 brings back the AI's version, and **Revision history** shows earlier edits.
 
+If you regenerate a Transcript, Notes, or Summary you had edited, the new AI
+version is shown and your edited copy is kept. The details above the text say
+so: choose **Open my edited copy** to see and keep editing it, and **Show the
+newer AI version** to go back. Neither version is changed or removed.
+
+If your typing can't be saved, for example because the same lecture was changed
+from the command line or another window, or the disk is full, the app asks what
+to do with your draft: **Save my draft as a file…** (anywhere outside the
+library), **Copy my draft**, **Discard my draft and reload** to show what is
+saved, or **Keep editing**. It asks as soon as a change made elsewhere stops the
+save, and whenever you switch lectures or versions, choose **Undo my edits**, or
+close the window with a draft that isn't saved. Nothing saved elsewhere is
+replaced.
+
 On **Original**, **Words**, or **Edited**, click a line to move the recording there. On
 **Transcript**, each passage starts with a small **▶ 12:34** link, and on **Notes**,
 each heading has one under it. Click it to play the recording from there. The

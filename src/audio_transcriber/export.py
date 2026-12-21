@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from .formatting import strip_play_links
 from .math_text import without_escapes
@@ -133,9 +133,17 @@ def write_export(
 
 
 def prepare_export(
-    store: Any, session_id: str, layer: str, fmt: str, *, use_user_copy: bool = True
+    store: Any,
+    session_id: str,
+    layer: str,
+    fmt: str,
+    *,
+    use_user_copy: bool = True,
+    based_on_revision: str | None | Literal[False] = False,
 ) -> str:
-    """Freeze the selected version before a save dialog can yield to other events."""
+    """Freeze the selected version before a save dialog can yield to other events. A
+    user copy is the one typed on the current AI version, or on `based_on_revision`
+    (an earlier AI version whose copy the window shows)."""
     revision = None
     if layer == "edited":
         from .editing import load_revision
@@ -152,6 +160,8 @@ def prepare_export(
             if isinstance(transcript.transformation, dict)
             else None
         )
+        if based_on_revision is not False:
+            revision_id = based_on_revision
         user = load_user_text(store, session_id, layer, based_on_revision=revision_id)
         if user is not None:
             return render_user_copy(store, session_id, layer, fmt, user)
