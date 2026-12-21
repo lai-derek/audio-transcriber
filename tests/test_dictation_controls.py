@@ -49,6 +49,8 @@ class FakeInput:
     def register(self, ident: int, hotkey: Hotkey) -> None:
         if self.refuse_all or hotkey in self.refuse:
             raise OSError("Shortcut is unavailable or already in use. Choose another shortcut.")
+        if any(other != ident and bound == hotkey for other, bound in self.registered.items()):
+            raise OSError("Shortcut is unavailable or already in use. Choose another shortcut.")
         self.registered[ident] = hotkey
 
     def unregister(self, ident: int) -> None:
@@ -104,7 +106,7 @@ def press(field, key, modifiers=Qt.KeyboardModifier.NoModifier) -> None:
         ("ctrl+alt+space", "Ctrl+Alt+Space"),
         ("Alt+Ctrl+k", "Ctrl+Alt+K"),
         ("Shift+Win+F9", "Shift+Win+F9"),
-        ("Ctrl+Shift+Up", "Ctrl+Shift+Up"),
+        ("Ctrl+Shift+F10", "Ctrl+Shift+F10"),
     ],
 )
 def test_shortcuts_are_shown_in_one_normal_form(text, normal):
@@ -327,3 +329,231 @@ def test_the_indicator_can_be_hidden_and_stays_hidden(app, dictation):
         assert not restored.indicator.isChecked() and not restored.overlay.allowed
     finally:
         restored.close()
+
+
+# -- audit reproductions (items 6-10) ---------------------------------------------
+
+
+def test_esc_is_registered_only_while_starting_or_recording(app, dictation, native):
+    dictation._state("preparing")
+    assert 0x4E55 in native.registered
+    dictation._state("recording")
+    assert 0x4E55 in native.registered
+    for stage in ("converting", "processing", "inserting", "idle"):
+        dictation._state("recording")
+        assert 0x4E55 in native.registered
+        dictation._state(stage)
+        assert 0x4E55 not in native.registered, f"Esc stayed registered in {stage}"
+
+
+def test_cancel_after_recording_still_saves_cleaned_text_to_history(app, dictation):
+    from PySide6.QtCore import QProcess
+
+    from audio_transcriber.models import InferenceProvenance, Segment, Transcript
+
+    session_id = "cancel-cleaned-session"
+    session_dir = dictation.store.lectures / session_id
+    session_dir.mkdir(parents=True)
+    prov = InferenceProvenance(
+        engine="mock",
+        model="mock",
+        requested_device="CPU",
+        actual_device="CPU",
+    )
+    dictation.store.save_transcript(
+        session_id,
+        "raw",
+        Transcript(segments=(Segment(0.0, 1.0, "um raw words"),), provenance=prov),
+    )
+    formatted_payload = {
+        "schema_version": 1,
+        "created_at": "2026-12-20T18:00:00+00:00",
+        "provenance": prov.__dict__,
+        "segments": [{"start": 0.0, "end": 1.0, "text": "Cleaned words."}],
+    }
+    (session_dir / "formatted-transcript.json").write_text(
+        json.dumps(formatted_payload),
+        encoding="utf-8",
+    )
+    dictation.ident = "cancel-cleaned-take"
+    dictation.created_at = "2026-12-20T18:00:00+00:00"
+    dictation.job = dictation.root / "jobs" / dictation.ident
+    dictation.job.mkdir(parents=True, exist_ok=True)
+    dictation.take_level, dictation.take_reason = "medium", "Word"
+    dictation._state("processing")
+    dictation.cancelled = True
+    dictation._finished(0, QProcess.ExitStatus.NormalExit, session_id=session_id)
+    records = dictation.history.records()
+    assert len(records) == 1
+    assert records[0]["status"] == "cancelled"
+    assert records[0]["raw"] == "um raw words"
+    assert records[0]["text"] == "Cleaned words."
+
+
+def test_damaged_settings_loads_valid_fields_and_stays_untouched(app, dictation, native):
+    dictation.root.mkdir(parents=True, exist_ok=True)
+    original = json.dumps(
+        {
+            "hotkey": None,
+            "speech_hotkey": "Ctrl+Shift+F9",
+            "microphone": "not-hex",
+            "indicator": "off",
+            "app_rules": [{"program": "Notion.exe", "level": "heavy"}],
+            "mode": "Hold to talk",
+        }
+    )
+    dictation.settings_path.write_text(original, encoding="utf-8")
+    notices: list[str] = []
+    broken = desktop_dictation.DictationWindow(dictation.owner)
+    broken.feedback.connect(notices.append)
+    try:
+        assert broken._settings_corrupt
+        # Valid fields after the bad microphone entry still loaded.
+        assert broken.speech_key.text() == "Ctrl+Shift+F9"
+        assert broken.mode.currentText() == "Hold to talk"
+        assert not broken.indicator.isChecked()
+        assert broken.app_rules == [("Notion.exe", "heavy")]
+        # Null hotkey must never display "None".
+        assert broken.hotkey_text.text() == DEFAULT_HOTKEY
+        # Backup created once with original contents.
+        backups = list(dictation.root.glob("settings.damaged-*.json"))
+        assert len(backups) == 1
+        assert backups[0].read_text(encoding="utf-8") == original
+        # Enabling shortcuts (as tray start does) does not overwrite the damaged file.
+        broken.enable.setChecked(True)
+        assert dictation.settings_path.read_text(encoding="utf-8") == original
+        # Problem survives status updates and is emitted for tray mode.
+        assert notices and any("damaged" in n.lower() for n in notices)
+        broken._idle("Ready.")
+        assert "damaged" in broken.status.text().lower()
+        # Rules, history, reset and start_recording must not overwrite the damaged file.
+        broken._rules_saved()
+        assert dictation.settings_path.read_text(encoding="utf-8") == original
+        broken.keep_days.setCurrentIndex(broken.keep_days.findData(7))
+        assert dictation.settings_path.read_text(encoding="utf-8") == original
+        broken.reset_shortcut_defaults()
+        assert dictation.settings_path.read_text(encoding="utf-8") == original
+        broken.start_recording(insert=False)
+        assert dictation.settings_path.read_text(encoding="utf-8") == original
+        # Still only one backup file.
+        assert len(list(dictation.root.glob("settings.damaged-*.json"))) == 1
+    finally:
+        broken.overlay.hide_now()
+        broken.close()
+
+
+def test_saved_invalid_shortcuts_fall_back_and_are_not_registered(app, dictation, native):
+    dictation.root.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps({"hotkey": "Ctrl+C", "speech_hotkey": "Shift+A"})
+    dictation.settings_path.write_text(raw, encoding="utf-8")
+    broken = desktop_dictation.DictationWindow(dictation.owner)
+    try:
+        assert broken.hotkey_text.text() == DEFAULT_HOTKEY
+        assert broken.speech_key.text() == DEFAULT_SPEECH_HOTKEY
+        assert "Ctrl+C" in broken.status.text() or "Copy" in broken.status.text()
+        broken.enable.setChecked(True)
+        assert native.registered.get(0x4E53) == parse_hotkey(DEFAULT_HOTKEY)
+        assert native.registered.get(0x4E54) == parse_hotkey(DEFAULT_SPEECH_HOTKEY)
+        # Even if tampered in memory, enabling must refuse to register Ctrl+C.
+        broken.enable.setChecked(False)
+        broken.hotkey_text.setText("Ctrl+C")
+        broken.enable.setChecked(True)
+        assert not native.registered
+        assert not broken.enable.isChecked()
+    finally:
+        broken.overlay.hide_now()
+        broken.close()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Shift+Left",
+        "Shift+Right",
+        "Shift+Up",
+        "Shift+Down",
+        "Shift+Home",
+        "Shift+End",
+        "Shift+Enter",
+        "Shift+Tab",
+        "Shift+Backspace",
+        "Shift+Delete",
+        "Shift+Insert",
+        "Ctrl+Left",
+        "Ctrl+Right",
+        "Ctrl+Up",
+        "Ctrl+Down",
+        "Ctrl+Home",
+        "Ctrl+End",
+        "Ctrl+Enter",
+        "Ctrl+Tab",
+        "Ctrl+Backspace",
+        "Ctrl+Delete",
+        "Ctrl+Insert",
+        "Ctrl+Shift+Left",
+        "Ctrl+Shift+Right",
+        "Ctrl+Shift+Up",
+        "Ctrl+Shift+Down",
+        "Alt+Space",
+        "Alt+Tab",
+        "Win+Left",
+        "Win+Right",
+        "Win+Up",
+        "Win+Down",
+    ],
+)
+def test_typing_and_window_shortcuts_are_refused(text):
+    with pytest.raises(ValueError):
+        check_hotkey(text)
+
+
+def test_ctrl_alt_letter_refused_when_layout_produces_character(monkeypatch):
+    from audio_transcriber import dictation as dictation_mod
+
+    assert isinstance(dictation_mod.altgr_character(ord("Q")), str)
+    monkeypatch.setattr(
+        dictation_mod, "altgr_character", lambda key: "@" if key == ord("Q") else ""
+    )
+    with pytest.raises(ValueError, match="AltGr|types|@"):
+        check_hotkey("Ctrl+Alt+Q")
+    assert check_hotkey("Ctrl+Alt+J") == "Ctrl+Alt+J"
+
+
+def test_altgr_shows_as_altgr_while_held(app, dictation):
+    field = dictation.hotkey_text
+    field.start_capture()
+    QTest.keyPress(field, Qt.Key.Key_AltGr)
+    assert field.text() == "AltGr+…"
+    QTest.keyRelease(field, Qt.Key.Key_AltGr)
+    assert field.text() == ""
+
+
+def test_reset_succeeds_when_speech_shortcut_holds_default_dictation(app, dictation, native):
+    dictation.hotkey_text.setText("Ctrl+Alt+Shift+K")
+    dictation.speech_key.setText(DEFAULT_HOTKEY)
+    dictation.enable.setChecked(True)
+    assert native.registered[0x4E53] == parse_hotkey("Ctrl+Alt+Shift+K")
+    assert native.registered[0x4E54] == parse_hotkey(DEFAULT_HOTKEY)
+    dictation.reset_shortcut_defaults()
+    assert dictation.hotkey_text.text() == DEFAULT_HOTKEY
+    assert dictation.speech_key.text() == DEFAULT_SPEECH_HOTKEY
+    assert native.registered[0x4E53] == parse_hotkey(DEFAULT_HOTKEY)
+    assert native.registered[0x4E54] == parse_hotkey(DEFAULT_SPEECH_HOTKEY)
+
+
+def test_enable_global_shortcuts_locked_during_take(app, dictation):
+    assert dictation.enable.isEnabled()
+    dictation._state("recording")
+    assert not dictation.enable.isEnabled()
+    dictation._idle("Done.")
+    assert dictation.enable.isEnabled()
+
+
+def test_inserted_after_cancel_race_reports_inserted(app, dictation):
+    from types import SimpleNamespace
+
+    dictation._state("inserting")
+    dictation.cancelled = True
+    dictation._inserted(SimpleNamespace(inserted=True, reason=""))
+    assert dictation.overlay.state == "inserted"
+    assert "input sent" in dictation.status.text()

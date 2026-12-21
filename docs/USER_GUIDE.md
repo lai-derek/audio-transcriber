@@ -205,10 +205,16 @@ Dictation types what you say into a text field in another app.
    new combination; **Esc** cancels and **Backspace** turns the speech-only
    shortcut off. The shortcuts pause while you choose, so the old one can't start
    a recording, and a new one works at once. A combination Windows or another
-   app already uses, or one typing needs (such as **Ctrl+C**), is refused with
-   the reason and the old shortcut stays. **Reset**, beside **Enable global
-   shortcuts**, restores both defaults.
-   Shortcuts and the mode can change whenever no take is running.
+   app already uses, or one typing or navigation needs (such as **Ctrl+C**,
+   **Shift** or **Ctrl** with letters, numbers, Space, arrows, **Home**,
+   **End**, **Enter**, **Tab**, **Backspace**, **Delete** or **Insert** where
+   applicable, **Ctrl+Shift** with arrows, **Alt+Space**, **Alt+Tab**, **Win**
+   with arrows, **Esc**, **F12**, or **Ctrl+Alt**/**AltGr** combinations that
+   type a character on your keyboard layout), is refused with the reason and the
+   old shortcut stays. **Reset**, beside **Enable global shortcuts**, restores
+   both defaults.
+   Shortcuts, **Enable global shortcuts**, and the mode can change whenever no
+   take is running.
 3. Click into a text box in another app, press either shortcut, wait for
    **Recording**, and speak. In **Toggle** mode, press again to stop. In
    **Hold to talk**, release to stop or double-tap to keep recording, then
@@ -234,9 +240,10 @@ the dictation window. Automatic insertion skips password
 fields and elevated apps. Use **Record a copy** to save a take to **Recovered
 text** for manual copying.
 
-Press **Esc** to cancel a take. While the global cancel shortcut is active,
-Audio Transcriber receives **Esc** even when you're in another app. With tray
-dictation off, closing the dictation window turns off the dictation shortcuts.
+Press **Esc** while starting or recording to cancel a take. During that time,
+Audio Transcriber receives **Esc** even when you're in another app; once
+recording stops, **Esc** goes to your active app as usual. With tray dictation
+off, closing the dictation window turns off the dictation shortcuts.
 
 ### Dictate from the tray
 

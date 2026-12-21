@@ -38,11 +38,20 @@ QT_KEYS = {
 }
 
 
-def held_names(bits: int) -> str:
+def held_names(bits: int, *, altgr: bool = False) -> str:
     """The modifiers held so far, as the field shows them while waiting for a key."""
-    names = [
-        name for bit, name in ((2, "Ctrl"), (1, "Alt"), (4, "Shift"), (8, "Win")) if bits & bit
-    ]
+    names: list[str] = []
+    if altgr:
+        names.append("AltGr")
+    else:
+        if bits & 2:
+            names.append("Ctrl")
+        if bits & 1:
+            names.append("Alt")
+    if bits & 4:
+        names.append("Shift")
+    if bits & 8:
+        names.append("Win")
     return "+".join([*names, "…"]) if names else ""
 
 
@@ -91,6 +100,7 @@ class ShortcutField(QLineEdit):
         super().__init__(text)
         self.optional = optional
         self.capturing = False
+        self._altgr_held = False
         self.before = text  # The shortcut shown before recording started.
         self.setReadOnly(True)
         self.setPlaceholderText("Off" if optional else "")
@@ -107,6 +117,7 @@ class ShortcutField(QLineEdit):
 
     def _end(self) -> None:
         self.capturing = False
+        self._altgr_held = False
         self.setPlaceholderText("Off" if self.optional else "")
 
     def cancel_capture(self) -> None:
@@ -142,7 +153,9 @@ class ShortcutField(QLineEdit):
         event.accept()  # While recording, no key reaches the dialog (Esc would close it).
         key = Qt.Key(event.key())
         if key in MODIFIER_KEYS:
-            self.setText(held_names(bits | MODIFIER_KEYS[key]))
+            if key == Qt.Key.Key_AltGr:
+                self._altgr_held = True
+            self.setText(held_names(bits | MODIFIER_KEYS[key], altgr=self._altgr_held))
             return
         if not bits and key == Qt.Key.Key_Escape:
             self.cancel_capture()
@@ -169,8 +182,12 @@ class ShortcutField(QLineEdit):
     def keyReleaseEvent(self, event: QKeyEvent) -> None:
         if self.capturing:
             bits = event_modifiers(event.modifiers())
-            released = MODIFIER_KEYS.get(Qt.Key(event.key()), 0)
-            self.setText(held_names(bits & ~released))
+            key = Qt.Key(event.key())
+            released = MODIFIER_KEYS.get(key, 0)
+            if key == Qt.Key.Key_AltGr:
+                self._altgr_held = False
+                released |= 3
+            self.setText(held_names(bits & ~released, altgr=self._altgr_held))
             event.accept()
             return
         super().keyReleaseEvent(event)
