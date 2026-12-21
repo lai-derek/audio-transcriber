@@ -22,13 +22,14 @@ Markdown, subtitles, or JSON.
 
 ## Live dictation
 
-Enable global shortcuts in **Live dictation** to dictate into other apps.
-Use **Ctrl+Alt+Space** by default or set your own shortcut. Choose hold-to-talk
-or toggle mode. Turn on [tray mode](docs/USER_GUIDE.md#dictate-from-the-tray)
-to keep dictating with the main window closed.
+Dictate directly into a text box or use **Record a copy** to paste the text
+wherever you need it. Enable global shortcuts and use **Ctrl+Alt+Space** or
+set your own shortcut. It works with the window minimized, or closed if you
+enable [tray mode](docs/USER_GUIDE.md#dictate-from-the-tray).
 
-Adjust AI cleanup by app. [Custom words and snippets](docs/USER_GUIDE.md#words-and-snippets)
-let you correct names and expand spoken shortcuts into saved text.
+Choose how much AI cleanup to apply in each app. Use [custom words and
+snippets](docs/USER_GUIDE.md#words-and-snippets) to correct spellings and
+expand spoken phrases into saved text.
 
 ## On-device AI and performance
 
