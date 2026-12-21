@@ -14,15 +14,30 @@ Allow about 10–12 GiB for setup and AI use, plus room for recordings.
 
 ## Changes since 0.10.0
 
-- **Summaries follow the recording's length:** a few sentences for a short clip,
-  up to five bullets for a typical lecture, and short topic sections for
-  recordings of 30 minutes or more. Summaries no longer depend on the Notes
-  format, so the "Other summary styles" background option is gone.
-- **Summary view:** tighter spacing and a left-aligned reading column.
-- **Measured results:** on the tested ThinkPad, a 15-minute talk had its
-  transcript in about 45 seconds and its Notes and Summary within two minutes.
-  The [benchmarks](https://github.com/lai-derek/audio-transcriber/blob/v1.0.0/docs/BENCHMARKS.md)
-  describe the method, limits, and how to repeat them.
+- **Readable summaries:** Summary is written as prose, from a few sentences for
+  a short clip to a few short paragraphs for a long lecture, with no timestamps.
+  Notes keep their structure and playback links. Existing summaries keep their
+  wording until you regenerate them.
+- **Equations:** Notes and Summary can show formulas typeset, offline. Use
+  **Read** to see them and **Edit** to change the LaTeX source.
+- **Small windows:** the whole page scrolls, so the controls and the text box
+  stay usable in a short window.
+- **Live dictation:** click a shortcut field and press the keys you want, even
+  while global shortcuts are on. Shortcuts that typing needs are refused. A small
+  indicator near the bottom of the screen shows when dictation is recording,
+  transcribing and done. You can turn it off.
+- **Your edits are safer:** text you didn't change in Notes and Summary is saved
+  exactly as it was. If a draft can't be saved, the app offers to save it as a
+  file, copy it, discard it or keep editing. After you regenerate a version, your
+  earlier edited copies can still be opened.
+- **Storage:** an optional setting in **Settings → Storage** deletes old versions
+  and edit history after 7, 14, 30 or 90 days. It's off by default.
+- **Crash log:** the app keeps a small local log of errors in the library's
+  `logs` folder, without your text or file names. Open it from **Help → Open log
+  folder**. Nothing is sent anywhere.
+- **Fixes:** one job at a time can work on a lecture, Esc no longer cancels
+  dictation while it is being cleaned up, a damaged dictation settings file is
+  backed up instead of replaced, and AI cleanup catches more changed numbers.
 
 ## Updating
 
