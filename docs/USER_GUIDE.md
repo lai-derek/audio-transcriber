@@ -104,6 +104,9 @@ save, and whenever you switch lectures or versions, choose **Undo my edits**, or
 close the window with a draft that isn't saved. Nothing saved elsewhere is
 replaced.
 
+Switch to **Original** during playback to see the current passage highlighted.
+You can scroll freely while the recording continues.
+
 On **Original**, **Words**, or **Edited**, click a line to move the recording there. On
 **Transcript**, each passage starts with a small **▶ 12:34** link, and on **Notes**,
 each heading has one under it. Click it to play the recording from there. The

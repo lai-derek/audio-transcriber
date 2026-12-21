@@ -5314,6 +5314,16 @@ class LectureWindow(QMainWindow):
         name = self.version_tabs.tabData(index)
         if name and name != self._layer():
             self._show_layer(str(name))
+            if name == "Raw" and self._layer() == "Raw" and self.playing_segment >= 0:
+                # Center once on entry. Moving the caret must not seek to the segment start.
+                box = self.transcript
+                block = box.document().findBlockByNumber(2 * self.playing_segment)
+                self.cursor_segment = self.playing_segment
+                with QSignalBlocker(box):
+                    box.setTextCursor(QTextCursor(block))
+                bar = box.verticalScrollBar()
+                offset = box.cursorRect().center().y() - box.viewport().height() // 2
+                bar.setValue(bar.value() + offset)
 
     def _offer_existing_layers(self, session: Session) -> None:
         """Only versions this lecture has can be chosen; a missing choice shows the best one."""
