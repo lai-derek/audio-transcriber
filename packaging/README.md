@@ -88,14 +88,27 @@ A failed run may leave its isolated installation registered; inspect the logs
 and use that validation directory's own `installed/unins000.exe` before rerunning.
 
 The Notes and Summary reading view adds Qt WebEngine to the app (not to the worker)
-and bundles `src/audio_transcriber/assets/reader`. The spec stops the build if
-WebEngine pulls in a Qt library it does not list. After a build, check offline on a
+and bundles `src/audio_transcriber/assets/reader`. Qt WebEngine links Qt Quick, and
+PyInstaller's PySide6 hooks would follow that into the whole QML import tree and about
+a hundred more Qt libraries. The spec excludes the unused Qt Python modules
+(`UNUSED_QT_MODULES`), `packaging/hooks/hook-PySide6.QtQml.py` never collects the
+QML tree, and `packaging/hooks/hook-PySide6.QtWebEngineCore.py` leaves out the
+wheel's debug-build `*.debug.pak` and `*.debug.bin` resources. The spec stops the
+build if WebEngine pulls in a Qt library it does not list, if any QML tree or debug
+resource is collected, or if the worker picks up WebEngine. After a build, check offline on a
 clean Windows account, with the network off: open a lecture whose Notes contain
 `\(\phi\)`, confirm **Read** typesets it, `QtWebEngineProcess.exe` starts from
 `_internal`, and switching tabs and lectures leaves one renderer process. Record the
 bundle size, idle memory and first and repeat render times against the 1.0.0
-bundle. Qt WebEngine's sources (with Chromium's notices) must join the
-[library sources](LIBRARY_BUILD.md) before a release that bundles it.
+bundle. Qt WebEngine's wheel notices are bundled, but its source archives and those
+of Qt Declarative, Qt WebChannel and Qt Positioning are not yet pinned:
+`prepare_release.py` refuses to prepare a release until they are in
+`third-party-sources.json` (see [library sources](LIBRARY_BUILD.md)).
+
+The app keeps a local crash and error log in the library's `logs` folder (see
+[privacy](../PRIVACY.md#crash-and-error-log)). To check it in a packaged build, end
+`Audio Transcriber.exe` in Task Manager, start the app again and open **Help → Open
+log folder**: `desktop.log` should say the previous session did not exit cleanly.
 
 Native review helpers and earlier results are in
 [host validation](../host-validation/README.md). Before publishing a binary,

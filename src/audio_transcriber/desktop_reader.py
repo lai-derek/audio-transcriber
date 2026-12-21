@@ -27,6 +27,7 @@ from PySide6.QtWebEngineCore import (
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QMenu, QWidget
 
+from .desktop_log import event, log
 from .desktop_math import reader_assets
 
 SEEK_MESSAGE = re.compile(r"atx:seek:(\d{1,9}):(\d{1,7}(?:\.\d{1,3})?)")
@@ -175,19 +176,34 @@ class ReadView(QWebEngineView):
         self.load_failed = False
         self.pending: dict[str, Any] | None = None
         self.loadFinished.connect(self._load_finished)
+        self.reader_page.renderProcessTerminated.connect(self._renderer_ended)
         self.load(self.page_url)
 
     def _load_finished(self, ok: bool) -> None:
         if not ok:
+            log.error("Reading view: the page did not load")
             self.load_failed = True
             self.failed.emit("The reading view could not load.")
             return
+        if not self.loaded:
+            event("Reading view: renderer started and the page loaded")
         self.loaded = True
         for child in self.findChildren(QWidget):
             child.installEventFilter(self)
         if self.pending is not None:
             payload, self.pending = self.pending, None
             self._run(payload)
+
+    def _renderer_ended(
+        self, status: QWebEnginePage.RenderProcessTerminationStatus, code: int
+    ) -> None:
+        normal = status == QWebEnginePage.RenderProcessTerminationStatus.NormalTerminationStatus
+        (event if normal else log.error)(
+            "Reading view: renderer ended (%s, exit code %d)", status.name, code
+        )
+        if not normal:
+            self.load_failed = True  # The text box takes over; nothing is lost.
+            self.failed.emit("The reading view stopped unexpectedly.")
 
     def show_document(
         self,

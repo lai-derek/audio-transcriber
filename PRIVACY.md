@@ -106,11 +106,29 @@ including the requesting IP address. Ordinary transcription and cleanup do not d
 missing models automatically. The desktop app's first launch downloads the speech
 model and, unless **Settings → AI features** is off, the AI model.
 
+## Crash and error log
+
+The desktop app keeps a local log in `logs` inside the library (**Help → Open log
+folder**). `desktop.log` records when the app starts and exits cleanly, its version,
+the Python and Windows versions, whether the reading view's renderer started or
+failed, unhandled errors with their type and stack (file, line and function), and
+Qt warnings. A start after a session that never exited cleanly says so, and a hard
+crash's stack, kept in `faults.log` while the app runs, is copied into
+`desktop.log` at the next start. The log rotates at about 1 MB and keeps two older
+files, about 3 MB in all.
+
+The log never contains transcript, notes, summary or dictated text, file contents,
+recording titles, imported links or shortcut keystrokes. Error messages are left
+out (only their type and length are kept), and Qt warnings have quoted text, links
+and paths removed. Stack lines give source files by name only, without their folder.
+Nothing is sent anywhere:
+there is no telemetry or crash upload. Delete the folder at any time.
+
 ## Sharing diagnostics and deleting data
 
 Console messages and operating-system errors can contain local paths or source
 filenames. A failed desktop start saves `startup-error.log` in the library.
-Review these diagnostics before sharing. Host validation tools sanitize their
+Review these diagnostics, and the crash and error log above, before sharing. Host validation tools sanitize their
 published reports, but inspect any report for private paths, audio, transcripts,
 and credentials before copying it into Git or an issue.
 

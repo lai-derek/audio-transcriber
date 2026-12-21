@@ -65,7 +65,7 @@ The available versions of each lecture appear as tabs:
 | **Edited** | Your corrections to Original. |
 | **Transcript** | The AI-cleaned text. |
 | **Notes** | Study notes with headings. |
-| **Summary** | A short overview in prose: the main idea, how the key points connect, and the conclusion. |
+| **Summary** | A short overview in prose: the main idea, how the key points connect, and the conclusion. It uses one text size and the full width of the window. |
 
 Use **Hide library** or **Ctrl+B** to make more room for the text. Choose
 **Pop out** to move the text and playback controls into a separate window
@@ -206,7 +206,8 @@ Dictation types what you say into a text field in another app.
    shortcut off. The shortcuts pause while you choose, so the old one can't start
    a recording, and a new one works at once. A combination Windows or another
    app already uses, or one typing needs (such as **Ctrl+C**), is refused with
-   the reason and the old shortcut stays. **Reset to defaults** restores both.
+   the reason and the old shortcut stays. **Reset**, beside **Enable global
+   shortcuts**, restores both defaults.
    Shortcuts and the mode can change whenever no take is running.
 3. Click into a text box in another app, press either shortcut, wait for
    **Recording**, and speak. In **Toggle** mode, press again to stop. In
@@ -224,7 +225,8 @@ While you dictate, a small indicator near the bottom of the screen shows
 **Starting…**, then a red dot, **Recording**, the time and your microphone
 level, then **Transcribing…** and **Cleaning up…**, and **Inserted** once the
 text is typed. It never takes focus and never shows your words; clicks go to
-the window under it. Turn it off with **Show the recording indicator**.
+the window under it. Turn it off with **Show the recording indicator** under
+**Recording**.
 
 The text appears in that box after processing. If it doesn't, the indicator
 says **Not typed · saved in Recovered text**: copy it from **Recovered text** in
@@ -366,6 +368,7 @@ above. It uses the same library.
 | AI cleanup is very slow | The status line says if the AI is using the CPU. Try **Settings → Storage… → Clear AI cache…**, then run it again. |
 | "Google Chrome was not found" | Install Chrome, or switch to Edge under **Settings → Browser for link imports**. |
 | "This lecture library is already open in another window" | Quit the other Audio Transcriber instance via **File → Exit** or **Quit Audio Transcriber** in the tray menu. |
+| The app closed unexpectedly | **Help → Open log folder** opens a local log of starts, exits and errors. It holds no transcript text, titles or links, and nothing is sent anywhere. See [privacy](../PRIVACY.md#crash-and-error-log). |
 | Dictation doesn't type anything | Copy the text from **Recovered text**. Check the microphone in Windows settings if the level meter doesn't move. |
 | Dictation text has "um"s left in it | The AI's change was rejected (for example a number it changed), or the program's level is **Off** (see **Cleanup by program**). The status line shows the level used. |
 | Transcript misses or mishears words | Correct it by typing, or check the recording. |

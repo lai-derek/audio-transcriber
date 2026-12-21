@@ -34,8 +34,9 @@ about 9 GiB on the tested ThinkPad after first GPU use. Cache size varies by dev
 - **Dictate:** open **Live dictation…**, tick **Enable global shortcuts**, and
   dictate into a text box. Turn on **Settings → Keep dictation running in the tray**
   to use the shortcut with both Audio Transcriber windows closed. Change a shortcut
-  by clicking its field and pressing the new keys. A small indicator near the bottom
-  of the screen shows each take's stage without taking focus. Word, email, and
+  by clicking its field and pressing the new keys; **Reset** restores the defaults.
+  A small indicator near the bottom of the screen shows each take's stage without
+  taking focus. Word, email, and
   chat use Medium cleanup by default. Code editors and terminals use Off.
   Dictation history is kept for 30 days.
 - **Customize wording:** in **Settings → Words and snippets…**, fix recurring
@@ -115,7 +116,9 @@ choice.
 
 Your recordings and transcripts stay on your computer, and the app has no
 analytics. It goes online only to download models and updates, or when you
-import from a link. [Privacy](PRIVACY.md) lists what is stored and where.
+import from a link. A local crash and error log (**Help → Open log folder**) holds no
+transcript text, titles or links and is never sent anywhere. [Privacy](PRIVACY.md)
+lists what is stored and where.
 
 ## Development
 

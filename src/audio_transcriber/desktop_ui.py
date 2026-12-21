@@ -87,6 +87,9 @@ from .config import PROCESSING_DEFAULTS
 from .desktop_dictation import DictationWindow, set_saved_model
 from .desktop_editing import RevisionHistoryDialog, SegmentEditDialog
 from .desktop_link_import import LinkImportDialog, ask_for_link
+from .desktop_log import describe_exception, log_folder
+from .desktop_log import event as log_event
+from .desktop_log import log as desktop_log
 from .desktop_math import (
     document_markdown,
     reading_html,
@@ -1299,6 +1302,7 @@ class LectureWindow(QMainWindow):
         if guide is not None:
             help_menu.addAction("Getting started", lambda: self.show_guide(guide))
         help_menu.addAction("Check for updates…", self.show_updates)
+        help_menu.addAction("Open log folder", self.open_log_folder)
         self.model.currentIndexChanged.connect(self._buttons)  # The device may not apply.
         self.cleanup_style.currentIndexChanged.connect(self._cleanup_preference_changed)
         self.format_style.currentIndexChanged.connect(self._format_preference_changed)
@@ -2616,6 +2620,12 @@ class LectureWindow(QMainWindow):
 
     def open_library_folder(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.store.data_dir)))
+
+    def open_log_folder(self) -> None:
+        """The local crash and error log (see desktop_log); nothing is sent anywhere."""
+        folder = log_folder(self.store.data_dir)
+        folder.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def show_recording(self) -> None:
         session_id = self.selected_id()
@@ -4737,8 +4747,10 @@ class LectureWindow(QMainWindow):
         try:
             view = self._new_read_view()
         except Exception as error:  # A missing or broken WebEngine leaves the text box.
+            desktop_log.error("Reading view could not start: %s", describe_exception(error))
             self._reading_failed(f"The reading view is unavailable ({error}).")
             return False
+        log_event("Reading view created")
         view.setMinimumHeight(EDITOR_MIN_HEIGHT)
         view.setZoomFactor(self.text_size / DEFAULT_TEXT_SIZE)
         view.overscroll = self._overscroll
@@ -4792,6 +4804,7 @@ class LectureWindow(QMainWindow):
 
     def _reading_failed(self, message: str) -> None:
         """The text box takes over; nothing saved or typed is touched."""
+        desktop_log.warning("Reading view failed; the text box is shown instead")
         self.reading_failed = message
         self.read_button.hide()
         if self.reading:
@@ -4800,6 +4813,7 @@ class LectureWindow(QMainWindow):
 
     def _reading_rendered(self, typeset: int, failed: int) -> None:
         if failed:
+            log_event("Reading view: %d formulas typeset, %d shown as source", typeset, failed)
             self.status.setText(
                 f"{failed} formula{'s' if failed != 1 else ''} could not be typeset, so "
                 "the source is shown. Edit shows and changes it."
