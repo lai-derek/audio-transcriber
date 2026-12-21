@@ -1064,3 +1064,20 @@ def test_added_unit_keeps_the_source_block():
     text, records = cleanup_text("the total is 62,500, I think", Dollar(), "dictation", "medium")
     assert text == "the total is 62,500, I think"
     assert records[0]["used_source"] and "unit-added" in records[0]["warnings"]
+
+
+@pytest.mark.parametrize(
+    ("source", "candidate"),
+    [
+        ("It weighs 5kg", "It weighs 50kg"),
+        ("She finished 3rd", "She finished 4th"),
+        ("We ran 10km", "We ran 100km"),
+        ("It is 2x faster", "It is 10x faster"),
+        ("Back in the 1990s", "Back in the 1980s"),
+        ("It took fifteen minutes", "It took fifty minutes"),
+        ("About 5 million people", "About 5 billion people"),
+    ],
+)
+def test_digits_with_suffixes_and_number_or_scale_words_are_checked(source, candidate):
+    for mode in ("lecture", "dictation"):
+        assert "quantity-change" in check_candidate(source, candidate, mode)

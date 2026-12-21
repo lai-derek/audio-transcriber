@@ -669,8 +669,44 @@ def source_blocks(segments: tuple[Segment, ...]) -> list[Segment]:
 
 
 _PERCENT_SUFFIX = re.compile(r"(?<=\d)(?:[ \t]*%|[ \t]+per ?cent\b)", re.I)
+_NUMBER_WORDS = (
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+    "twenty",
+    "thirty",
+    "forty",
+    "fifty",
+    "sixty",
+    "seventy",
+    "eighty",
+    "ninety",
+    "hundred",
+    "thousand",
+    "million",
+    "billion",
+    "trillion",
+)
+_NUMBER_WORD_PATTERN = re.compile(r"\b(?:" + "|".join(_NUMBER_WORDS) + r")\b", re.I)
 _QUANTITY = re.compile(
-    r"(?<!\w)(?:\d{1,2}:\d{2}(?: [ap]m)?\b|[+-]?\d+(?:[.,]\d+)*(?=\b|(?:[mglvw]|kw)\b))",
+    r"(?<!\w)(?:\d{1,2}:\d{2}(?: [ap]m)?\b|[+-]?\d+(?:[.,]\d+)*(?=\b|[a-z]))",
     re.I,
 )
 
@@ -683,10 +719,12 @@ def _quantity_text(text: str) -> str:
 
 def numeric_values(text: str) -> Counter[str]:
     text = _quantity_text(text)
-    return Counter(
+    counts = Counter(
         match[0] + ("%" if text.startswith("%", match.end()) else "")
         for match in _QUANTITY.finditer(text)
     )
+    counts.update(match[0].casefold() for match in _NUMBER_WORD_PATTERN.finditer(text))
+    return counts
 
 
 # Clock times. Parakeet writes "ten thirty" as 10.30, 1030 or 10 30 and cleanup writes

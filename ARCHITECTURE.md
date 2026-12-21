@@ -73,11 +73,12 @@ Each step sends the text in bounded blocks to the local text model and checks
 the result before keeping it.
 
 - **Cleanup** (Light, Medium, Heavy; lecture or dictation mode) edits wording.
-  Checks for changed numbers, added units or currency, negations, hedges, and
-  large deletions keep the source text for a failing block. Clock times count as
-  one value however they are written (10.30, 1030, 10 30, and 10:30 are the same),
-  and a unit counts its symbol and its word alike ($ and dollars). AUTO tries the
-  GPU, then the CPU.
+  Checks for changed numbers, added units or currency, and large deletions keep
+  the source text for a failing block. Negation and hedge changes also keep the
+  source text at Light, and mark the block for review at Medium and Heavy. Clock
+  times count as one value however they are written (10.30, 1030, 10 30, and
+  10:30 are the same), and a unit counts its symbol and its word alike ($ and
+  dollars). AUTO tries the GPU, then the CPU.
 - **Notes** (Mixed or Mostly structured) condense each block into topics and
   points. A line giving a number the recording never said, in digits or words,
   is marked "⚠ check this number". Mostly prose needs no model.
