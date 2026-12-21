@@ -1081,3 +1081,36 @@ def test_added_unit_keeps_the_source_block():
 def test_digits_with_suffixes_and_number_or_scale_words_are_checked(source, candidate):
     for mode in ("lecture", "dictation"):
         assert "quantity-change" in check_candidate(source, candidate, mode)
+
+
+@pytest.mark.parametrize(
+    ("source", "candidate"),
+    [
+        ("This is the one I mean, you know.", "This is what I mean."),
+        ("Well, no one came to the talk.", "Well, nobody came to the talk."),
+        ("One of the reasons is cost.", "A reason is cost."),
+        ("It costs about a hundred dollars.", "It costs about one hundred dollars."),
+    ],
+)
+def test_one_that_is_not_a_quantity_can_change(source, candidate):
+    for mode in ("lecture", "dictation"):
+        assert check_candidate(source, candidate, mode) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "candidate", "modes"),
+    [
+        ("It weighs one kg.", "It weighs two kg.", ("lecture", "dictation")),
+        ("We need one hundred chairs.", "We need two hundred chairs.", ("lecture", "dictation")),
+        ("Pick one or two examples.", "Pick two or three examples.", ("lecture", "dictation")),
+        ("About a hundred people came.", "About a thousand people came.", ("lecture", "dictation")),
+        ("It took 15 minutes.", "It took 50 minutes.", ("lecture", "dictation")),
+        # Dropping a number is refused in lecture mode only; dictation may shorten.
+        ("It weighs one kg.", "It weighs a kg.", ("lecture",)),
+        ("Count one, two, three.", "Count two, three.", ("lecture",)),
+        ("The lecture ran twenty-one minutes.", "The lecture ran twenty minutes.", ("lecture",)),
+    ],
+)
+def test_one_as_a_quantity_and_other_number_words_are_still_checked(source, candidate, modes):
+    for mode in modes:
+        assert "quantity-change" in check_candidate(source, candidate, mode)
