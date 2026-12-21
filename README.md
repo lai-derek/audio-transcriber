@@ -22,12 +22,12 @@ Markdown, subtitles, or JSON.
 
 ## Live dictation
 
-Enable global shortcuts in **Live dictation** and press **Ctrl+Alt+Space** to
-dictate into another app. Choose hold-to-talk or toggle mode, and keep
-dictation running in the tray with the main window closed.
+Enable global shortcuts in **Live dictation** to dictate into other apps.
+Use **Ctrl+Alt+Space** by default or set your own shortcut. Choose hold-to-talk
+or toggle mode. Turn on [tray mode](docs/USER_GUIDE.md#dictate-from-the-tray)
+to keep dictating with the main window closed.
 
-By default, AI cleanup is on in Word and Slack and off in VS Code and Windows
-Terminal. [Custom words and snippets](docs/USER_GUIDE.md#words-and-snippets)
+Adjust AI cleanup by app. [Custom words and snippets](docs/USER_GUIDE.md#words-and-snippets)
 let you correct names and expand spoken shortcuts into saved text.
 
 ## On-device AI and performance
