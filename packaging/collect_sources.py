@@ -30,10 +30,16 @@ def notices(archives: list[Path]) -> str:
     for archive in archives:
         with tarfile.open(archive, mode="r|*") as source:
             for member in source:
-                name = Path(member.name).name.lower()
+                member_parts = Path(member.name).parts
+                name = member_parts[-1].lower()
                 license_file = name.startswith(("license", "copying", "copyright", "notice"))
+                in_licenses = (
+                    len(member_parts) >= 3
+                    and member_parts[1] == "LICENSES"
+                    and name.endswith(".txt")
+                )
                 attribution = name == "qt_attribution.json"
-                if not member.isfile() or not (license_file or attribution):
+                if not member.isfile() or not (license_file or in_licenses or attribution):
                     continue
                 stream = source.extractfile(member)
                 if stream is None:

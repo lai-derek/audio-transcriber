@@ -31,9 +31,11 @@ each build are recorded in its `runtime-inventory.json`, described below.
   `24da5a599eb2fcede2e270b99a6ff48bca816beecc95feeb84e8cccbd1bb34fd`, matching
   the registry's published integrity). It typesets formulas in the Notes and
   Summary reading view.
-- Qt WebEngine (Chromium) for the reading view — LGPL-3.0 with Chromium's
-  third-party notices. Its matching sources must be added to the library sources
-  before a release that bundles it.
+- Qt WebEngine 6.140.0 (Chromium 140-based, from `PySide6_WebEngine` 6.12.1.140)
+  for the reading view, together with Qt Declarative (Quick/QML), Qt WebChannel
+  and Qt Positioning 6.12.1 — LGPL-3.0 with Chromium's third-party notices.
+  Their matching source archives are pinned in
+  [`packaging/third-party-sources.json`](packaging/third-party-sources.json).
 - Qt Multimedia's FFmpeg 9.0.2 playback libraries — LGPL-2.1 or later.
   Their reported configuration uses shared libraries, zlib 1.3.1, and does not
   enable GPL or nonfree components.

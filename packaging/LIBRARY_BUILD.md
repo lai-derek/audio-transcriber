@@ -67,24 +67,27 @@ archives contain their licenses and third-party notices. You may modify the
 libraries and reverse-engineer the app to debug those modifications. Audio Transcriber's
 own source and packaging recipe are available in the same release and repository.
 
-## Qt WebEngine and Qt Quick (sources still to pin)
+## Qt WebEngine and Qt Quick
 
-The Notes and Summary reading view bundles Qt WebEngine 6.12.1 (with Chromium) and
-the Qt libraries it loads: Qt Quick and Qt QML (qtdeclarative), Qt WebChannel and
-Qt Positioning. Their upstream archives are not yet in `third-party-sources.json`,
-and `prepare_release.py` refuses to prepare a release until they are. To pin them:
+The Notes and Summary reading view bundles Qt WebEngine 6.140.0 (from
+`PySide6_WebEngine` 6.12.1.140, based on Chromium 140) and the Qt 6.12.1
+libraries it loads: Qt Quick and Qt QML (`qtdeclarative`), Qt WebChannel and
+Qt Positioning. Their upstream source archives are pinned and SHA-256 verified
+in `third-party-sources.json`:
 
-1. Download each archive from the same Qt release folder as the Qt Base entry,
-   `https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/`:
-   `qtwebengine-everywhere-src-6.12.1.tar.xz`,
-   `qtdeclarative-everywhere-src-6.12.1.tar.xz`,
-   `qtwebchannel-everywhere-src-6.12.1.tar.xz` and
-   `qtpositioning-everywhere-src-6.12.1.tar.xz`.
-2. Check each one against the checksum list Qt publishes in that folder, then add
-   an entry with its file name, URL, SHA-256 (`Get-FileHash -Algorithm SHA256`)
-   and size in bytes.
-3. Rerun `collect_sources.py`. The WebEngine archive carries Chromium's license
-   files, which become part of `qt-third-party-notices.txt`.
+- `qtdeclarative-everywhere-src-6.12.1.tar.xz`,
+  `qtwebchannel-everywhere-src-6.12.1.tar.xz` and
+  `qtpositioning-everywhere-src-6.12.1.tar.xz` from
+  `https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/`.
+- `qtwebengine-everywhere-src-6.140.0.tar.xz` from
+  `https://download.qt.io/official_releases/qtwebengine/6.140/6.140.0/src/`
+  (matching the `6.140.0.0` file version of `Qt6WebEngineCore.dll` and
+  `Qt6WebEngineWidgets.dll`; Qt ships WebEngine under the `6.140` series rather
+  than `6.12.1`).
+
+`collect_sources.py` collects both named license/notice/attribution files and
+each Qt module's top-level `LICENSES/*.txt` files into `qt-third-party-notices.txt`,
+including Chromium's third-party notices from `qtwebengine`.
 
 Rebuilding Qt WebEngine follows the same `qt-configure-module.bat` steps after Qt
 Base, Qt Declarative, Qt WebChannel and Qt Positioning; it also needs the Chromium
