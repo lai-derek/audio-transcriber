@@ -89,7 +89,9 @@ brings back the AI's version, and **Revision history** shows earlier edits.
 If you regenerate a Transcript, Notes, or Summary you had edited, the new AI
 version is shown and your edited copy is kept. The details above the text say
 so: choose **Open my edited copy** to see and keep editing it, and **Show the
-newer AI version** to go back. Neither version is changed or removed, unless
+newer AI version** to go back. If you edited several earlier versions, the button
+reads **Open an earlier edited copy…** and lists each copy by when you edited it
+and when its AI version was made. Neither version is changed or removed, unless
 you choose a period under **Delete old versions and edit history after** (see
 [Library, Trash, and storage](#library-trash-and-storage)).
 
@@ -126,8 +128,9 @@ rest of the Markdown, including code, tables, line breaks and escapes, stays
 exactly as it was. An image in the Markdown shows as its Markdown text and is
 never loaded. A formula KaTeX can't read is shown as its source. Copying a
 selected formula in **Read** copies its LaTeX; **Copy all** and Markdown export
-keep the source. Text and JSON exports of an edited copy hold the text as the
-app shows it, without Markdown's backslash escapes. If the reading view can't start, the tab stays
+keep the source. Text and JSON exports of an edited Notes or Summary copy hold the
+text as the app shows it, without Markdown's backslash escapes; an edited
+Transcript copy is exported exactly as saved. If the reading view can't start, the tab stays
 in the text box with your text unchanged. For SRT subtitles, **Original**,
 **Words**, and **Edited** use the source segment times. A generated **Transcript**
 has approximate timing for whole passages. Notes, summaries, and typed copies
@@ -357,8 +360,10 @@ folder out of `%LOCALAPPDATA%\audio-transcriber`.
     smaller than its recording).
   - **Delete old versions and edit history after**: **Never** (the default), 7,
     14, 30, or 90 days. Choosing a period, or a shorter one, first asks you to
-    confirm and says how many items and how much space it removes now; after
-    that the app checks at start-up and every hour. It deletes, once older than
+    confirm and says how many items and how much space it removes now (on a large
+    library it shows **Working out what would be removed…** first); after that the
+    app checks at start-up and every hour, in the background, so the window stays
+    usable. It deletes, once older than
     the period: AI versions that are not the one shown (by when they were made),
     your edited copies of those versions (by your last edit, together with the
     version, so **Open my edited copy** is no longer offered for them), and
@@ -369,7 +374,8 @@ folder out of `%LOCALAPPDATA%\audio-transcriber`.
     history** then says older revisions were removed), any version that a kept
     one was made from, recordings, Original, and everything else that isn't
     history. It skips a lecture while a job is working on it, while an AI step
-    is paused or it isn't finished, and while it has unsaved typing, and it
+    is paused or it isn't finished, and while it has unsaved typing, including a
+    lecture you start working on while the check runs, and it
     leaves the Trash to its own 30 days. Deleted versions can't be restored.
 - When you import a video, the app keeps only its audio. To keep the whole
   video, turn on **Settings → Keep video when importing**.
@@ -417,6 +423,7 @@ above. It uses the same library.
 | "This lecture library is already open in another window" | Quit the other Audio Transcriber instance via **File → Exit** or **Quit Audio Transcriber** in the tray menu. |
 | "Another job is working on this lecture" or "this lecture is already being processed" | The command line (or the app) is transcribing it. Wait for that job to finish; if it was stopped, **Resume** is offered again. |
 | The app closed unexpectedly | **Help → Open log folder** opens a local log of starts, exits and errors. It holds no transcript text, titles or links, and nothing is sent anywhere. See [privacy](../PRIVACY.md#crash-and-error-log). |
+| Live dictation says its settings file is damaged | The settings it could read are in use, and the damaged file is kept as `settings.damaged-<time>.json` in the library's `dictation` folder. Your next change in the dictation window saves all current settings. |
 | Dictation doesn't type anything | Copy the text from **Recovered text**. Check the microphone in Windows settings if the level meter doesn't move. |
 | Dictation text has "um"s left in it | The AI's change was rejected (for example a number it changed), or the program's level is **Off** (see **Cleanup by program**). The status line shows the level used. |
 | Transcript misses or mishears words | Correct it by typing, or check the recording. |

@@ -73,7 +73,12 @@ earlier one:
   Storage (`retention.py`). Then the window deletes, at start-up and hourly,
   non-current AI versions and their edited copies, and superseded copy and Edited
   revisions, older than it, holding each lecture's job lock (and the edit lock)
-  while it does. The current version of each layer, the copy over it, the current
+  while it does. The pass, and the Storage dialog's count before it asks, run on a
+  background thread (`desktop_history.py`): the window passes the lectures in use
+  as data, claims a lecture the student starts using mid-pass (`PassGuard`: the
+  pass skips it, or the window waits for the lecture being changed), runs one pass
+  at a time, and stops it between lectures when the app closes. Each lecture's
+  scan hashes a history file and the Edited base transcript once. The current version of each layer, the copy over it, the current
   Edited revision, and any version a kept one was made from stay. Indexes change
   first: `<layer>-user.json` stops listing a copy, and `edits/trimmed.json` names
   where the Edited chain now stops, before files are removed, so a crash leaves only
