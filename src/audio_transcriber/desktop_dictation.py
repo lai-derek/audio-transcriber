@@ -20,7 +20,9 @@ from typing import TYPE_CHECKING, Any, BinaryIO
 from PySide6.QtCore import (
     QAbstractNativeEventFilter,
     QByteArray,
+    QEvent,
     QIODevice,
+    QObject,
     QProcess,
     QSignalBlocker,
     Qt,
@@ -28,7 +30,7 @@ from PySide6.QtCore import (
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QCloseEvent, QHideEvent, QResizeEvent, QShowEvent
+from PySide6.QtGui import QCloseEvent, QHideEvent, QMouseEvent, QResizeEvent, QShowEvent
 from PySide6.QtMultimedia import QAudioFormat, QAudioSource, QMediaDevices, QtAudio
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -48,6 +50,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QTextEdit,
@@ -114,6 +117,48 @@ def set_saved_model(root: Path, model_id: str) -> None:
         return
     if isinstance(value, dict):
         atomic_json(path, {**value, "model": model_id})
+
+
+class CheckLabel(QLabel):
+    """A check box's text that wraps; clicking it toggles the box."""
+
+    def __init__(self, text: str, box: QCheckBox) -> None:
+        super().__init__(text)
+        self.box = box
+        self.setWordWrap(True)
+        self.setBuddy(box)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setMinimumWidth(80)
+        box.installEventFilter(self)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self.box.isEnabled():
+            self.box.toggle()
+            self.box.setFocus()
+        super().mousePressEvent(event)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if watched is self.box and event.type() == QEvent.Type.EnabledChange:
+            self.setEnabled(self.box.isEnabled())
+        return False
+
+
+def wrapping_check(text: str, tip: str) -> tuple[QCheckBox, QWidget]:
+    """A check box whose text wraps at narrow widths and large text sizes (a plain
+    QCheckBox keeps its whole text on one line and widens the window)."""
+    box = QCheckBox()
+    box.setAccessibleName(text)
+    box.setAccessibleDescription(tip)
+    box.setToolTip(tip)
+    row = QWidget()
+    layout = QHBoxLayout(row)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(4)
+    layout.addWidget(box, 0, Qt.AlignmentFlag.AlignTop)
+    label = CheckLabel(text, box)
+    label.setToolTip(tip)
+    layout.addWidget(label, 1)
+    return box, row
 
 
 class Task(QThread):
@@ -435,6 +480,14 @@ class DictationWindow(QDialog):
         self.cancel_button.clicked.connect(self.cancel)
         action_row.addWidget(self.cancel_button)
         recording_layout.addLayout(action_row)
+        self.indicator, indicator_row = wrapping_check(
+            "Show the recording indicator",
+            "A small status near the bottom of the screen while you dictate. It never "
+            "takes focus and never shows your words.",
+        )
+        self.indicator.setChecked(True)
+        self.indicator.toggled.connect(self._indicator_changed)
+        recording_layout.addWidget(indicator_row)
         primary_layout.addWidget(recording_box)
 
         recovery_box = QGroupBox("Recovered text")
@@ -498,13 +551,28 @@ class DictationWindow(QDialog):
         shortcuts_layout.setContentsMargins(10, 8, 10, 8)
         shortcuts_layout.setSpacing(6)
 
-        self.enable = QCheckBox("Enable global shortcuts")
-        self.enable.setToolTip("Lets both shortcuts work while you are in other apps.")
+        self.enable, enable_row = wrapping_check(
+            "Enable global shortcuts", "Lets both shortcuts work while you are in other apps."
+        )
         self.enable.toggled.connect(self._enable_shortcut)
         self.enable.setEnabled(self.shortcut is not None)
-        shortcuts_layout.addWidget(self.enable)
+        enable_line = QHBoxLayout()
+        enable_line.setContentsMargins(0, 0, 0, 0)
+        enable_line.addWidget(enable_row, 1)
+        # Short, flat and on this line, so the group neither widens nor grows taller.
+        self.reset_shortcuts = QPushButton("Reset")
+        self.reset_shortcuts.setAccessibleName("Reset shortcuts to defaults")
+        self.reset_shortcuts.setStyleSheet("padding: 1px 8px;")
+        self.reset_shortcuts.setToolTip(
+            f"Reset both shortcuts to {DEFAULT_HOTKEY} and {DEFAULT_SPEECH_HOTKEY}."
+        )
+        self.reset_shortcuts.clicked.connect(self.reset_shortcut_defaults)
+        enable_line.addWidget(self.reset_shortcuts, 0, Qt.AlignmentFlag.AlignTop)
+        shortcuts_layout.addLayout(enable_line)
 
         shortcuts_form = QFormLayout()
+        # Narrow windows and large text put a field under its label instead of widening.
+        shortcuts_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         shortcuts_form.setVerticalSpacing(4)
         self.mode = QComboBox()
         self.mode.addItems(["Toggle", "Hold to talk"])
@@ -544,27 +612,11 @@ class DictationWindow(QDialog):
             field.rejected.connect(self._notice)
             shortcuts_form.addRow(label, field)
         shortcuts_layout.addLayout(shortcuts_form)
-        shortcut_row = QHBoxLayout()
-        self.indicator = QCheckBox("Show the recording indicator")
-        self.indicator.setChecked(True)
-        self.indicator.setToolTip(
-            "A small status near the bottom of the screen while you dictate. It never "
-            "takes focus and never shows your words."
-        )
-        self.indicator.toggled.connect(self._indicator_changed)
-        shortcut_row.addWidget(self.indicator)
-        shortcut_row.addStretch(1)
-        self.reset_shortcuts = QPushButton("Reset to defaults")
-        self.reset_shortcuts.setAccessibleName("Reset shortcuts to defaults")
-        self.reset_shortcuts.setStyleSheet("padding: 3px 10px;")  # Fits the checkbox row.
-        self.reset_shortcuts.setToolTip(f"{DEFAULT_HOTKEY} and {DEFAULT_SPEECH_HOTKEY}.")
-        self.reset_shortcuts.clicked.connect(self.reset_shortcut_defaults)
-        shortcut_row.addWidget(self.reset_shortcuts)
-        shortcuts_layout.addLayout(shortcut_row)
         settings_layout.addWidget(shortcuts_box)
 
         processing_box = QGroupBox("Cleanup and models")
         processing_form = QFormLayout(processing_box)
+        processing_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         processing_form.setContentsMargins(10, 8, 10, 8)
         processing_form.setVerticalSpacing(4)
 

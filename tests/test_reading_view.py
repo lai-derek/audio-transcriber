@@ -13,7 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QPoint, QPointF, Qt, Signal  # noqa: E402
-from PySide6.QtGui import QTextDocument, QWheelEvent  # noqa: E402
+from PySide6.QtGui import QFont, QTextDocument, QWheelEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
 from test_transcript_view import _create_synthetic_lecture, _write_derived  # noqa: E402
 
@@ -148,7 +148,7 @@ def test_the_wheel_over_the_player_scrolls_the_page_not_the_position(app, window
 # -- formulas in the text box ---------------------------------------------------------
 
 
-def test_the_text_box_shows_and_saves_formulas_exactly():
+def test_the_text_box_shows_and_saves_formulas_exactly(app):
     document = QTextDocument()
     set_markdown(document, NOTES)
     shown = document.toPlainText()
@@ -165,6 +165,37 @@ def test_the_text_box_shows_and_saves_formulas_exactly():
     ):
         assert formula in saved
     assert "*run*" in saved  # Ordinary Markdown is still Markdown.
+
+
+@pytest.mark.parametrize("with_formulas", [True, False])
+def test_emphasis_is_saved_even_when_the_font_has_no_italic_or_bold_face(
+    app, monkeypatch, with_formulas
+):
+    """Qt's Markdown writer goes by the font actually found; with no italic or bold face
+    (Windows' offscreen platform, or such a font) it would save *run* as plain run."""
+    from audio_transcriber import desktop_math
+
+    text = (NOTES if with_formulas else "Plain notes.\n\n") + (
+        "Keep *this*, **that** and ***both***, with `*code*` left alone.\n"
+    )
+    document = QTextDocument()
+    set_markdown(document, text)
+    expected = document_markdown(document)
+
+    def no_faces(fmt):
+        italic = fmt.fontItalic()
+        bold = fmt.fontWeight() >= QFont.Weight.Bold
+        return "*" * (italic + 2 * bold)
+
+    monkeypatch.setattr(desktop_math, "_lost_marker", no_faces)
+    saved = document_markdown(document)
+    # The same Markdown; Qt may wrap a line one word earlier or later.
+    assert "".join(saved.split()) == "".join(expected.split())
+    for marked in ("*this*", "**that**", "***both***"):
+        assert marked in saved
+    if with_formulas:
+        assert "*run*" in saved and "\\(\\phi\\)" in saved
+        assert saved.startswith("## Phase")  # A heading adds no bold markers.
 
 
 def test_a_multiline_display_formula_stays_one_paragraph_and_keeps_its_lines():

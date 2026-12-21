@@ -92,6 +92,7 @@ class PageScrollArea(QScrollArea):
     def __init__(self, content: QWidget) -> None:
         super().__init__()
         self.setObjectName("pageScroll")
+        self._reserved: bool | None = None  # Whether the scroll bar's width is reserved.
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -101,12 +102,28 @@ class PageScrollArea(QScrollArea):
     def _bar(self) -> int:
         return self.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent, None, self)
 
+    def _needs_bar(self) -> bool:
+        """Whether the page is taller than the window shows, so a scroll bar takes width."""
+        content = self.widget()
+        return content is not None and (
+            content.minimumSizeHint().height() > self.height() - 2 * self.frameWidth()
+        )
+
     def minimumSizeHint(self) -> QSize:
         # Narrower than the page's controls would clip them, since nothing scrolls
-        # sideways; any height works because the page scrolls.
+        # sideways; any height works because the page scrolls. The scroll bar's width is
+        # reserved only while the page is too tall to fit.
         content = self.widget()
         width = content.minimumSizeHint().width() if content is not None else 0
-        return QSize(width + self._bar() + 2 * self.frameWidth(), 120)
+        bar = self._bar() if self._needs_bar() else 0
+        return QSize(width + bar + 2 * self.frameWidth(), 120)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        needs = self._needs_bar()
+        if needs != self._reserved:
+            self._reserved = needs
+            self.updateGeometry()
 
     def sizeHint(self) -> QSize:
         content = self.widget()

@@ -15,7 +15,15 @@ from collections.abc import Callable
 from html.parser import HTMLParser
 from pathlib import Path
 
-from PySide6.QtGui import QPalette, QTextCursor, QTextDocument
+from PySide6.QtGui import (
+    QFont,
+    QFontInfo,
+    QGuiApplication,
+    QPalette,
+    QTextCharFormat,
+    QTextCursor,
+    QTextDocument,
+)
 
 from .math_text import Formula, find_formulas, protect
 
@@ -75,13 +83,57 @@ def text_formulas(document: QTextDocument) -> tuple[str, list[Formula]]:
     return text, [f for f in find_formulas(text) if not _in_code(document, f.start)]
 
 
+def _lost_marker(fmt: QTextCharFormat) -> str:
+    """The Markdown emphasis Qt's writer would drop for this text. The writer goes by
+    the font actually resolved (QFontInfo), so a font with no italic or bold face (as
+    under Windows' offscreen platform) would save *run* as plain run."""
+    if QGuiApplication.instance() is None:
+        return ""  # No fonts to resolve without an application; nothing is lost.
+    info = QFontInfo(fmt.font())
+    italic = fmt.fontItalic() and not info.italic()
+    bold = fmt.fontWeight() >= QFont.Weight.Bold and not info.bold()
+    return "*" * (italic + 2 * bold)
+
+
+def _keep_emphasis(document: QTextDocument, mark: str) -> None:
+    """Write the emphasis the writer would drop as `mark` characters, one for each
+    asterisk, so the writer still wraps its lines exactly where it would."""
+    spans: list[tuple[int, int, str]] = []
+    block = document.begin()
+    while block.isValid():
+        if block.blockFormat().headingLevel() == 0 and not block.blockFormat().nonBreakableLines():
+            it = block.begin()
+            while not it.atEnd():
+                fragment = it.fragment()
+                fmt = fragment.charFormat()
+                marker = "" if fmt.fontFixedPitch() else _lost_marker(fmt)
+                text = fragment.text()
+                core = text.strip()
+                if marker and core and "\ufffc" not in core:
+                    start = fragment.position() + len(text) - len(text.lstrip())
+                    spans.append((start, start + len(core), marker))
+                it += 1
+        block = block.next()
+    for start, end, marker in reversed(spans):
+        token = mark * len(marker)
+        cursor = QTextCursor(document)
+        cursor.setPosition(start)
+        cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+        plain = QTextCharFormat()
+        plain.setFontItalic(False)
+        plain.setFontWeight(QFont.Weight.Normal)
+        cursor.mergeCharFormat(plain)  # So no writer adds its own markers as well.
+        cursor.setPosition(end)
+        cursor.insertText(token)
+        cursor.setPosition(start)
+        cursor.insertText(token)
+
+
 def document_markdown(document: QTextDocument) -> str:
     """The text box as Markdown, each formula written back exactly as shown. Qt's
     Markdown writer would escape its backslashes and underscores."""
     clone = document.clone()
     text, formulas = text_formulas(clone)
-    if not formulas:
-        return clone.toMarkdown(MARKDOWN)
     protected = protect(text, formulas)
     for index in reversed(range(len(formulas))):
         formula = formulas[index]
@@ -89,7 +141,13 @@ def document_markdown(document: QTextDocument) -> str:
         cursor.setPosition(formula.start)
         cursor.setPosition(formula.end, QTextCursor.MoveMode.KeepAnchor)
         cursor.insertText(protected.token(index))
-    return protected.restore(clone.toMarkdown(MARKDOWN))
+    mark = next((c for c in map(chr, range(0xF8FF, 0xF7FF, -1)) if c not in text), "")
+    if mark:  # A private-use character the text doesn't hold.
+        _keep_emphasis(clone, mark)
+    markdown = clone.toMarkdown(MARKDOWN)
+    if mark:
+        markdown = markdown.replace(mark, "*")
+    return protected.restore(markdown) if formulas else markdown
 
 
 ALLOWED = {
