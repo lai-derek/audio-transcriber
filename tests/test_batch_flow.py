@@ -22,7 +22,7 @@ from audio_transcriber.pipeline import (
     run_lecture,
     start_transcription,
 )
-from audio_transcriber.storage import SessionStore
+from audio_transcriber.storage import JOB_LOCK, SessionStore
 
 CHUNK_OPTIONS = dict(chunk_seconds=1.0, overlap_seconds=0.25)
 
@@ -486,7 +486,12 @@ class DiskFull(OSError):
 
 
 def session_files(store: SessionStore, session_id: str) -> dict[Path, bytes]:
-    return {p: p.read_bytes() for p in store.session_dir(session_id).rglob("*") if p.is_file()}
+    """The lecture's files; the job lock only says which process last held it."""
+    return {
+        p: p.read_bytes()
+        for p in store.session_dir(session_id).rglob("*")
+        if p.is_file() and p.name != JOB_LOCK
+    }
 
 
 @pytest.mark.parametrize("stop", [DiskFull("no space"), KeyboardInterrupt()], ids=["error", "kill"])

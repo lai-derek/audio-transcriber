@@ -178,7 +178,14 @@ from .media import resolve_ffmpeg
 from .models import Segment, Session
 from .pipeline import RESUMABLE_STATUSES
 from .reclaim import folder_bytes, model_folders, remove_model
-from .storage import SAFE_ID, SessionStore, atomic_json, atomic_write, safe_child
+from .storage import (
+    SAFE_ID,
+    SessionStore,
+    atomic_json,
+    atomic_write,
+    lecture_job_holder,
+    safe_child,
+)
 from .summary import summary_review_message
 from .trash import BUSY_STATUSES, TRASH_DAYS, TrashError, empty_trash, trash_lecture
 from .versions import (
@@ -2930,13 +2937,24 @@ class LectureWindow(QMainWindow):
         )
 
     def resumable(self, session: Session | None) -> bool:
-        """A lecture whose transcription or AI step stopped partway and can continue."""
+        """A lecture whose transcription or AI step stopped partway and can continue
+        (not while another job, such as the command line, is processing it)."""
         if session is None or self.processing:
             return False
         job = self.paused_jobs.get(session.id)
-        return session.status in RESUMABLE_STATUSES or (
+        return (session.status in RESUMABLE_STATUSES and not self._busy_elsewhere(session)) or (
             job is not None and self._job_allowed(job.arguments)
         )
+
+    def _busy_elsewhere(self, session: Session) -> str:
+        """Why another job holds this lecture (the command line, say), or ""."""
+        if session.status not in RESUMABLE_STATUSES:
+            return ""
+        try:
+            directory = self.store.session_dir(session.id)
+        except OSError, ValueError:
+            return ""  # Gone from the library; nothing runs there.
+        return lecture_job_holder(directory) or ""
 
     def _job_allowed(self, arguments: list[str]) -> bool:
         if arguments[0] not in AI_STAGES:
@@ -4404,6 +4422,11 @@ class LectureWindow(QMainWindow):
         pending = self.paused_jobs.get(session.id)
         if pending and not self._job_allowed(pending.arguments):
             lines.append("Enable AI features and install the model for this step to continue.")
+        elif not self.processing and (busy := self._busy_elsewhere(session)):
+            lines.append(
+                f"Another job is working on this lecture ({busy}). Resume is offered "
+                "here once it stops."
+            )
         elif self.resumable(session):
             lines.append(
                 f"{failure} Resolve the error, then press Retry."

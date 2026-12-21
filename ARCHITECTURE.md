@@ -161,7 +161,15 @@ and reopens the app.
   by the interrupted run is kept; resume refuses if Original differs from the checkpoint
   or Balanced does not match Original's segment times.
 - An error during transcription marks the lecture failed; it can be resumed once the
-  cause, such as a missing FFmpeg, is fixed.
+  cause, such as a missing FFmpeg, is fixed. An error never marks a lecture failed
+  once it is ready.
+- One speech job works on a lecture at a time. The command line and the app's worker
+  hold the lecture's `job.lock` (an operating-system lock on its first byte) from
+  the start of a transcription or resume until its cleanup, notes, and summary end;
+  a second job is refused with a message naming the process that has it. The
+  operating system releases the lock of a process that crashes or is killed, so its
+  lecture can be resumed at once, and the app shows such a lecture as paused when it
+  starts. The app offers Resume only while no other job holds the lecture.
 - Cancelled or failed AI steps leave the previous complete result in place.
 - All metadata is written to a temporary file and renamed into place.
 

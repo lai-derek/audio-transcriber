@@ -393,6 +393,7 @@ above. It uses the same library.
 | AI cleanup is very slow | The status line says if the AI is using the CPU. Try **Settings → Storage… → Clear AI cache…**, then run it again. |
 | "Google Chrome was not found" | Install Chrome, or switch to Edge under **Settings → Browser for link imports**. |
 | "This lecture library is already open in another window" | Quit the other Audio Transcriber instance via **File → Exit** or **Quit Audio Transcriber** in the tray menu. |
+| "Another job is working on this lecture" or "this lecture is already being processed" | The command line (or the app) is transcribing it. Wait for that job to finish; if it was stopped, **Resume** is offered again. |
 | The app closed unexpectedly | **Help → Open log folder** opens a local log of starts, exits and errors. It holds no transcript text, titles or links, and nothing is sent anywhere. See [privacy](../PRIVACY.md#crash-and-error-log). |
 | Dictation doesn't type anything | Copy the text from **Recovered text**. Check the microphone in Windows settings if the level meter doesn't move. |
 | Dictation text has "um"s left in it | The AI's change was rejected (for example a number it changed), or the program's level is **Off** (see **Cleanup by program**). The status line shows the level used. |

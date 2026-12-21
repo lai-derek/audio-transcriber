@@ -8,7 +8,7 @@ import tempfile
 import time
 import uuid
 from collections.abc import Callable
-from contextlib import suppress
+from contextlib import AbstractContextManager, ExitStack, nullcontext, suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -48,7 +48,7 @@ from .media import (
     wav_needs_conversion,
 )
 from .models import InferenceProvenance, Segment, Session, Transcript
-from .storage import SessionStore, atomic_json, remove_checkpoint
+from .storage import SessionStore, atomic_json, lecture_job, remove_checkpoint
 
 # "recording" is left only by earlier versions that stopped before decoding began.
 RESUMABLE_STATUSES = {"interrupted", "processing", "failed", "recording"}
@@ -293,6 +293,7 @@ class BatchRunner:
         dictionary: Any | None = None,
         cancel_requested: Callable[[], bool] | None = None,
         work_stage: Callable[[str], None] | None = None,
+        hold: ExitStack | None = None,
     ):
         self.store = store
         self.engine_provider = engine_provider
@@ -301,6 +302,17 @@ class BatchRunner:
         self.dictionary = dictionary
         self.cancel_requested = cancel_requested
         self.work_stage = work_stage
+        # The lecture's job lock is kept here when the caller's job goes on after the
+        # speech (the command line's cleanup, notes and summary); else it ends with it.
+        self.hold = hold
+
+    def _claim(self, session_id: str) -> AbstractContextManager[None]:
+        """Hold the lecture for this job (LectureBusy if another job has it)."""
+        lock = lecture_job(self.store.session_dir(session_id))
+        if self.hold is None:
+            return lock
+        self.hold.enter_context(lock)
+        return nullcontext()
 
     # -- public API -----------------------------------------------------------------
 
@@ -310,6 +322,16 @@ class BatchRunner:
         previous_chunk: Callable[[ChunkWindow], ChunkResult | None] | None = None,
     ) -> Session:
         session, fingerprint = start_transcription(self.store, source, self.options)
+        with self._claim(session.id):
+            return self._run_new(session, fingerprint, source, previous_chunk)
+
+    def _run_new(
+        self,
+        session: Session,
+        fingerprint: str,
+        source: Path,
+        previous_chunk: Callable[[ChunkWindow], ChunkResult | None] | None,
+    ) -> Session:
         # A browser download can be discarded as soon as the session owns its
         # copy, even if decoding or transcription later needs to resume.
         if IMPORT_FOLDER.fullmatch(source.parent.name):
@@ -342,6 +364,12 @@ class BatchRunner:
         return self._run(session, checkpoint, windows, previous_chunk)
 
     def resume(self, session_id: str) -> Session:
+        # The status is read once the lecture is ours: a job that finished meanwhile
+        # leaves it ready, and a ready lecture is not resumed.
+        with self._claim(session_id):
+            return self._resume(session_id)
+
+    def _resume(self, session_id: str) -> Session:
         session = self.store.load_session(session_id)
         if session.status not in RESUMABLE_STATUSES:
             raise PipelineError(
@@ -638,6 +666,12 @@ class BatchRunner:
             remove_checkpoint(self.store.checkpoint_path(session.id))
 
     def _fail(self, session: Session, stage: str, error: BaseException) -> None:
+        try:
+            if self.store.load_session(session.id).status == "ready":
+                # Never turn a finished lecture into a failed one; its result stands.
+                return
+        except Exception:  # noqa: BLE001, S110 - an unreadable record is still marked
+            pass
         session.status = "failed"
         session.diagnostics["failure_stage"] = stage
         session.diagnostics["failure_category"] = error_category(error)

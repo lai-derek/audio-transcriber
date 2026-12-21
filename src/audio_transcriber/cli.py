@@ -12,6 +12,7 @@ import json
 import sys
 import time
 from collections.abc import Callable
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -589,25 +590,29 @@ def run_transcribe(args: argparse.Namespace, store: SessionStore, data_dir: Path
     stop_file = getattr(args, "stop_file", None)
     dictation_library = getattr(args, "dictation_library", None)
     settings = load_word_settings(dictation_library or data_dir)
-    runner = BatchRunner(
-        store,
-        provider,
-        benchmarks,
-        options,
-        dictionary=settings.dictionary() if settings.words else None,
-        cancel_requested=stop_file.exists if stop_file else None,
-        work_stage=speech_stage,
-    )
-    session = runner.run_new(args.input, live.read if live is not None else None)
-    report_session(session)
-    if dictation_library is not None and session.status == "ready" and settings.snippets:
-        if stop_file is not None and stop_file.exists():
-            return 130
-        raw = store.load_transcript(session.id, "raw").text
-        if (snippet := settings.expand_snippet(raw)) is not None:
-            atomic_write(store.session_dir(session.id) / SNIPPET_RESULT, snippet.encode("utf-8"))
-            return 0
-    return finish_transcription(args, store, data_dir, session)
+    # The lecture is held from its creation until the cleanup, notes and summary end.
+    with ExitStack() as hold:
+        runner = BatchRunner(
+            store,
+            provider,
+            benchmarks,
+            options,
+            dictionary=settings.dictionary() if settings.words else None,
+            cancel_requested=stop_file.exists if stop_file else None,
+            work_stage=speech_stage,
+            hold=hold,
+        )
+        session = runner.run_new(args.input, live.read if live is not None else None)
+        report_session(session)
+        if dictation_library is not None and session.status == "ready" and settings.snippets:
+            if stop_file is not None and stop_file.exists():
+                return 130
+            raw = store.load_transcript(session.id, "raw").text
+            if (snippet := settings.expand_snippet(raw)) is not None:
+                result = store.session_dir(session.id) / SNIPPET_RESULT
+                atomic_write(result, snippet.encode("utf-8"))
+                return 0
+        return finish_transcription(args, store, data_dir, session)
 
 
 def run_resume(args: argparse.Namespace, store: SessionStore, data_dir: Path) -> int:
@@ -628,18 +633,22 @@ def run_resume(args: argparse.Namespace, store: SessionStore, data_dir: Path) ->
     )
     stop_file = getattr(args, "stop_file", None)
     settings = load_word_settings(data_dir)
-    runner = BatchRunner(
-        store,
-        provider,
-        benchmarks,
-        options,
-        dictionary=settings.dictionary() if settings.words else None,
-        cancel_requested=stop_file.exists if stop_file else None,
-        work_stage=speech_stage,
-    )
-    session = runner.resume(args.session_id)
-    report_session(session)
-    return finish_transcription(args, store, data_dir, session)
+    # Only one job works on a lecture: a second one is refused with a clear message
+    # (LectureBusy) instead of racing this one and marking a finished lecture failed.
+    with ExitStack() as hold:
+        runner = BatchRunner(
+            store,
+            provider,
+            benchmarks,
+            options,
+            dictionary=settings.dictionary() if settings.words else None,
+            cancel_requested=stop_file.exists if stop_file else None,
+            work_stage=speech_stage,
+            hold=hold,
+        )
+        session = runner.resume(args.session_id)
+        report_session(session)
+        return finish_transcription(args, store, data_dir, session)
 
 
 def finish_transcription(
