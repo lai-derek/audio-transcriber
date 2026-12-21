@@ -16,6 +16,7 @@ import pytest
 from conftest import write_wav
 
 from audio_transcriber.cli import main
+from audio_transcriber.media import resolve_ffmpeg
 from audio_transcriber.pipeline import BatchOptions, BatchRunner
 from audio_transcriber.storage import (
     LectureBusy,
@@ -46,7 +47,10 @@ RUN = ["--model", "mock", "--device", "CPU", "--cleanup", "off", "--formatting",
 
 def _interrupted_lecture(tmp_path: Path, data: Path | None = None) -> tuple[Path, str]:
     """A 6 s lecture in 2 s chunks that needs decoding (22.05 kHz), paused before its
-    first chunk, so a resume reads work/normalized.wav chunk by chunk."""
+    first chunk, so a resume reads work/normalized.wav chunk by chunk. A mono 16 kHz WAV
+    is read in place and has no work/normalized.wav, so these races need FFmpeg."""
+    if resolve_ffmpeg() is None:
+        pytest.skip("needs FFmpeg to decode the lecture into work/normalized.wav")
     data = data or tmp_path / "library"
     before = set((data / "lectures").iterdir()) if (data / "lectures").is_dir() else set()
     wav = write_wav(tmp_path / f"lecture-{len(before)}.wav", 6, rate=22050, frequency=440)
