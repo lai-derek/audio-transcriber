@@ -238,6 +238,18 @@ def test_help_menu_opens_the_log_folder(tmp_path, monkeypatch):
             "cannot open C:\\Users\\Avery\\Thermodynamics week 3",
             ("Avery", "Thermodynamics", "week 3"),
         ),
+        (
+            "cannot open /My Lectures/week 3.m4a for reading",
+            ("My Lectures", "week 3", "m4a"),
+        ),
+        (
+            "cannot open Lectures\\Week 3 lecture.m4a now",
+            ("Lectures", "Week 3", "lecture.m4a"),
+        ),
+        (
+            "moved .\\Sentinel Folder\\Secret Title.m4a",
+            ("Sentinel Folder", "Secret Title"),
+        ),
     ],
 )
 def test_redact_removes_paths_and_urls_with_spaces_and_unclosed_quotes(message, sentinels):
@@ -282,3 +294,13 @@ def test_qt_repeat_counter_is_bounded(tmp_path, opened):
     for number in range(2000):
         messages.record("warning", "qt.test", f"unique warning {number}")
     assert len(messages.repeats) <= desktop_log.QT_REPEAT_TRACK_LIMIT
+
+
+def test_redact_keeps_ordinary_words_slashes_and_contractions():
+    for text in (
+        "can't open file; it isn't ready",
+        "QWidget::setMinimumSize: (300/200)",
+        "read and/or write 1 / 2 of the frames",
+        "the model's output",
+    ):
+        assert redact(text) == text

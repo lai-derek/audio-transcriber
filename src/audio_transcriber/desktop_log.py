@@ -66,6 +66,11 @@ _QUOTED = re.compile(r"\"[^\"]*\"|(?<!\w)'[^']*'|“[^”]*”|‘[^’]*’|(?:
 _WINDOWS_PATH = re.compile(r"\b[a-z]:[\\/][\s\S]*", re.IGNORECASE)
 _UNC_PATH = re.compile(r"(?:\\\\|(?<![\w:])//)[\s\S]*")
 _POSIX_PATH = re.compile(r"(?<![\w.])/(?:[^\s/,;)]+/)+[\s\S]*")
+# A path from the root whose first folder has a space ("/My Lectures/week 3.m4a"): a
+# slash that starts a word, not one between numbers or words ("300/200", "and/or").
+_ROOTED_PATH = re.compile(r"(?<![\w.:/])/(?=[\w~.-])[\s\S]*")
+# A relative Windows path ("Lectures\\Week 3 lecture.m4a", ".\\Notes\\x.m4a").
+_RELATIVE_WINDOWS_PATH = re.compile(r"(?<![\w\\])[\w.~-]+\\(?=\S)[\s\S]*")
 _FAULT_FILE_LINE = re.compile(r'^(\s*File\s+)"([^"]+)"(.*)$')
 
 
@@ -79,6 +84,8 @@ def redact(text: str, limit: int = 300) -> str:
     text = _UNC_PATH.sub("<path>", text)
     text = _WINDOWS_PATH.sub("<path>", text)
     text = _POSIX_PATH.sub("<path>", text)
+    text = _ROOTED_PATH.sub("<path>", text)
+    text = _RELATIVE_WINDOWS_PATH.sub("<path>", text)
     text = " ".join(text.split())
     return text if len(text) <= limit else text[:limit] + "…"
 
