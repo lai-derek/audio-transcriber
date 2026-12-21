@@ -17,7 +17,7 @@ from PySide6.QtGui import QFocusEvent, QGuiApplication  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from audio_transcriber import desktop_dictation  # noqa: E402
+from audio_transcriber import desktop_dictation, desktop_ui  # noqa: E402
 from audio_transcriber.desktop_setup import select  # noqa: E402
 from audio_transcriber.desktop_ui import LectureWindow  # noqa: E402
 from audio_transcriber.dictation import (  # noqa: E402
@@ -390,7 +390,7 @@ def test_cancel_after_recording_still_saves_cleaned_text_to_history(app, dictati
     assert records[0]["text"] == "Cleaned words."
 
 
-def test_damaged_settings_loads_valid_fields_and_stays_untouched(app, dictation, native):
+def test_damaged_settings_load_and_the_first_change_saves_them(app, dictation, native):
     dictation.root.mkdir(parents=True, exist_ok=True)
     original = json.dumps(
         {
@@ -426,17 +426,94 @@ def test_damaged_settings_loads_valid_fields_and_stays_untouched(app, dictation,
         assert notices and any("damaged" in n.lower() for n in notices)
         broken._idle("Ready.")
         assert "damaged" in broken.status.text().lower()
-        # Rules, history, reset and start_recording must not overwrite the damaged file.
-        broken._rules_saved()
-        assert dictation.settings_path.read_text(encoding="utf-8") == original
-        broken.keep_days.setCurrentIndex(broken.keep_days.findData(7))
-        assert dictation.settings_path.read_text(encoding="utf-8") == original
-        broken.reset_shortcut_defaults()
-        assert dictation.settings_path.read_text(encoding="utf-8") == original
+        # Starting a take is not a change of settings: the damaged file stays.
         broken.start_recording(insert=False)
         assert dictation.settings_path.read_text(encoding="utf-8") == original
+        broken.cancel()
+        # The student's first explicit change saves every current setting, since the
+        # original is backed up, and the damaged-file notice clears.
+        broken.keep_days.setCurrentIndex(broken.keep_days.findData(7))
+        written = saved(broken)
+        assert written["history_days"] == 7
+        assert written["mode"] == "Hold to talk"
+        assert written["speech_hotkey"] == "Ctrl+Shift+F9"
+        assert written["indicator"] == "off"
+        assert written["app_rules"] == [{"program": "Notion.exe", "level": "heavy"}]
+        assert not broken._settings_corrupt
+        assert "Settings file is damaged" not in broken.status.text()
+        assert backups[0].read_text(encoding="utf-8") == original
+        # Later changes keep saving.
+        broken.reset_shortcut_defaults()
+        assert saved(broken)["speech_hotkey"] == DEFAULT_SPEECH_HOTKEY
+        broken.app_rules = [("Notion.exe", "light")]
+        broken._rules_saved()
+        assert saved(broken)["app_rules"] == [{"program": "Notion.exe", "level": "light"}]
         # Still only one backup file.
         assert len(list(dictation.root.glob("settings.damaged-*.json"))) == 1
+    finally:
+        broken.overlay.hide_now()
+        broken.close()
+
+
+def test_a_tray_start_never_writes_over_damaged_settings(app, tmp_path, native, monkeypatch):
+    (tmp_path / "models").mkdir()
+    root = tmp_path / "library" / "dictation"
+    root.mkdir(parents=True)
+    original = '{"hotkey": 5, "mode": "Hold to talk"'  # Cut short: not JSON.
+    (root / "settings.json").write_text(original, encoding="utf-8")
+    monkeypatch.setattr(
+        desktop_ui.QSystemTrayIcon, "isSystemTrayAvailable", staticmethod(lambda: True)
+    )
+    window = LectureWindow(tmp_path / "library", tmp_path / "models")
+    window.background_enabled = False
+    try:
+        window.set_tray_dictation(True)  # As a tray start at sign-in does.
+        dictation = window.dictation_window
+        assert dictation is not None and dictation.enable.isChecked()
+        assert dictation._settings_corrupt
+        assert (root / "settings.json").read_text(encoding="utf-8") == original
+        assert len(list(root.glob("settings.damaged-*.json"))) == 1
+    finally:
+        window.set_tray_dictation(False)
+        if window.dictation_window is not None:
+            window.dictation_window.overlay.hide_now()
+            window.dictation_window.close()
+        window.close()
+
+
+def test_a_shortcut_change_after_a_damaged_load_is_saved(app, dictation, native):
+    dictation.root.mkdir(parents=True, exist_ok=True)
+    original = json.dumps({"hotkey": 5, "speech_hotkey": "Ctrl+Shift+F9"})
+    dictation.settings_path.write_text(original, encoding="utf-8")
+    broken = desktop_dictation.DictationWindow(dictation.owner)
+    try:
+        assert broken._settings_corrupt
+        broken._use_shortcuts(
+            broken.hotkey_text.text(), broken.speech_key.text(), "Ctrl+Alt+F8", "Ctrl+Alt+F7"
+        )
+        written = saved(broken)
+        assert (written["hotkey"], written["speech_hotkey"]) == ("Ctrl+Alt+F8", "Ctrl+Alt+F7")
+        [backup] = dictation.root.glob("settings.damaged-*.json")
+        assert backup.read_text(encoding="utf-8") == original
+    finally:
+        broken.overlay.hide_now()
+        broken.close()
+
+
+def test_a_change_is_not_saved_over_damaged_settings_without_a_backup(
+    app, dictation, native, monkeypatch
+):
+    dictation.root.mkdir(parents=True, exist_ok=True)
+    original = json.dumps({"hotkey": 5})
+    dictation.settings_path.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(
+        desktop_dictation.DictationWindow, "_backup_damaged_settings", lambda self: ""
+    )
+    broken = desktop_dictation.DictationWindow(dictation.owner)
+    try:
+        broken.keep_days.setCurrentIndex(broken.keep_days.findData(7))
+        assert dictation.settings_path.read_text(encoding="utf-8") == original
+        assert "could not be backed up" in broken.status.text()
     finally:
         broken.overlay.hide_now()
         broken.close()

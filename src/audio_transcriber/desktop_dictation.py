@@ -950,6 +950,20 @@ class DictationWindow(QDialog):
         with QSignalBlocker(self.keep_days):
             self.keep_days.setCurrentIndex(self.keep_days.findData(days))
 
+    def _save_change(self, *, retention_days: int | None = None) -> None:
+        """Save a change the student made. Loading and automatic actions never write over
+        a damaged settings file; the first explicit change does, once the original is
+        backed up. Raises OSError, and saves nothing, if the backup can't be made."""
+        damaged = self._settings_corrupt and self.settings_path.exists()
+        backup = self._backup_damaged_settings() if damaged else ""
+        if damaged and not backup:
+            raise OSError(
+                "the damaged settings file could not be backed up, so this change is not saved"
+            )
+        self._save_settings(retention_days=retention_days)
+        if damaged:
+            self._set_status(f"Dictation settings saved. The damaged file is kept as {backup}.")
+
     def _save_geometry(self) -> None:
         if not self._has_shown or self._settings_corrupt:
             return
@@ -1098,12 +1112,11 @@ class DictationWindow(QDialog):
                 return
         self.hotkey_text.setText(new_main)
         self.speech_key.setText(new_speech)
-        if not self._settings_corrupt:
-            try:
-                self._save_settings()
-            except OSError as error:
-                self._notice(f"The shortcut works now but could not be saved: {error}")
-                return
+        try:
+            self._save_change()
+        except OSError as error:
+            self._notice(f"The shortcut works now but could not be saved: {error}")
+            return
         self._notice(
             f"Dictation shortcut: {new_main}. Speech-only shortcut: {new_speech or 'off'}."
         )
@@ -1118,15 +1131,19 @@ class DictationWindow(QDialog):
         self._use_shortcuts(main, speech, DEFAULT_HOTKEY, DEFAULT_SPEECH_HOTKEY)
 
     def _mode_changed(self) -> None:
-        if self.isVisible() and not self._settings_corrupt:
-            with suppress(OSError):
-                self._save_settings()
+        if self.isVisible():
+            self._save_visible_change()
 
     def _indicator_changed(self, on: bool) -> None:
         self.overlay.set_enabled(on)
-        if self.isVisible() and not self._settings_corrupt:
-            with suppress(OSError):
-                self._save_settings()
+        if self.isVisible():
+            self._save_visible_change()
+
+    def _save_visible_change(self) -> None:
+        try:
+            self._save_change()
+        except OSError as error:
+            self._set_status(f"Could not save dictation settings: {error}")
 
     @property
     def active_shortcut(self) -> Shortcut | None:
@@ -1855,11 +1872,10 @@ class DictationWindow(QDialog):
         self._rules_saved()
 
     def _rules_saved(self) -> None:
-        if not self._settings_corrupt:
-            try:
-                self._save_settings()
-            except (OSError, ValueError) as error:
-                self._set_status(f"Could not save dictation settings: {error}")
+        try:
+            self._save_change()
+        except (OSError, ValueError) as error:
+            self._set_status(f"Could not save dictation settings: {error}")
         self._buttons()
         self.owner.preload_models()  # A rule may now need the AI model.
 
@@ -1925,11 +1941,11 @@ class DictationWindow(QDialog):
     # -- history ----------------------------------------------------------------------
 
     def _keep_days_changed(self) -> None:
-        if self._settings_corrupt:
-            return
         try:
-            self._save_settings(retention_days=int(self.keep_days.currentData()))
+            self._save_change(retention_days=int(self.keep_days.currentData()))
         except (OSError, ValueError) as error:
+            with QSignalBlocker(self.keep_days):  # Show the period still in effect.
+                self.keep_days.setCurrentIndex(self.keep_days.findData(history_days(self.root)))
             self._set_status(f"Could not save dictation settings: {error}")
             return
         self.owner.prune_dictation()
