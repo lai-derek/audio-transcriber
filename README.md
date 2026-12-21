@@ -18,7 +18,18 @@ After model setup, local files and dictation work offline.
 
 Drag in a recording or [import a lecture from Canvas](docs/USER_GUIDE.md#import-from-a-link).
 Edit the transcript, check the notes against the audio, and export as text,
-Markdown, subtitles, or JSON. You can also [dictate into other apps](docs/USER_GUIDE.md#live-dictation).
+Markdown, subtitles, or JSON.
+
+## Live dictation
+
+Dictate directly into a text box or use **Record a copy** to paste the text
+wherever you need it. Enable global shortcuts and use **Ctrl+Alt+Space** or
+set your own shortcut. It works with the window minimized, or closed if you
+enable [tray mode](docs/USER_GUIDE.md#dictate-from-the-tray).
+
+Choose how much AI cleanup to apply in each app. Use [custom words and
+snippets](docs/USER_GUIDE.md#words-and-snippets) to correct spellings and
+expand spoken phrases into saved text.
 
 ## On-device AI and performance
 
