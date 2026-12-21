@@ -120,7 +120,9 @@ files, about 3 MB in all.
 The log never contains transcript, notes, summary or dictated text, file contents,
 recording titles, imported links or shortcut keystrokes. Error messages are left
 out (only their type and length are kept), and Qt warnings have quoted text, links
-and paths removed. Stack lines give source files by name only, without their folder.
+and paths removed (removing the rest of the message when a boundary is uncertain).
+Stack lines give source files by name only, without their folder, and the current
+session's start line and previous-session report are kept across log rotation.
 Nothing is sent anywhere:
 there is no telemetry or crash upload. Delete the folder at any time.
 

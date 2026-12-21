@@ -168,11 +168,12 @@ def test_qt_messages_are_redacted_and_rate_limited(tmp_path, opened):
 
 
 def test_redact_takes_out_links_paths_and_quoted_text():
-    assert redact("load https://example.com/a?b=c failed") == "load <link> failed"
+    assert redact("load https://example.com/a?b=c failed") == "load <link>"
     assert redact('title "Thermodynamics week 3" missing') == 'title "…" missing'
-    assert redact("at C:\\Users\\Avery\\x.wav now") == "at <path> now"
-    assert redact("at \\\\server\\share\\x.wav now") == "at <path> now"
-    assert redact("at /home/Avery/lib/x.json now") == "at <path> now"
+    assert redact("at C:\\Users\\Avery\\x.wav now") == "at <path>"
+    assert redact("at \\\\server\\share\\x.wav now") == "at <path>"
+    assert redact("at /home/Avery/lib/x.json now") == "at <path>"
+    assert redact("can't open file") == "can't open file"
     assert redact("QWidget::setMinimumSize: (300/200)") == "QWidget::setMinimumSize: (300/200)"
     assert len(redact("x" * 1000)) == 301
 
@@ -197,3 +198,87 @@ def test_help_menu_opens_the_log_folder(tmp_path, monkeypatch):
     assert (tmp_path / "library" / "logs").is_dir()
     window.close()
     assert desktop_log.log.propagate is False  # Nothing reaches other handlers.
+
+
+# -- audit reproductions (item 11) ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("message", "sentinels"),
+    [
+        (
+            r"cannot open C:\Users\Avery\My Lectures\Week 3 lecture.m4a",
+            ("Avery", "My Lectures", "Week 3", "lecture.m4a"),
+        ),
+        (
+            r"cannot open \\server\Avery Share\Week 3 lecture.m4a",
+            ("server", "Avery", "Share", "Week 3", "lecture.m4a"),
+        ),
+        (
+            "cannot open /home/Avery/My Lectures/Week 3 lecture.m4a",
+            ("Avery", "My Lectures", "Week 3", "lecture.m4a"),
+        ),
+        (
+            "load https://example.com/My Lectures/Week 3 lecture.m4a failed",
+            ("example.com", "My Lectures", "Week 3", "lecture.m4a"),
+        ),
+        (
+            "load file:///C:/Users/Avery/Week 3 lecture.m4a",
+            ("Avery", "Week 3", "lecture.m4a"),
+        ),
+        (
+            'cannot open "C:\\Users\\Avery\\Week 3 lecture.m4a',
+            ("Avery", "Week 3", "lecture.m4a"),
+        ),
+        (
+            "cannot open 'C:\\Users\\Avery\\Week 3 lecture.m4a",
+            ("Avery", "Week 3", "lecture.m4a"),
+        ),
+        (
+            "cannot open C:\\Users\\Avery\\Thermodynamics week 3",
+            ("Avery", "Thermodynamics", "week 3"),
+        ),
+    ],
+)
+def test_redact_removes_paths_and_urls_with_spaces_and_unclosed_quotes(message, sentinels):
+    cleaned = redact(message)
+    for sentinel in sentinels:
+        assert sentinel not in cleaned, f"{sentinel!r} leaked in {cleaned!r}"
+
+
+def test_fault_handler_paths_are_reduced_to_filenames(tmp_path, opened):
+    folder = tmp_path / "logs"
+    folder.mkdir()
+    (folder / FAULTS_NAME).write_text(
+        "Windows fatal exception: access violation\n\n"
+        "Thread 0x00001234 (most recent call first):\n"
+        '  File "C:\\Users\\Avery\\My Lectures\\src\\audio_transcriber\\desktop_reader.py", '
+        "line 20 in crashed\n"
+        '  File "/home/Avery/Week 3/desktop_ui.py", line 10 in caller\n',
+        encoding="utf-8",
+    )
+    opened()
+    written = text(tmp_path)
+    assert 'File "desktop_reader.py", line 20 in crashed' in written
+    assert 'File "desktop_ui.py", line 10 in caller' in written
+    for sentinel in ("Avery", "My Lectures", "Week 3"):
+        assert sentinel not in written
+
+
+def test_start_line_and_previous_session_report_survive_rotation(tmp_path, opened):
+    first = opened()
+    first.close(clean=False)
+    opened()
+    for number in range(6000):
+        event("Line %d %s", number, "x" * 900)
+    current = text(tmp_path)
+    assert "Start: Audio Transcriber" in current
+    assert "did not exit cleanly" in current
+
+
+def test_qt_repeat_counter_is_bounded(tmp_path, opened):
+    opened()
+    messages = QtMessages(clock=lambda: 0.0)
+    for number in range(2000):
+        messages.record("warning", "qt.test", f"unique warning {number}")
+    assert len(messages.repeats) <= desktop_log.QT_REPEAT_TRACK_LIMIT

@@ -23,6 +23,7 @@ import sys
 import threading
 import time
 import traceback
+from collections import OrderedDict
 from collections.abc import Callable
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -36,6 +37,7 @@ LOG_NAME = "desktop.log"
 FAULTS_NAME = "faults.log"
 RUNNING_NAME = "desktop.running"
 MAX_BYTES = 1_000_000
+MAX_HEADER_BYTES = 16_384  # Start line and previous-session report kept across rotations.
 BACKUPS = 2  # desktop.log plus two older files: about 3 MB in all.
 FAULTS_MAX_BYTES = 1_000_000
 # Windows reports this COM notice (RPC_E_CANTCALLOUT_ININPUTSYNCCALL) through
@@ -43,6 +45,7 @@ FAULTS_MAX_BYTES = 1_000_000
 HARMLESS_FAULTS = ("0x8001010d",)
 QT_MESSAGES_PER_MINUTE = 30
 QT_REPEATS = 5  # The same Qt message is logged this many times per session.
+QT_REPEAT_TRACK_LIMIT = 500  # Bound the per-session repeated-message map.
 
 log = logging.getLogger("audio_transcriber.desktop")
 log.addHandler(logging.NullHandler())
@@ -58,15 +61,19 @@ def event(message: str, *values: object) -> None:
     log.info(message, *values)
 
 
-_URL = re.compile(r"\b[a-z][a-z0-9+.-]*://\S+", re.IGNORECASE)
-_QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'|“[^”]*”|‘[^’]*’")
-_WINDOWS_PATH = re.compile(r"\b[a-z]:[\\/][^\s,;)]*", re.IGNORECASE)
-_UNC_PATH = re.compile(r"\\\\[^\s,;)]+")
-_POSIX_PATH = re.compile(r"(?<![\w.])/(?:[^\s/,;)]+/)+[^\s,;)]*")
+_URL = re.compile(r"\b[a-z][a-z0-9+.-]*://[\s\S]*", re.IGNORECASE)
+_QUOTED = re.compile(r"\"[^\"]*\"|(?<!\w)'[^']*'|“[^”]*”|‘[^’]*’|(?:\"|[“‘]|(?<!\w)')[\s\S]*")
+_WINDOWS_PATH = re.compile(r"\b[a-z]:[\\/][\s\S]*", re.IGNORECASE)
+_UNC_PATH = re.compile(r"(?:\\\\|(?<![\w:])//)[\s\S]*")
+_POSIX_PATH = re.compile(r"(?<![\w.])/(?:[^\s/,;)]+/)+[\s\S]*")
+_FAULT_FILE_LINE = re.compile(r'^(\s*File\s+)"([^"]+)"(.*)$')
 
 
 def redact(text: str, limit: int = 300) -> str:
-    """Qt's own message with links, paths and anything quoted taken out."""
+    """Qt's own message with links, paths and anything quoted taken out.
+
+    When a path, link or quote boundary is uncertain (for example spaces in a
+    recording name or an unclosed quote), the rest of the message is removed."""
     text = _URL.sub("<link>", text)
     text = _QUOTED.sub('"…"', text)
     text = _UNC_PATH.sub("<path>", text)
@@ -74,6 +81,22 @@ def redact(text: str, limit: int = 300) -> str:
     text = _POSIX_PATH.sub("<path>", text)
     text = " ".join(text.split())
     return text if len(text) <= limit else text[:limit] + "…"
+
+
+def _sanitize_fault_block(block: str) -> str:
+    """Keep fault headers and stack file names while stripping folders and paths."""
+    cleaned: list[str] = []
+    for line in block.splitlines():
+        match = _FAULT_FILE_LINE.match(line)
+        if match:
+            indent, raw_path, rest = match.groups()
+            name = raw_path.replace("\\", "/").rsplit("/", 1)[-1]
+            cleaned.append(f'{indent}File "{name}"{rest}')
+        elif line.strip():
+            cleaned.append(redact(line, limit=500))
+        else:
+            cleaned.append("")
+    return "\n".join(cleaned)
 
 
 def _frames(tb: TracebackType | None) -> str:
@@ -131,13 +154,16 @@ class QtMessages:
         self.window_start = clock()
         self.in_window = 0
         self.dropped = 0
-        self.repeats: dict[str, int] = {}
+        self.repeats: OrderedDict[str, int] = OrderedDict()
 
     def record(self, kind: str, category: str, message: str) -> None:
         text = redact(message)
         key = f"{kind}|{category}|{text[:80]}"
         count = self.repeats.get(key, 0) + 1
         self.repeats[key] = count
+        self.repeats.move_to_end(key)
+        while len(self.repeats) > QT_REPEAT_TRACK_LIMIT:
+            self.repeats.popitem(last=False)
         if count > QT_REPEATS:
             return
         now = self.clock()
@@ -157,12 +183,41 @@ class QtMessages:
         log.log(level, "%s: %s%s", label, text, suffix)
 
 
+class _SessionLogHandler(RotatingFileHandler):
+    """Rotating log handler that keeps the current session's start and prior-crash header."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.header_mode: str = ""  # "", "report", or "start"
+        self.report_header = ""
+        self.start_header = ""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if self.header_mode:
+            try:
+                line = self.format(record) + self.terminator
+                if self.header_mode == "start":
+                    self.start_header = line
+                elif len(self.report_header) + len(line) <= MAX_HEADER_BYTES:
+                    self.report_header += line
+            except Exception:  # noqa: BLE001, S110 - header tracking must never break logging.
+                pass
+        super().emit(record)
+
+    def doRollover(self) -> None:
+        super().doRollover()
+        header = self.report_header + self.start_header
+        if header and self.stream is not None:
+            self.stream.write(header)
+            self.stream.flush()
+
+
 class DesktopLog:
     """Set up once the app holds its library lock, and close on a clean exit."""
 
     def __init__(self, data_dir: Path) -> None:
         self.folder = log_folder(data_dir)
-        self.handler: RotatingFileHandler | None = None
+        self.handler: _SessionLogHandler | None = None
         self.faults: IO[str] | None = None
         self.qt = QtMessages()
         self.previous_qt_handler: Any = None
@@ -177,25 +232,30 @@ class DesktopLog:
 
     def start(self, qt: bool = True) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
-        handler = RotatingFileHandler(
+        handler = _SessionLogHandler(
             self.folder / LOG_NAME, maxBytes=MAX_BYTES, backupCount=BACKUPS, encoding="utf-8"
         )
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
         log.addHandler(handler)
         log.setLevel(logging.INFO)
         self.handler = handler
-        self._report_previous_session()
-        self.running_marker.write_text(
-            f"pid {os.getpid()} started {time.strftime('%Y-%m-%dT%H:%M:%S%z')}\n",
-            encoding="utf-8",
-        )
-        event(
-            "Start: Audio Transcriber %s, Python %s, %s%s",
-            __version__,
-            platform.python_version(),
-            platform.platform(terse=True),
-            ", packaged" if getattr(sys, "frozen", False) else "",
-        )
+        handler.header_mode = "report"
+        try:
+            self._report_previous_session()
+            self.running_marker.write_text(
+                f"pid {os.getpid()} started {time.strftime('%Y-%m-%dT%H:%M:%S%z')}\n",
+                encoding="utf-8",
+            )
+            handler.header_mode = "start"
+            event(
+                "Start: Audio Transcriber %s, Python %s, %s%s",
+                __version__,
+                platform.python_version(),
+                platform.platform(terse=True),
+                ", packaged" if getattr(sys, "frozen", False) else "",
+            )
+        finally:
+            handler.header_mode = ""
         self._open_faults()
         sys.excepthook = self._excepthook
         threading.excepthook = self._thread_hook
@@ -219,7 +279,7 @@ class DesktopLog:
             return
         for block in fault_blocks(text):
             if not harmless_fault(block):
-                log.error("The previous session crashed:\n%s", block)
+                log.error("The previous session crashed:\n%s", _sanitize_fault_block(block))
 
     def _open_faults(self) -> None:
         self.faulthandler_was_on = self.faulthandler_was_on or faulthandler.is_enabled()
