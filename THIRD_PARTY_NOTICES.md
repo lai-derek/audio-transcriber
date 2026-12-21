@@ -33,7 +33,13 @@ each build are recorded in its `runtime-inventory.json`, described below.
   Summary reading view.
 - Qt WebEngine 6.140.0 (Chromium 140-based, from `PySide6_WebEngine` 6.12.1.140)
   for the reading view, together with Qt Declarative (Quick/QML), Qt WebChannel
-  and Qt Positioning 6.12.1 — LGPL-3.0 with Chromium's third-party notices.
+  and Qt Positioning 6.12.1. Qt WebEngine's own code is LGPL-3.0 (or GPL-2.0 or
+  GPL-3.0). The Chromium code it contains is under several licenses, the most
+  restrictive being LGPL-2.1, according to Qt's
+  [Qt WebEngine Licensing](https://doc.qt.io/qt-6/qtwebengine-licensing.html)
+  page, which lists WebKit and FFmpeg among the parts under LGPL-2.1. Chromium's notices are the license files each component's
+  `README.chromium` names. Qt Declarative, Qt WebChannel and Qt Positioning are
+  LGPL-3.0.
   Their matching source archives are pinned in
   [`packaging/third-party-sources.json`](packaging/third-party-sources.json).
 - Qt Multimedia's FFmpeg 9.0.2 playback libraries — LGPL-2.1 or later.
