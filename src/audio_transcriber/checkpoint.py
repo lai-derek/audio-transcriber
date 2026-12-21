@@ -68,20 +68,60 @@ def save_checkpoint(path: Path, checkpoint: Checkpoint) -> None:
     atomic_json(path, checkpoint.to_dict())
 
 
+def _validate_checkpoint_fields(checkpoint: Checkpoint) -> None:
+    for name in (
+        "session_id",
+        "source_fingerprint",
+        "source_copy_name",
+        "model_id",
+        "model_revision",
+        "model_integrity",
+        "requested_device",
+        "decoder_identity",
+        "chunk_spec_identity",
+        "chunk_strategy",
+        "updated_at",
+    ):
+        if not isinstance(getattr(checkpoint, name), str):
+            raise CheckpointError(f"damaged progress file: invalid {name}")
+    if type(checkpoint.total_chunks) is not int or checkpoint.total_chunks < 0:
+        raise CheckpointError("damaged progress file: invalid total_chunks")
+    if not isinstance(checkpoint.normalized_properties, dict):
+        raise CheckpointError("damaged progress file: invalid normalized_properties")
+    if not isinstance(checkpoint.completed_chunks, list) or not all(
+        type(item) is int for item in checkpoint.completed_chunks
+    ):
+        raise CheckpointError("damaged progress file: invalid completed_chunks")
+    for name in ("chunk_plan", "segments", "chunk_records", "fallback_events"):
+        items = getattr(checkpoint, name)
+        if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+            raise CheckpointError(f"damaged progress file: invalid {name}")
+    for record in checkpoint.chunk_records:
+        raw_count = record.get("segments", 0)
+        if type(raw_count) is not int or raw_count < 0:
+            raise CheckpointError("damaged progress file: invalid chunk segment count")
+
+
 def load_checkpoint(path: Path) -> Checkpoint:
     if not path.is_file():
         raise CheckpointError("no durable checkpoint exists for this session")
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as error:
-        raise CheckpointError(f"checkpoint is unreadable: {error}") from error
+    except (json.JSONDecodeError, OSError, RecursionError) as error:
+        raise CheckpointError(
+            f"damaged progress file (checkpoint is unreadable): {error}"
+        ) from error
     if not isinstance(value, dict):
-        raise CheckpointError("checkpoint has an unexpected structure")
+        raise CheckpointError("damaged progress file: checkpoint has an unexpected structure")
     if value.get("schema_version") not in (1, CHECKPOINT_SCHEMA_VERSION):
         raise CheckpointError(
             f"unsupported checkpoint schema version: {value.get('schema_version')!r}"
         )
-    checkpoint = Checkpoint.from_dict(value)
+    try:
+        checkpoint = Checkpoint.from_dict(value)
+    except (TypeError, ValueError) as error:
+        raise CheckpointError(f"damaged progress file: {error}") from error
+    _validate_checkpoint_fields(checkpoint)
     if not checkpoint.session_id:
         raise CheckpointError("checkpoint is missing its session identifier")
     return checkpoint

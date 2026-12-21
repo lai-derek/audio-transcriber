@@ -5,8 +5,11 @@ import json
 import os
 import re
 import shutil
+import sys
 import tempfile
 import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +57,94 @@ def remove_checkpoint(path: Path) -> None:
             if getattr(error, "winerror", None) not in (5, 32, 33) or attempt == 5:
                 raise
             time.sleep(0.02 * 2**attempt)
+
+
+# -- one job per lecture ---------------------------------------------------------------
+
+JOB_LOCK = "job.lock"
+
+
+class LectureBusy(RuntimeError):
+    """Another job (the command line, or the app's worker) is processing the lecture."""
+
+    def __init__(self, holder: str) -> None:
+        self.holder = holder
+        super().__init__(
+            f"this lecture is already being processed ({holder}); "
+            "wait for that job to finish, then try again"
+        )
+
+
+def _lock_byte(handle: Any, locked: bool) -> None:
+    """Lock or unlock the first byte of an open file, without waiting. The operating
+    system releases the lock when the process ends, even if it is killed."""
+    handle.seek(0)
+    if sys.platform == "win32":
+        import msvcrt
+
+        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK if locked else msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(handle.fileno(), (fcntl.LOCK_EX | fcntl.LOCK_NB) if locked else fcntl.LOCK_UN)
+
+
+def _holder(handle: Any) -> str:
+    """Who holds the lock, as written after the locked byte (best effort)."""
+    try:
+        handle.seek(1)
+        value = json.loads(handle.read(400).decode("utf-8") or "{}")
+        process = int(value["pid"])
+        started = str(value.get("started", ""))[:19].replace("T", " ")
+    except OSError, ValueError, TypeError, KeyError:
+        return "another job"
+    return f"process {process}" + (f", started {started}" if started else "")
+
+
+@contextmanager
+def lecture_job(directory: Path, *, record: bool = True) -> Iterator[None]:
+    """Hold the lecture in `directory` for one job; raises LectureBusy if another
+    process holds it. A lock left by a process that crashed or was killed is free
+    again, because the operating system released it; only the small file remains."""
+    lock_path = directory / JOB_LOCK
+    if lock_path.is_symlink():
+        raise LectureBusy("its job lock is a link, which is not supported")
+    handle = lock_path.open("a+b")
+    try:
+        handle.seek(0, os.SEEK_END)
+        if handle.tell() == 0:
+            handle.write(b"\0")
+            handle.flush()
+        try:
+            _lock_byte(handle, True)
+        except OSError as error:
+            raise LectureBusy(_holder(handle)) from error
+        try:
+            if record:
+                # Who holds it, for a second job's busy message; after the locked byte.
+                handle.seek(1)
+                handle.truncate()
+                stamp = {"pid": os.getpid(), "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
+                handle.write(json.dumps(stamp).encode("utf-8"))
+                handle.flush()
+            yield
+        finally:
+            with suppress(OSError):
+                _lock_byte(handle, False)
+    finally:
+        handle.close()
+
+
+def lecture_job_holder(directory: Path) -> str | None:
+    """None when no job holds the lecture, otherwise who does. (It checks by taking the
+    lock for a moment, so call it only to decide what to offer, not to guard a job.)"""
+    try:
+        with lecture_job(directory, record=False):
+            return None
+    except LectureBusy as busy:
+        return busy.holder
+    except OSError:
+        return None  # No folder or no lock file to check: nothing is running there.
 
 
 def safe_child(root: Path, name: str) -> Path:
@@ -110,17 +201,29 @@ class SessionStore:
     # -- imported source preservation ------------------------------------------------
 
     def create_imported_session(
-        self, session: Session, source: Path, note: dict[str, Any] | None = None
+        self,
+        session: Session,
+        source: Path,
+        note: dict[str, Any] | None = None,
+        on_folder: Callable[[Path], None] | None = None,
     ) -> tuple[Path, str]:
         """Copy the original media into durable storage so moving or deleting the
         original can never break the session. Returns (copy path, sha-256).
 
-        `note` is saved with the copy's record, e.g. that only its audio was kept."""
+        `note` is saved with the copy's record, e.g. that only its audio was kept.
+        `on_folder` gets the new lecture folder before anything else is in it, so a job
+        can hold the lecture before its session.json makes it visible."""
         resolved = source.resolve()
         if not resolved.is_file():
             raise MediaMissing(resolved.name)
         directory = safe_child(self.lectures, session.id)
         directory.mkdir(parents=True, exist_ok=False)
+        if on_folder is not None:
+            try:
+                on_folder(directory)
+            except BaseException:
+                shutil.rmtree(directory, ignore_errors=True)
+                raise
         source_dir = directory / "source"
         source_dir.mkdir()
         copy_name = f"original{resolved.suffix.casefold()}"
@@ -272,6 +375,8 @@ class SessionStore:
             try:
                 value = json.loads(metadata.read_text(encoding="utf-8"))
                 if value["status"] in ("recording", "processing"):
+                    if lecture_job_holder(metadata.parent) is not None:
+                        continue  # A job is still running there; it was not interrupted.
                     session_id = str(value["id"])
                     value["status"] = "interrupted"
                     atomic_json(metadata, value)

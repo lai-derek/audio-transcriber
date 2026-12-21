@@ -1,0 +1,506 @@
+{
+  "speech_model": "parakeet-tdt-0.6b-v2-int8",
+  "text_model": null,
+  "style": "off",
+  "cleanup_device_requested": "AUTO",
+  "clips": 20,
+  "passes": 3,
+  "audio_seconds": 116.9,
+  "speech_worker_start_seconds": 0.31,
+  "speech_model_load_seconds": 2.1,
+  "text_model_load_seconds": null,
+  "median_speech_seconds": {
+    "first_pass": 0.417,
+    "repeat": 0.42,
+    "repeat_clips_under_6s": 0.374,
+    "repeat_clips_6s_or_more": 0.478
+  },
+  "median_cleanup_seconds": {
+    "first_pass": null,
+    "repeat": null
+  },
+  "pooled_speech_wer": 0.0476,
+  "failures": [],
+  "rows": [
+    {
+      "pass": 0,
+      "case": "d01-name-time",
+      "audio_seconds": 4.675,
+      "speech_seconds": 0.394,
+      "word_edits": 5,
+      "reference_words": 13
+    },
+    {
+      "pass": 0,
+      "case": "d02-money",
+      "audio_seconds": 6.65,
+      "speech_seconds": 0.446,
+      "word_edits": 0,
+      "reference_words": 15
+    },
+    {
+      "pass": 0,
+      "case": "d03-correction",
+      "audio_seconds": 5.97,
+      "speech_seconds": 0.453,
+      "word_edits": 0,
+      "reference_words": 11
+    },
+    {
+      "pass": 0,
+      "case": "d04-pause",
+      "audio_seconds": 8.9,
+      "speech_seconds": 0.542,
+      "word_edits": 0,
+      "reference_words": 15
+    },
+    {
+      "pass": 0,
+      "case": "d05-phone",
+      "audio_seconds": 6.04,
+      "speech_seconds": 0.395,
+      "word_edits": 0,
+      "reference_words": 18
+    },
+    {
+      "pass": 0,
+      "case": "d06-technical",
+      "audio_seconds": 7.58,
+      "speech_seconds": 0.523,
+      "word_edits": 1,
+      "reference_words": 24
+    },
+    {
+      "pass": 0,
+      "case": "d07-names",
+      "audio_seconds": 4.9,
+      "speech_seconds": 0.388,
+      "word_edits": 3,
+      "reference_words": 12
+    },
+    {
+      "pass": 0,
+      "case": "d08-date",
+      "audio_seconds": 6.74,
+      "speech_seconds": 0.457,
+      "word_edits": 1,
+      "reference_words": 19
+    },
+    {
+      "pass": 0,
+      "case": "d09-hedge",
+      "audio_seconds": 4.365,
+      "speech_seconds": 0.364,
+      "word_edits": 0,
+      "reference_words": 12
+    },
+    {
+      "pass": 0,
+      "case": "d10-negation",
+      "audio_seconds": 3.93,
+      "speech_seconds": 0.35,
+      "word_edits": 0,
+      "reference_words": 11
+    },
+    {
+      "pass": 0,
+      "case": "d11-list",
+      "audio_seconds": 6.96,
+      "speech_seconds": 0.495,
+      "word_edits": 0,
+      "reference_words": 13
+    },
+    {
+      "pass": 0,
+      "case": "d12-correction-number",
+      "audio_seconds": 6.115,
+      "speech_seconds": 0.44,
+      "word_edits": 0,
+      "reference_words": 10
+    },
+    {
+      "pass": 0,
+      "case": "d13-email",
+      "audio_seconds": 8.05,
+      "speech_seconds": 0.536,
+      "word_edits": 0,
+      "reference_words": 15
+    },
+    {
+      "pass": 0,
+      "case": "d14-percent",
+      "audio_seconds": 5.72,
+      "speech_seconds": 0.423,
+      "word_edits": 0,
+      "reference_words": 14
+    },
+    {
+      "pass": 0,
+      "case": "d15-units",
+      "audio_seconds": 5.765,
+      "speech_seconds": 0.391,
+      "word_edits": 0,
+      "reference_words": 16
+    },
+    {
+      "pass": 0,
+      "case": "d16-short",
+      "audio_seconds": 2.82,
+      "speech_seconds": 0.245,
+      "word_edits": 0,
+      "reference_words": 5
+    },
+    {
+      "pass": 0,
+      "case": "d17-year",
+      "audio_seconds": 5.29,
+      "speech_seconds": 0.412,
+      "word_edits": 0,
+      "reference_words": 14
+    },
+    {
+      "pass": 0,
+      "case": "d18-code",
+      "audio_seconds": 4.065,
+      "speech_seconds": 0.341,
+      "word_edits": 0,
+      "reference_words": 11
+    },
+    {
+      "pass": 0,
+      "case": "d19-long-pause",
+      "audio_seconds": 7.915,
+      "speech_seconds": 0.533,
+      "word_edits": 0,
+      "reference_words": 13
+    },
+    {
+      "pass": 0,
+      "case": "d20-question",
+      "audio_seconds": 4.465,
+      "speech_seconds": 0.363,
+      "word_edits": 3,
+      "reference_words": 12
+    },
+    {
+      "pass": 1,
+      "case": "d01-name-time",
+      "audio_seconds": 4.675,
+      "speech_seconds": 0.392,
+      "word_edits": 5,
+      "reference_words": 13
+    },
+    {
+      "pass": 1,
+      "case": "d02-money",
+      "audio_seconds": 6.65,
+      "speech_seconds": 0.442,
+      "word_edits": 0,
+      "reference_words": 15
+    },
+    {
+      "pass": 1,
+      "case": "d03-correction",
+      "audio_seconds": 5.97,
+      "speech_seconds": 0.442,
+      "word_edits": 0,
+      "reference_words": 11
+    },
+    {
+      "pass": 1,
+      "case": "d04-pause",
+      "audio_seconds": 8.9,
+      "speech_seconds": 0.574,
+      "word_edits": 0,
+      "reference_words": 15
+    },
+    {
+      "pass": 1,
+      "case": "d05-phone",
+      "audio_seconds": 6.04,
+      "speech_seconds": 0.43,
+      "word_edits": 0,
+      "reference_words": 18
+    },
+    {
+      "pass": 1,
+      "case": "d06-technical",
+      "audio_seconds": 7.58,
+      "speech_seconds": 0.517,
+      "word_edits": 1,
+      "reference_words": 24
+    },
+    {
+      "pass": 1,
+      "case": "d07-names",
+      "audio_seconds": 4.9,
+      "speech_seconds": 0.374,
+      "word_edits": 3,
+      "reference_words": 12
+    },
+    {
+      "pass": 1,
+      "case": "d08-date",
+      "audio_seconds": 6.74,
+      "speech_seconds": 0.488,
+      "word_edits": 1,
+      "reference_words": 19
+    },
+    {
+      "pass": 1,
+      "case": "d09-hedge",
+      "audio_seconds": 4.365,
+      "speech_seconds": 0.365,
+      "word_edits": 0,
+      "reference_words": 12
+    },
+    {
+      "pass": 1,
+      "case": "d10-negation",
+      "audio_seconds": 3.93,
+      "speech_seconds": 0.33,
+      "word_edits": 0,
+      "reference_words": 11
+    },
+    {
+      "pass": 1,
+      "case": "d11-list",
+      "audio_seconds": 6.96,
+      "speech_seconds": 0.444,
+      "word_edits": 0,
+      "reference_words": 13
+    },
+    {
+      "pass": 1,
+      "case": "d12-correction-number",
+      "audio_seconds": 6.115,
+      "speech_seconds": 0.432,
+      "word_edits": 0,
+      "reference_words": 10
+    },
+    {
+      "pass": 1,
+      "case": "d13-email",
+      "audio_seconds": 8.05,
+      "speech_seconds": 0.506,
+      "word_edits": 0,
+      "reference_words": 15
+    },
+    {
+      "pass": 1,
+      "case": "d14-percent",
+      "audio_seconds": 5.72,
+      "speech_seconds": 0.427,
+      "word_edits": 0,
+      "reference_words": 14
+    },
+    {
+      "pass": 1,
+      "case": "d15-units",
+      "audio_seconds": 5.765,
+      "speech_seconds": 0.386,
+      "word_edits": 0,
+      "reference_words": 16
+    },
+    {
+      "pass": 1,
+      "case": "d16-short",
+      "audio_seconds": 2.82,
+      "speech_seconds": 0.262,
+      "word_edits": 0,
+      "reference_words": 5
+    },
+    {
+      "pass": 1,
+      "case": "d17-year",
+      "audio_seconds": 5.29,
+      "speech_seconds": 0.411,
+      "word_edits": 0,
+      "reference_words": 14
+    },
+    {
+      "pass": 1,
+      "case": "d18-code",
+      "audio_seconds": 4.065,
+      "speech_seconds": 0.35,
+      "word_edits": 0,
+      "reference_words": 11
+    },
+    {
+      "pass": 1,
+      "case": "d19-long-pause",
+      "audio_seconds": 7.915,
+      "speech_seconds": 0.509,
+      "word_edits": 0,
+      "reference_words": 13
+    },
+    {
+      "pass": 1,
+      "case": "d20-question",
+      "audio_seconds": 4.465,
+      "speech_seconds": 0.354,
+      "word_edits": 3,
+      "reference_words": 12
+    },
+    {
+      "pass": 2,
+      "case": "d01-name-time",
+      "audio_seconds": 4.675,
+      "speech_seconds": 0.394,
+      "word_edits": 5,
+      "reference_words": 13
+    },
+    {
+      "pass": 2,
+      "case": "d02-money",
+      "audio_seconds": 6.65,
+      "speech_seconds": 0.46,
+      "word_edits": 0,
+      "reference_words": 15
+    },
+    {
+      "pass": 2,
+      "case": "d03-correction",
+      "audio_seconds": 5.97,
+      "speech_seconds": 0.451,
+      "word_edits": 0,
+      "reference_words": 11
+    },
+    {
+      "pass": 2,
+      "case": "d04-pause",
+      "audio_seconds": 8.9,
+      "speech_seconds": 0.587,
+      "word_edits": 0,
+      "reference_words": 15
+    },
+    {
+      "pass": 2,
+      "case": "d05-phone",
+      "audio_seconds": 6.04,
+      "speech_seconds": 0.469,
+      "word_edits": 0,
+      "reference_words": 18
+    },
+    {
+      "pass": 2,
+      "case": "d06-technical",
+      "audio_seconds": 7.58,
+      "speech_seconds": 0.512,
+      "word_edits": 1,
+      "reference_words": 24
+    },
+    {
+      "pass": 2,
+      "case": "d07-names",
+      "audio_seconds": 4.9,
+      "speech_seconds": 0.367,
+      "word_edits": 3,
+      "reference_words": 12
+    },
+    {
+      "pass": 2,
+      "case": "d08-date",
+      "audio_seconds": 6.74,
+      "speech_seconds": 0.461,
+      "word_edits": 1,
+      "reference_words": 19
+    },
+    {
+      "pass": 2,
+      "case": "d09-hedge",
+      "audio_seconds": 4.365,
+      "speech_seconds": 0.374,
+      "word_edits": 0,
+      "reference_words": 12
+    },
+    {
+      "pass": 2,
+      "case": "d10-negation",
+      "audio_seconds": 3.93,
+      "speech_seconds": 0.337,
+      "word_edits": 0,
+      "reference_words": 11
+    },
+    {
+      "pass": 2,
+      "case": "d11-list",
+      "audio_seconds": 6.96,
+      "speech_seconds": 0.434,
+      "word_edits": 0,
+      "reference_words": 13
+    },
+    {
+      "pass": 2,
+      "case": "d12-correction-number",
+      "audio_seconds": 6.115,
+      "speech_seconds": 0.413,
+      "word_edits": 0,
+      "reference_words": 10
+    },
+    {
+      "pass": 2,
+      "case": "d13-email",
+      "audio_seconds": 8.05,
+      "speech_seconds": 0.531,
+      "word_edits": 0,
+      "reference_words": 15
+    },
+    {
+      "pass": 2,
+      "case": "d14-percent",
+      "audio_seconds": 5.72,
+      "speech_seconds": 0.385,
+      "word_edits": 0,
+      "reference_words": 14
+    },
+    {
+      "pass": 2,
+      "case": "d15-units",
+      "audio_seconds": 5.765,
+      "speech_seconds": 0.406,
+      "word_edits": 0,
+      "reference_words": 16
+    },
+    {
+      "pass": 2,
+      "case": "d16-short",
+      "audio_seconds": 2.82,
+      "speech_seconds": 0.243,
+      "word_edits": 0,
+      "reference_words": 5
+    },
+    {
+      "pass": 2,
+      "case": "d17-year",
+      "audio_seconds": 5.29,
+      "speech_seconds": 0.399,
+      "word_edits": 0,
+      "reference_words": 14
+    },
+    {
+      "pass": 2,
+      "case": "d18-code",
+      "audio_seconds": 4.065,
+      "speech_seconds": 0.361,
+      "word_edits": 0,
+      "reference_words": 11
+    },
+    {
+      "pass": 2,
+      "case": "d19-long-pause",
+      "audio_seconds": 7.915,
+      "speech_seconds": 0.506,
+      "word_edits": 0,
+      "reference_words": 13
+    },
+    {
+      "pass": 2,
+      "case": "d20-question",
+      "audio_seconds": 4.465,
+      "speech_seconds": 0.366,
+      "word_edits": 3,
+      "reference_words": 12
+    }
+  ]
+}

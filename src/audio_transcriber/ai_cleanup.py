@@ -669,8 +669,188 @@ def source_blocks(segments: tuple[Segment, ...]) -> list[Segment]:
 
 
 _PERCENT_SUFFIX = re.compile(r"(?<=\d)(?:[ \t]*%|[ \t]+per ?cent\b)", re.I)
+_NUMBER_WORDS = (
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+    "twenty",
+    "thirty",
+    "forty",
+    "fifty",
+    "sixty",
+    "seventy",
+    "eighty",
+    "ninety",
+    "hundred",
+    "thousand",
+    "million",
+    "billion",
+    "trillion",
+)
+# "one" is usually not a quantity ("the one I mean", "no one"). It counts only next to
+# another number, a scale word or a unit, or inside a list of numbers.
+_WORD = re.compile(r"[a-z]+|\d+(?:[.,]\d+)*|%", re.I)
+_LINKS = {"or", "to", "and", "of", "by"}
+_UNITS = {
+    "percent",
+    "per",
+    "point",
+    "half",
+    "third",
+    "thirds",
+    "quarter",
+    "quarters",
+    "times",
+    "kg",
+    "g",
+    "mg",
+    "km",
+    "m",
+    "cm",
+    "mm",
+    "l",
+    "ml",
+    "kb",
+    "mb",
+    "gb",
+    "tb",
+    "hz",
+    "khz",
+    "mhz",
+    "ghz",
+    "kw",
+    "x",
+    "gram",
+    "grams",
+    "kilo",
+    "kilos",
+    "kilogram",
+    "kilograms",
+    "pound",
+    "pounds",
+    "ounce",
+    "ounces",
+    "ton",
+    "tons",
+    "tonne",
+    "tonnes",
+    "meter",
+    "meters",
+    "metre",
+    "metres",
+    "kilometer",
+    "kilometers",
+    "kilometre",
+    "kilometres",
+    "mile",
+    "miles",
+    "inch",
+    "inches",
+    "foot",
+    "feet",
+    "yard",
+    "yards",
+    "liter",
+    "liters",
+    "litre",
+    "litres",
+    "gallon",
+    "gallons",
+    "degree",
+    "degrees",
+    "volt",
+    "volts",
+    "watt",
+    "watts",
+    "amp",
+    "amps",
+    "ohm",
+    "ohms",
+    "dollar",
+    "dollars",
+    "cent",
+    "cents",
+    "euro",
+    "euros",
+    "yen",
+    "second",
+    "seconds",
+    "minute",
+    "minutes",
+    "hour",
+    "hours",
+    "day",
+    "days",
+    "week",
+    "weeks",
+    "month",
+    "months",
+    "year",
+    "years",
+    "decade",
+    "decades",
+    "century",
+    "centuries",
+    "byte",
+    "bytes",
+    "bit",
+    "bits",
+    "unit",
+    "units",
+    "mole",
+    "moles",
+}
+
+
+def _is_number(word: str) -> bool:
+    return word[0].isdigit() or (word in _NUMBER_WORDS and word != "one")
+
+
+def _one_is_quantity(words: list[str], index: int) -> bool:
+    before = words[index - 1] if index > 0 else ""
+    after = words[index + 1] if index + 1 < len(words) else ""
+    if (before and _is_number(before)) or (after and _is_number(after)):
+        return True  # "twenty-one", "one hundred", "1, one, 2"
+    if after in _UNITS:
+        return True  # "one kg", "one percent"
+    if after in _LINKS and index + 2 < len(words) and _is_number(words[index + 2]):
+        return True  # "one or two", "one to five"
+    return before in _LINKS and index > 1 and _is_number(words[index - 2])  # "two or one"
+
+
+_SCALES = {"hundred", "thousand", "million", "billion", "trillion"}
+
+
+def _number_words(text: str) -> list[str]:
+    words = [match[0].casefold() for match in _WORD.finditer(text)]
+    found = []
+    for index, word in enumerate(words):
+        if word in ("a", "an") and index + 1 < len(words) and words[index + 1] in _SCALES:
+            found.append("one")  # "a hundred" is "one hundred"
+        elif word in _NUMBER_WORDS and (word != "one" or _one_is_quantity(words, index)):
+            found.append(word)
+    return found
+
+
 _QUANTITY = re.compile(
-    r"(?<!\w)(?:\d{1,2}:\d{2}(?: [ap]m)?\b|[+-]?\d+(?:[.,]\d+)*(?=\b|(?:[mglvw]|kw)\b))",
+    r"(?<!\w)(?:\d{1,2}:\d{2}(?: [ap]m)?\b|[+-]?\d+(?:[.,]\d+)*(?=\b|[a-z]))",
     re.I,
 )
 
@@ -683,10 +863,12 @@ def _quantity_text(text: str) -> str:
 
 def numeric_values(text: str) -> Counter[str]:
     text = _quantity_text(text)
-    return Counter(
+    counts = Counter(
         match[0] + ("%" if text.startswith("%", match.end()) else "")
         for match in _QUANTITY.finditer(text)
     )
+    counts.update(_number_words(text))
+    return counts
 
 
 # Clock times. Parakeet writes "ten thirty" as 10.30, 1030 or 10 30 and cleanup writes
@@ -825,7 +1007,11 @@ def check_candidate(source: str, candidate: str, mode: str) -> list[str]:
     if mode == "dictation":
         # Explicit correction marker is not a factual negation.
         source = re.sub(r"\bno[,.]?\s+sorry\b", "sorry", source, flags=re.I)
-    negation = r"\b(?:no|not|never|cannot|without)\b|n['’]t\b"
+    # "no one" and "nobody" are both one negation.
+    negation = (
+        r"\b(?:no[ \t-]+one|no|not|never|cannot|without|nobody|nothing|none|nowhere)\b"
+        r"|n['’]t\b"
+    )
     if len(re.findall(negation, source, re.I)) != len(re.findall(negation, candidate, re.I)):
         reasons.append("negation-change")
     if mode == "lecture":

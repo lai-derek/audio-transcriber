@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from PySide6.QtCore import (
     QByteArray,
@@ -36,7 +36,6 @@ from PySide6.QtGui import (
     QKeySequence,
     QMouseEvent,
     QPalette,
-    QResizeEvent,
     QShortcut,
     QStandardItemModel,
     QTextBlockFormat,
@@ -64,6 +63,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
     QSplitter,
     QStackedWidget,
     QStyle,
@@ -86,7 +86,19 @@ from .ai_cleanup import DEFAULT_MODEL, CleanupError, remove_cache_tree
 from .config import PROCESSING_DEFAULTS
 from .desktop_dictation import DictationWindow, set_saved_model
 from .desktop_editing import RevisionHistoryDialog, SegmentEditDialog
+from .desktop_history import HistoryPass
 from .desktop_link_import import LinkImportDialog, ask_for_link
+from .desktop_log import describe_exception, log_folder
+from .desktop_log import event as log_event
+from .desktop_log import log as desktop_log
+from .desktop_markdown import (
+    LoadedMarkdown,
+    clear_marks,
+    document_markdown,
+    offline,
+    set_markdown,
+)
+from .desktop_math import reading_html, reading_theme, reading_view_available
 from .desktop_player import LecturePlayer
 from .desktop_setup import (
     AI_DEVICES,
@@ -108,7 +120,9 @@ from .desktop_setup import (
 )
 from .desktop_storage import StorageDialog, ai_cache_locations
 from .desktop_text_view import (
+    PageScrollArea,
     PopoutTextWindow,
+    WheelRouter,
     WrappingControls,
     ensure_usable_splitter,
 )
@@ -136,8 +150,8 @@ from .dictionary import WordSettings
 from .editing import (
     EditRevision,
     current_revision,
+    edit_history,
     load_revision,
-    revision_history,
     save_segment_edit,
     save_segment_edits,
 )
@@ -145,7 +159,6 @@ from .export import ExportError, prepare_export
 from .formatting import (
     PLAY_LINK,
     linked_notes,
-    linked_summary,
     linked_transcript,
     strip_play_links,
 )
@@ -161,22 +174,36 @@ from .link_import import (
     safe_filename,
     validate_link,
 )
+from .math_text import has_formulas
 from .media import resolve_ffmpeg
 from .models import Segment, Session
 from .pipeline import RESUMABLE_STATUSES
 from .reclaim import folder_bytes, model_folders, remove_model
-from .storage import SAFE_ID, SessionStore, atomic_json, atomic_write, safe_child
+from .retention import Cleanup, parse_days
+from .storage import (
+    SAFE_ID,
+    SessionStore,
+    atomic_json,
+    atomic_write,
+    lecture_job_holder,
+    safe_child,
+)
 from .summary import summary_review_message
 from .trash import BUSY_STATUSES, TRASH_DAYS, TrashError, empty_trash, trash_lecture
 from .versions import (
+    UserText,
     UserTextConflict,
     discard_user_text,
+    edited_revisions,
     load_user_text,
     save_user_text,
     saved_results,
     use_saved,
 )
 from .windows_startup import set_startup, startup_enabled
+
+if TYPE_CHECKING:
+    from .desktop_reader import ReadView
 
 AI_STAGES = {"cleanup": "Cleaning up", "format": "Formatting", "summarize": "Writing summary"}
 AI_STEP_NAMES = {"cleanup": "AI cleanup", "format": "Notes", "summarize": "Summary"}
@@ -279,6 +306,7 @@ SOURCE_NAMES = {
 
 MEDIA_SUFFIXES = (".wav", ".mp3", ".m4a", ".mp4")
 DEFAULT_TEXT_SIZE = 14
+EDITOR_MIN_HEIGHT = 220  # Logical pixels: several readable lines at the default size.
 DICTATION_PRUNE_MS = 60 * 60 * 1000  # How often old dictation takes are looked for.
 
 
@@ -316,41 +344,26 @@ def play_link_format(link: QTextCharFormat, palette: QPalette, href: str = "") -
 
 
 def space_summary(document: QTextDocument) -> None:
-    """Even line spacing for a summary's short paragraphs, and the first one a step larger
-    as the lead when more follow. Only formats are set, so typed copies, copying and
-    Markdown export keep the same text."""
-    blocks = []
+    """Even line spacing and paragraph gaps for a summary, every paragraph the same size.
+    Only formats are set, so typed copies, copying and Markdown export keep the same
+    text."""
     block = document.begin()
     while block.isValid():
-        blocks.append(block)
-        block = block.next()
-    lead = (
-        blocks[0]
-        if len(blocks) > 1
-        and blocks[0].textList() is None
-        and not blocks[0].blockFormat().headingLevel()
-        else None
-    )
-    for block in blocks:
         cursor = QTextCursor(block)
         spacing = block.blockFormat()
         spacing.setLineHeight(112, QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)
         spacing.setBottomMargin(12 if block.textList() is None else 6)
         cursor.setBlockFormat(spacing)
-    if lead is not None:
-        emphasis = QTextCharFormat()
-        emphasis.setProperty(QTextFormat.Property.FontSizeAdjustment, 1)
-        cursor = QTextCursor(lead)
-        cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
-        cursor.mergeCharFormat(emphasis)
+        block = block.next()
 
 
 def style_markdown(
     document: QTextDocument, text: str, palette: QPalette, summary: bool = False
 ) -> None:
     """Notes and summaries; headings a modest step above the text instead of Qt's
-    default, which made top headings about twice the body size."""
-    document.setMarkdown(text, QTextDocument.MarkdownFeature.MarkdownNoHTML)
+    default, which made top headings about twice the body size. Formulas show their
+    LaTeX source exactly as saved (see desktop_math)."""
+    set_markdown(document, text)
     document.setIndentWidth(22)  # Qt's 40 px per level pushed bullets far right.
     if summary:
         space_summary(document)
@@ -436,44 +449,33 @@ class TranscriptBox(QTextEdit):
 
     def __init__(self) -> None:
         super().__init__()
+        # Never loads an image or other resource: not a local file, not a file:/// link,
+        # and not a //host/share path that would make Windows contact the host.
+        offline(self)
         self.viewport().setMouseTracking(True)  # The hand cursor over play links.
         self.pressed_link = ""
         self.over_link = False
         self.text_cursor_shape = Qt.CursorShape.IBeamCursor
         self.currentCharFormatChanged.connect(self._leave_link)
-        self.reading_chars = 0  # A summary keeps lines this many characters wide at most.
+        # Scrolls the surrounding page once the text has reached its top or bottom.
+        self.overscroll: Callable[[QWheelEvent], bool] | None = None
 
-    def set_reading_width(self, chars: int) -> None:
-        self.reading_chars = chars
-        self._fit_reading_width()
-
-    def _fit_reading_width(self) -> None:
-        """Keep the text in a left-aligned column on wide windows (such as the pop-out) so
-        lines stay easy to follow; narrow windows use the full width."""
-        side = 0
-        if self.reading_chars:
-            self.ensurePolished()  # The text size comes from the style sheet.
-            column = self.fontMetrics().averageCharWidth() * self.reading_chars
-            side = max(0, self.width() - self.verticalScrollBar().sizeHint().width() - column)
-        self.setViewportMargins(0, 0, side, 0)
-
-    def resizeEvent(self, event: QResizeEvent) -> None:
-        super().resizeEvent(event)
-        if self.reading_chars:
-            self._fit_reading_width()
+    def loadResource(self, kind: int, name: QUrl | str) -> None:  # noqa: N802 (Qt's name)
+        """Images in Notes show as their Markdown; nothing is ever fetched."""
+        return None
 
     def play_link(self, position: QPoint) -> str:
         link = self.anchorAt(position)
         return link if seek_seconds(link) is not None else ""
 
     def _leave_link(self, current: QTextCharFormat) -> None:
-        """Typing next to a play link must not become part of it."""
-        if (
-            current.isAnchor()
-            and current.anchorHref().startswith("seek:")
-            and not self.textCursor().hasSelection()  # Would reformat the selection.
-        ):
-            plain = QTextCharFormat(current)
+        """Typing next to a play link must not become part of it, and typing next to a
+        formula or image is ordinary text."""
+        if self.textCursor().hasSelection():
+            return  # Setting the format would reformat the selection.
+        plain = QTextCharFormat(current)
+        changed = clear_marks(plain)
+        if current.isAnchor() and current.anchorHref().startswith("seek:"):
             for link_property in (
                 QTextFormat.Property.IsAnchor,
                 QTextFormat.Property.AnchorHref,
@@ -483,6 +485,8 @@ class TranscriptBox(QTextEdit):
             plain.clearForeground()
             plain.setFontUnderline(False)
             plain.clearProperty(QTextFormat.Property.FontSizeAdjustment)
+            changed = True
+        if changed:
             self.setCurrentCharFormat(plain)
 
     def linked_text(self) -> str:
@@ -562,6 +566,8 @@ class TranscriptBox(QTextEdit):
             event.accept()
             return
         super().wheelEvent(event)
+        if not event.isAccepted() and self.overscroll is not None and self.overscroll(event):
+            event.accept()
 
 
 class LectureWindow(QMainWindow):
@@ -628,6 +634,14 @@ class LectureWindow(QMainWindow):
         self.hidden_in_tray = False
         self.dictation_tray: DictationTray | None = None
         self.tray_preference = settings.get("tray_dictation", "")
+        # Settings → Storage: delete old versions and edit history after this many days.
+        # None (Never) unless the student chose a period.
+        self.history_days = parse_days(settings.get("history_days", ""))
+        # The pass that deletes them runs off this thread (desktop_history).
+        self.history_pass: HistoryPass | None = None
+        self.history_result: Cleanup | None = None  # The last pass's, for tests and status.
+        self._history_again = False
+        self._history_callbacks: list[Callable[[Cleanup], None]] = []
         self.setup_dialog: ModelDialog | None = None
         # Settings → AI features. Off: no AI steps, the AI model is neither loaded nor
         # downloaded, and earlier AI results stay readable.
@@ -910,6 +924,8 @@ class LectureWindow(QMainWindow):
         right.setContentsMargins(0, 0, 0, 0)
         self.details = QLabel("Import audio or select a lecture from the library.")
         self.details.setWordWrap(True)
+        # A long recording name without spaces must not widen the page.
+        self.details.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         right.addWidget(self.details)
         tools = WrappingControls()
         self.layer = QComboBox()
@@ -1074,6 +1090,16 @@ class LectureWindow(QMainWindow):
         self.revert_button.clicked.connect(self.revert_edits)
         self.revert_button.hide()
         edit_controls.addWidget(self.revert_button)
+        # A copy typed on an earlier AI version stays one click from the newer version.
+        self.other_copy_button = QPushButton("Open my edited copy")
+        self.other_copy_button.setToolTip(
+            "Switch between your edited copy of an earlier AI version and the newer one. "
+            "Both are kept."
+        )
+        self.other_copy_button.clicked.connect(self.switch_edited_copy)
+        self.other_copy_button.hide()
+        edit_controls.addWidget(self.other_copy_button)
+        self.opened_copy: dict[tuple[str, str], str] = {}  # (lecture, version): AI revision
         edit_controls.addStretch(1)
         right.addLayout(edit_controls)
         self.transcript = TranscriptBox()
@@ -1081,6 +1107,8 @@ class LectureWindow(QMainWindow):
         self.transcript.setObjectName("transcript")
         self.transcript.setReadOnly(True)
         self.transcript.setPlaceholderText("The transcript appears here once it is ready.")
+        # Several readable lines at any window height; a short window scrolls the page.
+        self.transcript.setMinimumHeight(EDITOR_MIN_HEIGHT)
         # Typing is saved shortly after it stops, and before switching away.
         self.rendering = False
         self.dirty = False  # Typing not yet saved.
@@ -1088,10 +1116,19 @@ class LectureWindow(QMainWindow):
         self.rendered_key: tuple[object, ...] | None = None
         self.rendered_ai_rev: str | None = None
         self.rendered_user_rev: str | None = None
+        # Notes and Summary: the Markdown shown, kept so saving rewrites only typing.
+        self.loaded_markdown: LoadedMarkdown | None = None
+        self.saved_markdown = ""  # What the shown version holds on disk now.
+        # A draft that cannot be saved: why, whether it conflicts with a change made
+        # elsewhere, and whether the student was already asked what to do with it.
+        self.save_problem = ""
+        self.save_conflict = False
+        self.draft_offered = False
+        self.resolving_draft = False
         self.save_timer = QTimer(self)
         self.save_timer.setSingleShot(True)
         self.save_timer.setInterval(1500)
-        self.save_timer.timeout.connect(self._save_edits)
+        self.save_timer.timeout.connect(self._autosave)
         self.transcript.textChanged.connect(self._text_edited)
         self.transcript.cursorPositionChanged.connect(self._cursor_moved)
         self.transcript.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -1101,6 +1138,7 @@ class LectureWindow(QMainWindow):
         self.transcript.play_here.connect(self.play_from_cursor)
         # Copy all builds its clipboard text here, without the play links.
         self.copy_box = QTextEdit(self)
+        offline(self.copy_box)
         self.copy_box.hide()
         # Version tabs sit on the top edge of the text they switch.
         page = QVBoxLayout()
@@ -1111,6 +1149,13 @@ class LectureWindow(QMainWindow):
         self.saved_label = QLabel("")
         self.saved_label.setStyleSheet("color: palette(placeholder-text);")
         tabs_row.addWidget(self.saved_label)
+        # Notes and Summary: Read typesets formulas; Edit is the text box with their source.
+        self.read_button = QPushButton("Read")
+        self.read_button.setObjectName("readButton")
+        self.read_button.setStyleSheet("padding: 5px 10px;")
+        self.read_button.clicked.connect(self.toggle_reading)
+        self.read_button.hide()
+        tabs_row.addWidget(self.read_button)
         self.popout_button = QPushButton("Pop out")
         self.popout_button.setObjectName("popoutButton")
         self.popout_button.setAccessibleName("Pop out text view")
@@ -1119,7 +1164,13 @@ class LectureWindow(QMainWindow):
         self.popout_button.clicked.connect(self.toggle_popout)
         tabs_row.addWidget(self.popout_button)
         page.addLayout(tabs_row)
-        page.addWidget(self.transcript, 1)
+        self.text_stack = QStackedWidget()
+        self.text_stack.addWidget(self.transcript)
+        self.read_view: ReadView | None = None  # Made the first time Read is used.
+        self.reading = False
+        self.read_choice: dict[tuple[str, str], bool] = {}  # Read or Edit, as last chosen.
+        self.reading_failed = ""  # Why the reading view is unavailable this session.
+        page.addWidget(self.text_stack, 1)
         right.addLayout(page, 1)
         self.popout_placeholder = QWidget()
         placeholder_layout = QVBoxLayout(self.popout_placeholder)
@@ -1127,6 +1178,9 @@ class LectureWindow(QMainWindow):
         self.popout_status_label = QLabel("Text view is open in a separate window.")
         self.popout_status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.popout_status_label.setWordWrap(True)
+        self.popout_status_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
         placeholder_layout.addWidget(self.popout_status_label)
         placeholder_buttons = QVBoxLayout()
         self.show_popout_button = QPushButton("Show text window")
@@ -1153,12 +1207,11 @@ class LectureWindow(QMainWindow):
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
         self.progress.hide()  # Shown only while a job runs.
-        layout.addWidget(self.progress)
         self.status = QLabel(settings_error or "Ready.")
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        layout.addWidget(self.status)
+        self.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.updates = UpdateDialog(self)
         file_menu = self.menuBar().addMenu("File")
         file_menu.setToolTipsVisible(True)
@@ -1298,6 +1351,7 @@ class LectureWindow(QMainWindow):
         if guide is not None:
             help_menu.addAction("Getting started", lambda: self.show_guide(guide))
         help_menu.addAction("Check for updates…", self.show_updates)
+        help_menu.addAction("Open log folder", self.open_log_folder)
         self.model.currentIndexChanged.connect(self._buttons)  # The device may not apply.
         self.cleanup_style.currentIndexChanged.connect(self._cleanup_preference_changed)
         self.format_style.currentIndexChanged.connect(self._format_preference_changed)
@@ -1311,7 +1365,25 @@ class LectureWindow(QMainWindow):
             self.format_style,
         ):
             selector.currentIndexChanged.connect(self.preload_models)
-        self.setCentralWidget(central)
+        # The page scrolls when the window is too short; progress and status stay in view
+        # below it.
+        layout.setContentsMargins(20, 18, 20, 8)
+        self.page_scroll = PageScrollArea(central)
+        self.wheel_router = WheelRouter(self.page_scroll)
+        self.wheel_router.watch_control(self.player.slider)
+        self.wheel_router.watch_control(self.version_tabs)
+        self.transcript.overscroll = self._overscroll
+        frame = QWidget()
+        frame_layout = QVBoxLayout(frame)
+        frame_layout.setContentsMargins(0, 0, 0, 0)
+        frame_layout.setSpacing(0)
+        frame_layout.addWidget(self.page_scroll, 1)
+        footer = QVBoxLayout()
+        footer.setContentsMargins(20, 0, 20, 12)
+        footer.addWidget(self.progress)
+        footer.addWidget(self.status)
+        frame_layout.addLayout(footer)
+        self.setCentralWidget(frame)
         self.setStyleSheet(
             # Combo-box padding would clip item text: Qt sizes boxes without it.
             "QPushButton { padding: 7px 12px; } QLineEdit { padding: 5px; }"
@@ -1322,6 +1394,7 @@ class LectureWindow(QMainWindow):
             ("F3", self.find_text),
             ("Ctrl+Space", self.player.toggle),
             ("Ctrl+=", lambda: self.set_text_size(self.text_size + 1)),
+            ("Ctrl+E", self.toggle_reading),
         ):
             QShortcut(QKeySequence(keys), self, slot)
         delete_key = QShortcut(QKeySequence(QKeySequence.StandardKey.Delete), self.library)
@@ -1377,6 +1450,12 @@ class LectureWindow(QMainWindow):
         self.dictation_prune_timer.setInterval(DICTATION_PRUNE_MS)
         self.dictation_prune_timer.timeout.connect(self.prune_dictation)
         self.dictation_prune_timer.start()
+        # So do old versions and edit history, once a period is chosen (Settings → Storage).
+        self.prune_history()
+        self.history_prune_timer = QTimer(self)
+        self.history_prune_timer.setInterval(DICTATION_PRUNE_MS)
+        self.history_prune_timer.timeout.connect(self.prune_history)
+        self.history_prune_timer.start()
         self.refresh()
         for session_id, item in self.sessions.items():
             marker = self.store.session_dir(session_id) / "pending-ai.json"
@@ -1421,6 +1500,66 @@ class LectureWindow(QMainWindow):
         if removed and dictation is not None and not busy:
             dictation._refresh_history()
         return removed
+
+    def prune_history(self, done: Callable[[Cleanup], None] | None = None) -> None:
+        """Delete saved AI versions and edit history older than the Storage setting
+        (Never by default), off this thread. Lectures a job or an unsaved draft uses are
+        left alone. `done` gets the result; a pass already running is followed by one
+        more, so a new setting always takes effect."""
+        if done is not None:
+            self._history_callbacks.append(done)
+        if self.history_days is None or self.exiting:
+            if self.history_pass is None:
+                self._history_finished(None)  # Nothing to delete; tell whoever asked.
+            return
+        if self.history_pass is not None:
+            self._history_again = True
+            return
+        work = HistoryPass(self.store, self.history_days, self._history_skip(), parent=self)
+        work.finished.connect(self._history_finished)
+        self.history_pass = work
+        work.start()
+
+    def _history_finished(self, result: Cleanup | None) -> None:
+        work, self.history_pass = self.history_pass, None
+        if work is not None:
+            work.deleteLater()
+        result = result or Cleanup()
+        self.history_result = result
+        if self.rendered is not None and self.rendered[0] in result.lectures and not self.dirty:
+            self.rendered_key = None  # An edited copy it offered may be gone.
+            self.show_selected()
+        if self._history_again and not self.exiting:
+            self._history_again = False
+            self.prune_history()  # Callbacks wait for the pass with the newest setting.
+            return
+        callbacks, self._history_callbacks = self._history_callbacks, []
+        for callback in callbacks:
+            callback(result)
+
+    def _claim_from_history(self, session_id: str | None) -> None:
+        """The student is now using this lecture: a running pass leaves it alone."""
+        if session_id and self.history_pass is not None:
+            self.history_pass.claim(session_id)
+
+    def _stop_history(self) -> None:
+        if self.history_pass is not None:
+            self.history_pass.stop()  # Waits about a second at most.
+
+    def _history_skip(self) -> set[str]:
+        busy = self._lectures_in_use()
+        if self.dirty and self.rendered is not None:
+            busy.add(self.rendered[0])
+        return busy
+
+    def set_history_days(
+        self, days: int | None, done: Callable[[Cleanup], None] | None = None
+    ) -> None:
+        """Settings → Storage: save the period, then delete what is older than it now;
+        `done` gets what was deleted."""
+        self.history_days = days
+        self._save_settings()
+        self.prune_history(done)
 
     @property
     def processing(self) -> bool:
@@ -1936,7 +2075,7 @@ class LectureWindow(QMainWindow):
             if prompt.clickedButton() is not keep:
                 return True
             self.set_tray_dictation(True)
-        if self._save_edits():
+        if self._saved_or_resolved():
             self._hide_to_tray()
         elif self.popped_out and self.popout_window is not None:
             self.show_popout_window()
@@ -2062,7 +2201,7 @@ class LectureWindow(QMainWindow):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        if not self._save_edits():
+        if not self._saved_or_resolved():
             return
         self.background = [job for job in self.background if job[0] != session.id]
         self._update_background_label()
@@ -2277,7 +2416,8 @@ class LectureWindow(QMainWindow):
     def set_text_size(self, size: int) -> None:
         self.text_size = max(10, min(32, size))
         self.transcript.setStyleSheet(f"QTextEdit {{ font-size: {self.text_size}px; }}")
-        self.transcript.set_reading_width(self.transcript.reading_chars)
+        if self.read_view is not None:
+            self.read_view.setZoomFactor(self.text_size / DEFAULT_TEXT_SIZE)
         percent = round(self.text_size * 100 / DEFAULT_TEXT_SIZE)
         self.zoom_reset_button.setText(f"{percent}%")
         self.zoom_reset_button.setToolTip(
@@ -2448,6 +2588,10 @@ class LectureWindow(QMainWindow):
 
     def changeEvent(self, event: QEvent) -> None:
         super().changeEvent(event)
+        if event.type() in (QEvent.Type.PaletteChange, QEvent.Type.StyleChange) and hasattr(
+            self, "read_view"
+        ):
+            self._reading_theme_changed()
         if event.type() == QEvent.Type.WindowStateChange and not (
             self.windowState() & (Qt.WindowState.WindowMaximized | Qt.WindowState.WindowMinimized)
         ):
@@ -2472,9 +2616,7 @@ class LectureWindow(QMainWindow):
             if layer == "AI":
                 box.setPlainText(strip_play_links(self.transcript.linked_text()))
             else:
-                markdown = self.transcript.document().toMarkdown(
-                    QTextDocument.MarkdownFeature.MarkdownNoHTML
-                )
+                markdown = self._current_markdown()
                 style_markdown(box.document(), strip_play_links(markdown), self.palette())
             box.selectAll()
             box.copy()
@@ -2546,7 +2688,7 @@ class LectureWindow(QMainWindow):
 
     def toggle_unclear(self, index: int) -> None:
         """Flip a line's "[unclear]" marker; saved as an Edited version like typing."""
-        if not self._save_edits():
+        if not self._saved_or_resolved():
             return
         session_id = self.selected_id()
         if session_id is None:
@@ -2594,6 +2736,12 @@ class LectureWindow(QMainWindow):
     def open_library_folder(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.store.data_dir)))
 
+    def open_log_folder(self) -> None:
+        """The local crash and error log (see desktop_log); nothing is sent anywhere."""
+        folder = log_folder(self.store.data_dir)
+        folder.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+
     def show_recording(self) -> None:
         session_id = self.selected_id()
         if session_id is None:
@@ -2639,6 +2787,7 @@ class LectureWindow(QMainWindow):
                 "pending_setup_ai": " ".join(self.pending_setup_ai),
                 "link_browser": choice(self.link_browser),
                 "keep_video": "on" if self.keep_video_action.isChecked() else "off",
+                "history_days": str(self.history_days or "never"),
                 "model": self.model.currentData(),
                 "device": choice(self.device),
                 "text_size": str(self.text_size),
@@ -2691,6 +2840,9 @@ class LectureWindow(QMainWindow):
             ffmpeg=self.ffmpeg,
             in_use=self._lectures_in_use,
             release_recordings=self._release_recordings,
+            history_days=self.history_days,
+            set_history_days=self.set_history_days,
+            history_skip=self._history_skip,
             browser_in_use=lambda: (
                 "Finish or cancel the link import before clearing the browser cache."
                 if self.link_dialog is not None
@@ -2865,13 +3017,24 @@ class LectureWindow(QMainWindow):
         )
 
     def resumable(self, session: Session | None) -> bool:
-        """A lecture whose transcription or AI step stopped partway and can continue."""
+        """A lecture whose transcription or AI step stopped partway and can continue
+        (not while another job, such as the command line, is processing it)."""
         if session is None or self.processing:
             return False
         job = self.paused_jobs.get(session.id)
-        return session.status in RESUMABLE_STATUSES or (
+        return (session.status in RESUMABLE_STATUSES and not self._busy_elsewhere(session)) or (
             job is not None and self._job_allowed(job.arguments)
         )
+
+    def _busy_elsewhere(self, session: Session) -> str:
+        """Why another job holds this lecture (the command line, say), or ""."""
+        if session.status not in RESUMABLE_STATUSES:
+            return ""
+        try:
+            directory = self.store.session_dir(session.id)
+        except OSError, ValueError:
+            return ""  # Gone from the library; nothing runs there.
+        return lecture_job_holder(directory) or ""
 
     def _job_allowed(self, arguments: list[str]) -> bool:
         if arguments[0] not in AI_STAGES:
@@ -2886,7 +3049,7 @@ class LectureWindow(QMainWindow):
         session_id = self.selected_id()
         session = self.sessions.get(session_id or "")
         if self.failed_import and not self.resumable(session):
-            if not self.processing and self._save_edits():
+            if not self.processing and self._saved_or_resolved():
                 arguments = self.failed_import.copy()
                 model = self.model.currentData()
                 if model:
@@ -2894,7 +3057,7 @@ class LectureWindow(QMainWindow):
                 self.active_id = None
                 self._start(arguments)
             return
-        if session is None or not self.resumable(session) or not self._save_edits():
+        if session is None or not self.resumable(session) or not self._saved_or_resolved():
             return
         if session.status == "ready":
             # A paused AI step starts that step again; earlier versions are kept.
@@ -2924,7 +3087,7 @@ class LectureWindow(QMainWindow):
         session_id = self.selected_id()
         if self.processing or not session_id or not self.cleanup_action.isEnabled():
             return
-        if self._save_edits():
+        if self._saved_or_resolved():
             self._run_cleanup(session_id, style)
 
     def _applied_mode(self, session_id: str) -> str:
@@ -2983,7 +3146,7 @@ class LectureWindow(QMainWindow):
             return
         if style and not self.format_choices[style].isEnabled():
             return
-        if self._save_edits():
+        if self._saved_or_resolved():
             source, revision = self._generation_source(session_id)
             self._run_formatting(session_id, source, style, revision)
 
@@ -3125,7 +3288,7 @@ class LectureWindow(QMainWindow):
         session_id = self._ready_session()
         if session_id is None or not self.cleanup_action.isEnabled():
             return
-        if not self._save_edits():
+        if not self._saved_or_resolved():
             self._mark_choices()
             return
         current = current_info(self.store, session_id, "ai")
@@ -3163,7 +3326,7 @@ class LectureWindow(QMainWindow):
         session_id = self._ready_session()
         if session_id is None or not self.cleanup_action.isEnabled():
             return
-        if not self._save_edits():
+        if not self._saved_or_resolved():
             return
         self.redo_since[session_id] = datetime.now(UTC)
         self.background = [job for job in self.background if job[0] != session_id]
@@ -3183,7 +3346,7 @@ class LectureWindow(QMainWindow):
         session_id = self._ready_session()
         if session_id is None or not self.format_choices[style].isEnabled():
             return
-        if not self._save_edits():
+        if not self._saved_or_resolved():
             self._mark_choices()
             return
         source, revision = self._generation_source(session_id)
@@ -3216,7 +3379,7 @@ class LectureWindow(QMainWindow):
     def redo_selected(self) -> None:
         """Apply the selected mode, reusing compatible saved stages when possible."""
         session_id = self._ready_session()
-        if session_id is None or not self.cleanup_available or not self._save_edits():
+        if session_id is None or not self.cleanup_available or not self._saved_or_resolved():
             return
         mode = choice(self.cleanup_mode)
         current = current_info(self.store, session_id, "ai")
@@ -3374,6 +3537,7 @@ class LectureWindow(QMainWindow):
             jobs.mkdir(parents=True, exist_ok=True)
         except OSError:
             return
+        self._claim_from_history(session_id)
         self.bg_job = (session_id, arguments)
         self.bg_superseded = False
         self.bg_stop = jobs / f"{uuid.uuid4().hex}.stop"
@@ -3462,7 +3626,7 @@ class LectureWindow(QMainWindow):
         session_id = self.selected_id()
         if self.processing or not session_id or not self.summary_action.isEnabled():
             return
-        if not self._save_edits():
+        if not self._saved_or_resolved():
             return
         self.active_id = session_id
         source, revision = self._generation_source(session_id)
@@ -3561,6 +3725,7 @@ class LectureWindow(QMainWindow):
         )
         self.progress.setFormat(self.ai_stage or self.speech_stage)
         self.progress.setRange(0, 0)
+        self._claim_from_history(self.active_id)
         self._job_active = True
         self.timer.start()
         self._buttons()
@@ -4078,7 +4243,14 @@ class LectureWindow(QMainWindow):
                     ):
                         raise ValueError("invalid session metadata")
                     sessions[session.id] = session
-                except OSError, ValueError, TypeError, KeyError, AttributeError:
+                except (
+                    OSError,
+                    ValueError,
+                    TypeError,
+                    KeyError,
+                    AttributeError,
+                    RecursionError,
+                ):
                     errors += 1
         self.sessions = sessions
         target = selected
@@ -4265,7 +4437,13 @@ class LectureWindow(QMainWindow):
 
     def show_selected(self, *_: object) -> None:
         # Typing not yet saved belongs to the version still in the box; save it first.
-        if not self._save_edits():
+        # If it cannot be saved and the student asked for another lecture or version,
+        # they choose what happens to the draft; otherwise the box stays as it is.
+        if not self._save_edits() and (
+            self.rendered is None
+            or (self.selected_id(), self._layer()) == self.rendered
+            or not self._resolve_draft(reload=False)
+        ):
             if self.rendered is not None:
                 session_id, layer = self.rendered
                 if self.selected_id() != session_id:
@@ -4289,6 +4467,7 @@ class LectureWindow(QMainWindow):
             self._render(None, "", lambda: self.transcript.clear())
             self.version_tabs.hide()
             self.revert_button.hide()
+            self.other_copy_button.hide()
             self.details.setText("Import audio or select a lecture from the library.")
             self.details.setToolTip("")
             self.shown_id = ""
@@ -4325,6 +4504,11 @@ class LectureWindow(QMainWindow):
         pending = self.paused_jobs.get(session.id)
         if pending and not self._job_allowed(pending.arguments):
             lines.append("Enable AI features and install the model for this step to continue.")
+        elif not self.processing and (busy := self._busy_elsewhere(session)):
+            lines.append(
+                f"Another job is working on this lecture ({busy}). Resume is offered "
+                "here once it stops."
+            )
         elif self.resumable(session):
             lines.append(
                 f"{failure} Resolve the error, then press Retry."
@@ -4332,25 +4516,31 @@ class LectureWindow(QMainWindow):
                 else "Press Resume to continue processing."
             )
         mine = False
+        other_copy = ""  # "earlier": a copy of an earlier AI version; "newer": showing it.
+        earlier_count = 0
         if session.status == "ready":
             self._offer_existing_layers(session)
             layer = self._layer()
             try:
                 transcript = self.store.load_transcript(session.id, layer.lower())
                 if layer in USER_COPIES:
-                    # Notes headings, Summary points, and Transcript blocks start with a
-                    # link that plays their passage; headings and points are placed by the
-                    # words they share with the Original transcript.
+                    # Notes headings and Transcript blocks start with a link that plays
+                    # their passage; headings are placed by the words they share with the
+                    # Original transcript. A summary is read as prose, without links.
                     if layer == "AI":
                         text = linked_transcript(transcript.segments, timestamp)
-                    else:
-                        linked = linked_notes if layer == "Formatted" else linked_summary
-                        text = linked(
+                    elif layer == "Formatted":
+                        text = linked_notes(
                             transcript.segments,
                             timestamp,
                             self.store.load_transcript(session.id, "raw").segments,
                         )
-                    metadata = transcript.transformation or {}
+                    else:
+                        text = "\n\n".join(segment.text for segment in transcript.segments)
+                    raw_metadata = transcript.transformation
+                    if raw_metadata is not None and not isinstance(raw_metadata, dict):
+                        raise ValueError("transcript metadata is damaged")
+                    metadata = raw_metadata if isinstance(raw_metadata, dict) else {}
                     cleaned = current_info(self.store, session.id, "ai")
                     if (
                         layer in ("Formatted", "Summary")
@@ -4360,6 +4550,10 @@ class LectureWindow(QMainWindow):
                     ):
                         lines.append("This version was made from an earlier cleanup.")
                     records = metadata.get("blocks", [])
+                    if not isinstance(records, list) or not all(
+                        isinstance(record, dict) for record in records
+                    ):
+                        raise ValueError("transcript block records are damaged")
                     retained = sum(bool(record.get("used_source")) for record in records)
                     provenance = transcript.provenance
                     if layer == "Formatted":
@@ -4380,18 +4574,51 @@ class LectureWindow(QMainWindow):
                             + f"{provenance.model} on {provenance.actual_device}, from "
                             + SOURCE_NAMES.get(str(metadata.get("source_layer")), "Original")
                         )
-                    # The user's own copy is shown only over the AI version it was typed on.
+                    # The user's own copy is shown over the AI version it was typed on. A
+                    # copy of an earlier AI version of the same kind stays reachable.
                     ai_revision = metadata.get("revision_id")
-                    copy = load_user_text(
-                        self.store, session.id, USER_COPIES[layer], based_on_revision=ai_revision
-                    )
+                    shown_revision = ai_revision
+                    earlier = self._earlier_copies(session.id, layer, ai_revision)
+                    opened = self.opened_copy.get((session.id, layer))
+                    copy: UserText | None
+                    if opened in earlier:
+                        copy = earlier[opened]
+                        shown_revision = opened
+                        other_copy = "newer"
+                    else:
+                        self.opened_copy.pop((session.id, layer), None)
+                        copy = load_user_text(
+                            self.store,
+                            session.id,
+                            USER_COPIES[layer],
+                            based_on_revision=ai_revision,
+                        )
+                        other_copy = "earlier" if earlier else ""
+                    earlier_count = len(earlier)
                     if copy is not None:
-                        text, mine = copy.text, True
-                        lines.append("Showing your edited copy.")
+                        # Copies typed over older summaries kept their play links; they
+                        # stay saved but are not shown.
+                        text = strip_play_links(copy.text) if layer == "Summary" else copy.text
+                        mine = True
+                        lines.append(
+                            "Showing your edited copy of an earlier AI version. The newer "
+                            "AI version is kept."
+                            if other_copy == "newer"
+                            else "Showing your edited copy."
+                        )
                     elif retained:
                         lines.append(
                             f"{retained} part(s) kept the original text after a check failed. "
                             "Review them against the Original tab."
+                        )
+                    if other_copy == "earlier":
+                        lines.append(
+                            "You edited an earlier AI version of this; your edited copy is "
+                            "kept. Open my edited copy shows it again."
+                            if earlier_count == 1
+                            else f"You edited {earlier_count} earlier AI versions of this; "
+                            "your edited copies are kept. Open an earlier edited copy… "
+                            "lists them."
                         )
                     if (
                         layer == "Summary"
@@ -4408,7 +4635,7 @@ class LectureWindow(QMainWindow):
                         session,
                         layer,
                         lambda: fill(text),
-                        ai_revision=ai_revision,
+                        ai_revision=shown_revision,
                         user_revision=copy.revision_id if copy else None,
                     )
                 else:
@@ -4416,14 +4643,30 @@ class LectureWindow(QMainWindow):
                     self.segment_starts = [s.start for s in transcript.segments]
                 if layer == "Edited":
                     lines.append("Edited by user; the original is kept.")
-            except (OSError, ValueError, TypeError, KeyError) as error:
-                message = f"Could not read transcript: {error}"
+            except (
+                OSError,
+                ValueError,
+                TypeError,
+                KeyError,
+                AttributeError,
+                RecursionError,
+            ) as err:
+                message = f"Could not read transcript: {err}"
+                lines = [message]
                 self._render(None, "", lambda: self.transcript.setPlainText(message))
         else:
             self._render(None, "", lambda: self.transcript.clear())
             self.version_tabs.hide()
         self.revert_button.setVisible(mine)
         self.showing_copy = mine
+        self.other_copy_button.setText(
+            "Show the newer AI version"
+            if other_copy == "newer"
+            else "Open an earlier edited copy…"
+            if other_copy == "earlier" and earlier_count > 1
+            else "Open my edited copy"
+        )
+        self.other_copy_button.setVisible(bool(other_copy))
         self.details.setText("\n".join(lines))
         self.details.setToolTip("\n".join(technical))
         self._buttons()
@@ -4484,10 +4727,12 @@ class LectureWindow(QMainWindow):
             # which made the whole Transcript large and bold. Start from a blank box.
             self.transcript.clear()
             self.transcript.setCurrentCharFormat(QTextCharFormat())
+            self.loaded_markdown = None
             fill()
             # Replacing the document keeps the old scroll position; start at the top.
             self.transcript.moveCursor(QTextCursor.MoveOperation.Start)
             self.dirty = False
+            self.draft_offered = False
         finally:
             self.rendering = False
         self.rendered_key = key
@@ -4495,7 +4740,7 @@ class LectureWindow(QMainWindow):
         self.rendered_ai_rev = ai_revision
         self.rendered_user_rev = user_revision
         self.transcript.setReadOnly(not self._editable(session, layer))
-        self.transcript.set_reading_width(72 if layer == "Summary" else 0)
+        self._choose_reading(session, layer)
         self.cursor_segment = 0
         self.playing_segment = -1
         self.transcript.setExtraSelections([])
@@ -4506,6 +4751,8 @@ class LectureWindow(QMainWindow):
             # Any change the app did not make itself is an edit. Qt's own "modified" flag
             # is not used: replacing the whole text in one step (accessibility tools) clears it
             # after this signal.
+            if not self.dirty and self.rendered is not None:
+                self._claim_from_history(self.rendered[0])
             self.dirty = True
             self.saved_label.setText("Saving…")
             self.save_timer.start()
@@ -4514,18 +4761,21 @@ class LectureWindow(QMainWindow):
         """Save typing in the box as the user's copy (Notes, Summary, Transcript) or as
         Edited segments (Original); nothing to do when the text is unchanged."""
         self.save_timer.stop()
-        document = self.transcript.document()
         if self.rendered is None or not self.dirty:
             return True
         session_id, layer = self.rendered
         self.dirty = False
+        self.save_conflict = False
         try:
             if layer in USER_COPIES:
                 text = (
                     self.transcript.linked_text()  # Plain text that keeps its play links.
                     if layer == "AI"
-                    else document.toMarkdown(QTextDocument.MarkdownFeature.MarkdownNoHTML)
+                    else self._current_markdown()  # Untouched parts exactly as saved.
                 )
+                if layer != "AI" and text == self.saved_markdown:
+                    self.saved_label.setText("Saved")  # Typing undone: nothing changed.
+                    return True
                 copy = save_user_text(
                     self.store,
                     session_id,
@@ -4535,6 +4785,8 @@ class LectureWindow(QMainWindow):
                     based_on_revision=self.rendered_ai_rev,
                 )
                 self.rendered_user_rev = copy.revision_id
+                if layer != "AI":
+                    self.saved_markdown = text
                 self.revert_button.show()
                 self.showing_copy = True
                 self._buttons()  # Whole-document edits no longer have subtitle timing.
@@ -4542,16 +4794,20 @@ class LectureWindow(QMainWindow):
                 if not self._save_segment_edits(session_id, layer):
                     self.dirty = True
                     self.saved_label.setText("Not saved")
+                    self.save_problem = self.status.text()
                     return False
                 session = self.sessions.get(session_id)
                 if session is not None and self.rendered == (session_id, layer):
                     # The box already shows what was saved: no reload, cursor stays put.
                     self.rendered_key = (session_id, layer, self._version_stamp(session, layer))
             self.saved_label.setText("Saved")
+            self.save_problem = ""
+            self.draft_offered = False
             if self.pending_setup_ai:
                 QTimer.singleShot(0, self._next_import)
             return True
         except UserTextConflict:
+            self.save_conflict = True
             self.status.setText(
                 "The saved copy was changed elsewhere. Your unsaved typing is still in this tab."
             )
@@ -4559,16 +4815,131 @@ class LectureWindow(QMainWindow):
             self.status.setText(f"Could not save your edits: {error}")
         self.dirty = True  # Try again on the next pause in typing.
         self.saved_label.setText("Not saved")
+        self.save_problem = self.status.text()
         return False
+
+    def _autosave(self) -> None:
+        """The pause after typing: save, and ask once what to do with a draft that a
+        change made elsewhere keeps from being saved."""
+        if not self._save_edits() and self.save_conflict and not self.draft_offered:
+            self._resolve_draft()
+
+    def _saved_or_resolved(self, reload: bool = True) -> bool:
+        """Before leaving the box or acting on the lecture: save, or let the student say
+        what happens to a draft that cannot be saved. True once nothing unsaved is left."""
+        return self._save_edits() or self._resolve_draft(reload)
+
+    def _draft_text(self) -> tuple[str, str]:
+        """The unsaved draft as text, and its file extension."""
+        layer = self.rendered[1] if self.rendered else ""
+        if layer == "AI":
+            return strip_play_links(self.transcript.linked_text()), "txt"
+        if layer in USER_COPIES:
+            return strip_play_links(self._current_markdown()), "md"
+        return self.transcript.toPlainText(), "txt"
+
+    def _ask_about_draft(self, message: str) -> str:
+        """The student's choice for a draft that cannot be saved: "file", "copy",
+        "discard" or "stay"."""
+        box = QMessageBox(self._active_view_parent())
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Your edits are not saved")
+        box.setText(message)
+        box.setInformativeText(
+            "Your typing is still in the text box. Save it as a file or copy it, or "
+            "discard it and show the saved version. Nothing saved elsewhere is replaced."
+        )
+        keep = box.addButton("Save my draft as a file…", QMessageBox.ButtonRole.AcceptRole)
+        copy = box.addButton("Copy my draft", QMessageBox.ButtonRole.ActionRole)
+        discard = box.addButton(
+            "Discard my draft and reload", QMessageBox.ButtonRole.DestructiveRole
+        )
+        stay = box.addButton("Keep editing", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(keep)
+        box.setEscapeButton(stay)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is keep:
+            return "file"
+        if clicked is copy:
+            return "copy"
+        if clicked is discard:
+            return "discard"
+        return "stay"
+
+    def _save_draft_file(self) -> Path | None:
+        """Write the draft to a file the student picks outside the library."""
+        text, suffix = self._draft_text()
+        session_id, layer = self.rendered or ("", "")
+        session = self.sessions.get(session_id)
+        title = safe_filename(display_title(session.title) if session else "", "Lecture")
+        version = VERSION_TABS.get(layer, "Transcript")
+        file, _ = QFileDialog.getSaveFileName(
+            self._active_view_parent(),
+            "Save your draft",
+            f"{title} - {version} draft.{suffix}",
+            f"{suffix} (*.{suffix})",
+        )
+        if not file:
+            return None
+        path = Path(file)
+        try:
+            if path.resolve().is_relative_to(self.store.data_dir.resolve()):
+                raise ValueError("choose a folder outside the library, which the app manages")
+            atomic_write(path, text.encode("utf-8"))
+        except (OSError, ValueError, RuntimeError) as error:
+            QMessageBox.warning(self._active_view_parent(), "Draft not saved", str(error))
+            return None
+        return path
+
+    def _resolve_draft(self, reload: bool = True) -> bool:
+        """Offer the choices for a draft that cannot be saved. True when the draft is
+        safe in a file or discarded (and the saved version is shown again unless
+        `reload` is False); False when the student keeps editing."""
+        if self.rendered is None or not self.dirty:
+            return True
+        if self.resolving_draft:
+            return False  # Already asking; a refresh meanwhile changes nothing.
+        self.resolving_draft = True
+        self.draft_offered = True
+        self.save_timer.stop()
+        message = self.save_problem or "Your edits could not be saved."
+        try:
+            while True:
+                answer = self._ask_about_draft(message)
+                if answer == "copy":
+                    QApplication.clipboard().setText(self._draft_text()[0])
+                    message = f"Your draft is copied. {self.save_problem}".strip()
+                    continue
+                if answer == "file":
+                    path = self._save_draft_file()
+                    if path is None:
+                        continue
+                    note = f"Your draft is saved as {path}."
+                elif answer == "discard":
+                    note = "Your draft was discarded."
+                else:
+                    return False
+                break
+        finally:
+            self.resolving_draft = False
+        desktop_log.info("Unsaved draft resolved: %s", answer)
+        self.dirty = False
+        self.save_problem = ""
+        self.save_conflict = False
+        self.rendered_key = None  # Shown again from what is saved.
+        if reload:
+            self.show_selected()
+        self.status.setText(f"{note} Showing the saved version.")
+        return True
 
     def _save_segment_edits(self, session_id: str, layer: str) -> bool:
         """Original and Edited keep one paragraph per time stamp; save each changed line."""
         expected = current_revision(self.store, session_id)
         session = self.store.load_session(session_id)
         if self.rendered_key != (session_id, layer, self._version_stamp(session, layer)):
-            self.status.setText(
-                "The saved transcript changed elsewhere. Copy your draft before reloading."
-            )
+            self.save_conflict = True
+            self.status.setText("The saved transcript was changed elsewhere.")
             return False
         transcript = self.store.load_transcript(session_id, layer.lower())
         segments = transcript.segments
@@ -4622,7 +4993,12 @@ class LectureWindow(QMainWindow):
         """Show the AI's version again; the user's copy stays in its history."""
         if self.rendered is None or self.rendered[1] not in USER_COPIES:
             return
-        if not self._save_edits() or self.rendered_user_rev is None:
+        if not self._save_edits():
+            # The student chooses what happens to the draft; nothing is undone now, as
+            # the version shown afterwards may be a change made elsewhere.
+            self._resolve_draft()
+            return
+        if self.rendered_user_rev is None:
             return
         session_id, layer = self.rendered
         try:
@@ -4637,9 +5013,252 @@ class LectureWindow(QMainWindow):
         self.show_selected()
         self.status.setText("Showing the AI version again. Your edits are kept in history.")
 
+    def _earlier_copies(
+        self, session_id: str, layer: str, ai_revision: str | None
+    ) -> dict[str, UserText]:
+        """Edited copies typed on other AI versions of the same kind (cleanup level and
+        recording type, or notes or summary style) as the one shown, by AI revision,
+        the most recently edited first."""
+        stored = USER_COPIES[layer]
+        try:
+            edited = [
+                rev
+                for rev in edited_revisions(self.store, session_id, stored)
+                if rev and rev != ai_revision
+            ]
+            if not edited or not ai_revision:
+                return {}
+            results = {r.revision_id: r for r in saved_results(self.store, session_id, stored)}
+        except CleanupError, OSError, ValueError, TypeError, KeyError:
+            return {}
+        current = results.get(ai_revision)
+        if current is None:
+            return {}
+        found: dict[str, UserText] = {}
+        for revision in edited:
+            result = results.get(revision)
+            if (
+                revision == ai_revision
+                or result is None
+                or (result.style or "") != (current.style or "")
+                or (layer == "AI" and result.mode != current.mode)
+            ):
+                continue
+            try:
+                copy = load_user_text(self.store, session_id, stored, based_on_revision=revision)
+            except CleanupError, OSError, ValueError, TypeError, KeyError:
+                continue
+            if copy is not None:
+                found[revision] = copy
+        newest = sorted(found.values(), key=lambda copy: copy.created_at, reverse=True)
+        return {copy.based_on_revision or "": copy for copy in newest}
+
+    def _pick_copy(self, earlier: dict[str, UserText]) -> str | None:
+        """Which earlier edited copy to open: each by when it was edited and when the AI
+        version it was typed on was made."""
+        session_id, layer = self.rendered or ("", "")
+        try:
+            made = {
+                r.revision_id: r.created_at
+                for r in saved_results(self.store, session_id, USER_COPIES.get(layer, ""))
+            }
+        except CleanupError, OSError, ValueError, TypeError, KeyError:
+            made = {}
+        labels = [
+            f"Edited {short_date(copy.created_at)}, on the AI version from "
+            f"{short_date(made[revision]) if made.get(revision) else 'an unknown date'}"
+            for revision, copy in earlier.items()
+        ]
+        label, accepted = QInputDialog.getItem(
+            self, "Open an earlier edited copy", "Your edited copies:", labels, 0, False
+        )
+        if not accepted or label not in labels:
+            return None
+        return list(earlier)[labels.index(label)]
+
+    def switch_edited_copy(self) -> None:
+        """Open the edited copy of an earlier AI version, or go back to the newer one."""
+        if self.rendered is None or self.rendered[1] not in USER_COPIES:
+            return
+        if not self._saved_or_resolved():
+            return
+        session_id, layer = self.rendered
+        key = (session_id, layer)
+        if key in self.opened_copy:
+            del self.opened_copy[key]
+        else:
+            info = current_info(self.store, session_id, USER_COPIES[layer])
+            earlier = self._earlier_copies(session_id, layer, info.get("revision_id"))
+            if not earlier:
+                return
+            chosen = next(iter(earlier)) if len(earlier) == 1 else self._pick_copy(earlier)
+            if chosen is None:
+                return
+            self.opened_copy[key] = chosen
+        self.rendered_key = None
+        self.show_selected()
+
     def _show_markdown(self, text: str, summary: bool = False) -> None:
-        """Notes and summaries (see style_markdown)."""
-        style_markdown(self.transcript.document(), text, self.palette(), summary)
+        """Notes and summaries (see style_markdown), with the Markdown kept so saving
+        rewrites only what is typed."""
+        document = self.transcript.document()
+        style_markdown(document, text, self.palette(), summary)
+        self.loaded_markdown = LoadedMarkdown(document, text)
+        self.saved_markdown = text
+
+    def _current_markdown(self) -> str:
+        """Notes or Summary as Markdown: the saved source with any typing applied."""
+        document = self.transcript.document()
+        if self.loaded_markdown is None:
+            return document_markdown(document)
+        return self.loaded_markdown.markdown(document)
+
+    # -- reading view (Notes and Summary) ---------------------------------------------
+
+    @property
+    def reading_offered(self) -> bool:
+        return not self.read_button.isHidden()
+
+    def _choose_reading(self, session: Session | None, layer: str) -> None:
+        """Offer Read for Notes and Summary; open in Read when the text has formulas,
+        unless Read or Edit was chosen for this version earlier."""
+        offered = (
+            session is not None
+            and layer in ("Formatted", "Summary")
+            and not self.reading_failed
+            and reading_view_available()
+        )
+        self.read_button.setVisible(offered)
+        if not offered or session is None:
+            self._set_reading(False)
+            return
+        choice = self.read_choice.get((session.id, layer))
+        if choice is None:
+            choice = has_formulas(self._current_markdown())
+        self._set_reading(choice)
+
+    def toggle_reading(self) -> None:
+        """The Read/Edit button and Ctrl+E."""
+        if not self.reading_offered or self.rendered is None:
+            return
+        self.read_choice[self.rendered] = not self.reading
+        self._set_reading(not self.reading)
+        target: QWidget | None = self.read_view if self.reading else self.transcript
+        if target is not None:
+            target.setFocus()
+
+    def _editor_fraction(self) -> float:
+        bar = self.transcript.verticalScrollBar()
+        return bar.value() / bar.maximum() if bar.maximum() > 0 else 0.0
+
+    def _set_reading(self, on: bool) -> None:
+        if on and self.read_view is None and not self._make_read_view():
+            on = False
+        view = self.read_view
+        if on and view is not None:
+            fraction = view.scroll_fraction() if self.reading else self._editor_fraction()
+            self._render_reading(view, fraction)
+            self.text_stack.setCurrentWidget(view)
+        else:
+            if self.reading and view is not None:
+                fraction = view.scroll_fraction()
+                view.clear_document()
+                self.text_stack.setCurrentWidget(self.transcript)
+                bar = self.transcript.verticalScrollBar()
+                QTimer.singleShot(0, lambda: bar.setValue(round(fraction * bar.maximum())))
+            self.text_stack.setCurrentWidget(self.transcript)
+            on = False
+        self.reading = on
+        self.read_button.setText("Edit" if on else "Read")
+        self.read_button.setAccessibleName("Edit text" if on else "Read with formulas")
+        self.read_button.setToolTip(
+            "Edit the text; formulas show their LaTeX source (Ctrl+E)."
+            if on
+            else "Read with formulas typeset (Ctrl+E). Your text is unchanged."
+        )
+
+    def _make_read_view(self) -> bool:
+        """The one reading view, made the first time it is needed."""
+        try:
+            view = self._new_read_view()
+        except Exception as error:  # A missing or broken WebEngine leaves the text box.
+            desktop_log.error("Reading view could not start: %s", describe_exception(error))
+            self._reading_failed(f"The reading view is unavailable ({error}).")
+            return False
+        log_event("Reading view created")
+        view.setMinimumHeight(EDITOR_MIN_HEIGHT)
+        view.setZoomFactor(self.text_size / DEFAULT_TEXT_SIZE)
+        view.overscroll = self._overscroll
+        view.seek.connect(self.play_from)
+        view.failed.connect(self._reading_failed)
+        view.rendered.connect(self._reading_rendered)
+        view.zoom_step.connect(lambda step: self.set_text_size(self.text_size + step))
+        view.edit_requested.connect(self.toggle_reading)
+        self.text_stack.addWidget(view)
+        self.read_view = view
+        return True
+
+    def _overscroll(self, event: QWheelEvent) -> bool:
+        """A wheel turn past the end of the text scrolls the page (not while popped out)."""
+        return self.transcript.window() is self and self.page_scroll.scroll_by_wheel(event)
+
+    def _new_read_view(self) -> ReadView:
+        from .desktop_reader import ReadView  # Loads Qt WebEngine on first use only.
+
+        return ReadView()
+
+    def _render_reading(self, view: ReadView, scroll: float) -> None:
+        session_id, layer = self.rendered or ("", "")
+        notes = layer == "Formatted"
+
+        def accepted(seconds: float) -> bool:
+            duration = self.player.player.duration() / 1000
+            return (
+                notes
+                and self.rendered == (session_id, layer)
+                and 0 <= seconds
+                and (duration <= 0 or seconds <= duration + 1)
+            )
+
+        def link(href: str) -> str | None:
+            seconds = seek_seconds(href)
+            return f"{seconds:.2f}" if seconds is not None and accepted(seconds) else None
+
+        html, formulas = reading_html(self._current_markdown(), link)
+        theme = reading_theme(self.palette(), self.transcript.font().family(), DEFAULT_TEXT_SIZE)
+        view.show_document(
+            html,
+            formulas,
+            theme,
+            zoom=self.text_size / DEFAULT_TEXT_SIZE,
+            scroll=scroll,
+            summary=layer == "Summary",
+            seek_allowed=accepted,
+        )
+
+    def _reading_failed(self, message: str) -> None:
+        """The text box takes over; nothing saved or typed is touched."""
+        desktop_log.warning("Reading view failed; the text box is shown instead")
+        self.reading_failed = message
+        self.read_button.hide()
+        if self.reading:
+            self._set_reading(False)
+        self.status.setText(f"{message} The text box is shown instead; your text is unchanged.")
+
+    def _reading_rendered(self, typeset: int, failed: int) -> None:
+        if failed:
+            log_event("Reading view: %d formulas typeset, %d shown as source", typeset, failed)
+            self.status.setText(
+                f"{failed} formula{'s' if failed != 1 else ''} could not be typeset, so "
+                "the source is shown. Edit shows and changes it."
+            )
+
+    def _reading_theme_changed(self) -> None:
+        if self.read_view is not None and self.reading:
+            theme = reading_theme(
+                self.palette(), self.transcript.font().family(), DEFAULT_TEXT_SIZE
+            )
+            self.read_view.set_theme(theme)
 
     def _show_segments(self, segments: Iterable[Segment]) -> None:
         """One paragraph per segment with a light start time; the blank line between
@@ -4757,6 +5376,9 @@ class LectureWindow(QMainWindow):
 
     def find_text(self) -> None:
         query = self.search.text()
+        if query and self.reading and self.read_view is not None:
+            self.read_view.findText(query)
+            return
         if query and not self.transcript.find(query):
             self.transcript.moveCursor(QTextCursor.MoveOperation.Start)
             self.transcript.find(query)
@@ -4765,7 +5387,7 @@ class LectureWindow(QMainWindow):
         session_id = self.selected_id()
         if self.processing or session_id is None or not self.edit_button.isEnabled():
             return
-        if not self._save_edits():
+        if not self._saved_or_resolved():
             return
         try:
             layer = self._layer().lower()
@@ -4801,7 +5423,8 @@ class LectureWindow(QMainWindow):
         session_id = self.selected_id()
         if session_id:
             try:
-                RevisionHistoryDialog(revision_history(self.store, session_id)).exec()
+                records, trimmed = edit_history(self.store, session_id)
+                RevisionHistoryDialog(records, trimmed=trimmed).exec()
             except (OSError, ValueError, TypeError, KeyError) as error:
                 self.status.setText(f"Could not open history: {error}")
 
@@ -4809,7 +5432,7 @@ class LectureWindow(QMainWindow):
         session_id = self.selected_id()
         if not session_id:
             return
-        if not self._save_edits():
+        if not self._saved_or_resolved():
             return
         fmt = choice(self.export_format)
         if not self.export_actions[fmt].isEnabled():
@@ -4821,7 +5444,14 @@ class LectureWindow(QMainWindow):
         if self.showing_copy:
             version += " (edited copy)"
         try:
-            content = prepare_export(self.store, session_id, layer.lower(), fmt)
+            content = prepare_export(
+                self.store,
+                session_id,
+                layer.lower(),
+                fmt,
+                # The edited copy shown, even one typed on an earlier AI version.
+                based_on_revision=self.rendered_ai_rev if self.showing_copy else False,
+            )
         except (OSError, ValueError, RuntimeError, ExportError, KeyError, TypeError) as error:
             QMessageBox.warning(self._active_view_parent(), "Export failed", str(error))
             return
@@ -4843,7 +5473,7 @@ class LectureWindow(QMainWindow):
         if event.spontaneous() and not self.exiting and self._tray_close_requested():
             event.ignore()
             return
-        if not self._save_edits():
+        if not self._saved_or_resolved(reload=False):
             self.closing = False
             self.exiting = False
             if self.popped_out and self.popout_window is not None:
@@ -4890,6 +5520,7 @@ class LectureWindow(QMainWindow):
                     self.popout_window.close()
                 finally:
                     self._closing_popout = False
+            self._stop_history()  # Between lectures; nothing is left half removed.
             # Exiting unloads every model: the model process ends with the app.
             self.background.clear()
             self.pause_background()

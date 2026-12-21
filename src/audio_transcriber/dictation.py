@@ -69,6 +69,149 @@ def parse_hotkey(text: str) -> Hotkey:
     return Hotkey(modifiers, code)
 
 
+DEFAULT_HOTKEY = "Ctrl+Alt+Space"
+DEFAULT_SPEECH_HOTKEY = "Ctrl+Alt+Shift+Space"
+KEY_NAMES = {
+    32: "Space",
+    13: "Enter",
+    9: "Tab",
+    27: "Esc",
+    8: "Backspace",
+    36: "Home",
+    35: "End",
+    45: "Insert",
+    46: "Delete",
+    37: "Left",
+    38: "Up",
+    39: "Right",
+    40: "Down",
+}
+ARROWS = frozenset({37, 38, 39, 40})
+NAVIGATION_KEYS = frozenset({37, 38, 39, 40, 36, 35, 13, 9, 8, 45, 46})
+# (modifiers, key) pairs Windows or everyday typing already uses; Ctrl=2, Alt=1,
+# Shift=4, Win=8. RegisterHotKey refuses many of these anyway; the reason is clearer.
+RESERVED = {
+    (1, 9): "Alt+Tab switches windows.",
+    (1, 32): "Alt+Space opens the window menu.",
+    (5, 9): "Alt+Shift+Tab switches windows.",
+    (1, 115): "Alt+F4 closes windows.",
+    (1, 27): "Alt+Esc switches windows.",
+    (2, 27): "Ctrl+Esc opens Start.",
+    (6, 27): "Ctrl+Shift+Esc opens Task Manager.",
+    (3, 46): "Ctrl+Alt+Delete belongs to Windows.",
+    **{(8, ord(key)): f"Win+{key} belongs to Windows." for key in "ADEILMRSVX"},
+    **{(8, key): f"Win+{KEY_NAMES[key]} snaps windows." for key in sorted(ARROWS)},
+    (8, 9): "Win+Tab belongs to Windows.",
+    (8, 32): "Win+Space switches keyboard layouts.",
+    **{
+        (2, ord(key)): f"Ctrl+{key} is used for {use} in most apps."
+        for key, use in (
+            ("A", "Select all"),
+            ("C", "Copy"),
+            ("V", "Paste"),
+            ("X", "Cut"),
+            ("Z", "Undo"),
+            ("Y", "Redo"),
+        )
+    },
+}
+
+
+def altgr_character(key: int) -> str:
+    """The character typed by Ctrl+Alt (AltGr) with `key` on the active keyboard layout."""
+    if sys.platform != "win32":
+        return ""
+    import ctypes
+    from ctypes import wintypes
+
+    user: Any = ctypes.WinDLL("user32", use_last_error=True)
+    user.GetKeyboardLayout.argtypes = [wintypes.DWORD]
+    user.GetKeyboardLayout.restype = wintypes.HKL
+    user.MapVirtualKeyExW.argtypes = [wintypes.UINT, wintypes.UINT, wintypes.HKL]
+    user.MapVirtualKeyExW.restype = wintypes.UINT
+    user.ToUnicodeEx.argtypes = [
+        wintypes.UINT,
+        wintypes.UINT,
+        ctypes.POINTER(ctypes.c_ubyte),
+        wintypes.LPWSTR,
+        ctypes.c_int,
+        wintypes.UINT,
+        wintypes.HKL,
+    ]
+    user.ToUnicodeEx.restype = ctypes.c_int
+    layout = user.GetKeyboardLayout(0)
+    scan = user.MapVirtualKeyExW(key, 0, layout)
+    state = (ctypes.c_ubyte * 256)()
+    for vk in (0x11, 0xA2, 0x12, 0xA5):  # Ctrl, LCtrl, Alt, RAlt (AltGr)
+        state[vk] = 0x80
+    buffer = ctypes.create_unicode_buffer(8)
+    # 0x4 keeps the thread's dead-key state unchanged (Windows 10 1607+).
+    count = user.ToUnicodeEx(key, scan, state, buffer, len(buffer), 0x4, layout)
+    if count < 0:
+        return buffer.value[:1] or "a dead key"
+    if count > 0:
+        text = buffer.value[:count]
+        if any(char.isprintable() for char in text):
+            return text
+    return ""
+
+
+def format_hotkey(hotkey: Hotkey) -> str:
+    """The shortcut as the settings save it and parse_hotkey reads it back."""
+    names = [
+        name
+        for bit, name in ((2, "Ctrl"), (1, "Alt"), (4, "Shift"), (8, "Win"))
+        if hotkey.modifiers & bit
+    ]
+    if 112 <= hotkey.key <= 135:
+        key = f"F{hotkey.key - 111}"
+    else:
+        key = KEY_NAMES.get(hotkey.key) or chr(hotkey.key)
+    return "+".join([*names, key])
+
+
+def check_hotkey(text: str, other: str = "", *, optional: bool = False) -> str:
+    """The normalized shortcut, or ValueError saying why it can't be used. An empty
+    `optional` shortcut is allowed (the speech-only shortcut can be off)."""
+    if not text.strip():
+        if optional:
+            return ""
+        raise ValueError("The dictation shortcut can't be empty.")
+    hotkey = parse_hotkey(text)
+    if hotkey.key == 27:
+        raise ValueError("Esc cancels a take, so it can't start one.")
+    if hotkey.key == 123:
+        raise ValueError("Windows keeps F12 for debuggers.")
+    if hotkey.modifiers == 4 and (hotkey.key == 32 or chr(hotkey.key).isalnum()):
+        raise ValueError("Shift with a letter, number or Space is ordinary typing.")
+    if hotkey.modifiers in (2, 4) and hotkey.key in NAVIGATION_KEYS:
+        mod = "Ctrl" if hotkey.modifiers == 2 else "Shift"
+        raise ValueError(f"{mod}+{KEY_NAMES[hotkey.key]} is used for editing and navigation.")
+    if hotkey.modifiers == 6 and hotkey.key in ARROWS:
+        raise ValueError(
+            f"Ctrl+Shift+{KEY_NAMES[hotkey.key]} is used for text selection in most apps."
+        )
+    if reason := RESERVED.get((hotkey.modifiers, hotkey.key)):
+        raise ValueError(reason + " Choose another shortcut.")
+    if (
+        hotkey.modifiers == 3
+        and (ord("A") <= hotkey.key <= ord("Z") or ord("0") <= hotkey.key <= ord("9"))
+        and (typed := altgr_character(hotkey.key))
+    ):
+        raise ValueError(
+            f"{format_hotkey(hotkey)} types {typed!r} on the current keyboard layout (AltGr)."
+        )
+    normalized = format_hotkey(hotkey)
+    if other.strip():
+        try:
+            same = parse_hotkey(other) == hotkey
+        except ValueError:
+            same = False
+        if same:
+            raise ValueError("Both shortcuts would be the same. Choose a different one.")
+    return normalized
+
+
 def normalize_capture(
     source: Path,
     destination: Path,

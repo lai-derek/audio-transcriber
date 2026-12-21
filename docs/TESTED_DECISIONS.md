@@ -1,5 +1,9 @@
 # Tests and decisions
 
+The [benchmarks](BENCHMARKS.md) hold the results measured for the 1.0 candidate on
+December 18, 2026, with reproduction commands; this page records earlier tests and
+the decisions they led to.
+
 Most measurements below were recorded September 30–October 4, 2026. They predate
 the Audio Transcriber rename, Python 3.14 update, and current AI prompts. The
 November 17 speech-model comparison ran on the current app; the November 18
@@ -13,7 +17,7 @@ except where a per-program rule applies (Medium for Word, email, and chat,
 Off for code editors and terminals; see
 [Dictation: cleanup by program](#dictation-cleanup-by-program-hedges-and-number-checks-december-10-2026)).
 The desktop caches selected models while their worker is active. Current prompts are
-`cleanup-v4`, `format-v6`, and `summary-v9`; the historical quality and timing
+`cleanup-v4`, `format-v6`, and `summary-v10`; the historical quality and timing
 results below do not validate the newer notes, summary styles, or overview wording.
 
 The project began as an attempt to use an NPU for local speech transcription

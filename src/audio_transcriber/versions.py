@@ -140,6 +140,14 @@ def _prompt_versions() -> dict[str, str]:
     return {"ai": CLEANUP, "formatted": FORMAT, "summary": SUMMARY}
 
 
+def _data_hash(hashes: dict[Path, str | None], path: Path, data: bytes) -> str:
+    """The SHA-256 of `data` read from `path`, remembered in `hashes`."""
+    known = hashes.get(path)
+    if known is None:
+        known = hashes[path] = hashlib.sha256(data).hexdigest()
+    return known
+
+
 def _hash_or_none(path: Path) -> str | None:
     try:
         return sha256_file(path)
@@ -164,6 +172,11 @@ def _usable_info(revision_id: str, value: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("unusable source_revision_id")
     if not SAFE_ID.fullmatch(info.get("source_layer", "raw")):
         raise ValueError("unusable source_layer")
+    blocks = info.get("blocks")
+    if blocks is not None and (
+        not isinstance(blocks, list) or not all(isinstance(block, dict) for block in blocks)
+    ):
+        raise ValueError("unusable blocks")
     # Publishing it must leave a version the app can show.
     InferenceProvenance(**value["provenance"])
     if not all(isinstance(Segment(**s).text, str) for s in value["segments"]):
@@ -171,8 +184,15 @@ def _usable_info(revision_id: str, value: dict[str, Any]) -> dict[str, Any]:
     return info
 
 
-def saved_results(store: SessionStore, session_id: str, layer: str) -> list[SavedResult]:
-    """Every kept result for one layer, newest first."""
+def saved_results(
+    store: SessionStore,
+    session_id: str,
+    layer: str,
+    *,
+    hashes: dict[Path, str | None] | None = None,
+) -> list[SavedResult]:
+    """Every kept result for one layer, newest first. `hashes` lets several calls (one
+    per layer) hash each file once: SHA-256 by path, filled in as files are hashed."""
     directory = store.session_dir(session_id)
     history = history_dir(store, session_id, layer)
     if not history.is_dir():
@@ -181,13 +201,14 @@ def saved_results(store: SessionStore, session_id: str, layer: str) -> list[Save
     prompt = _prompt_versions()[layer]
     # Results made before source_revision_id was recorded: match the AI file by hash.
     ai_by_hash: dict[str, str] = {}
-    source_hashes: dict[Path, str | None] = {}
+    source_hashes: dict[Path, str | None] = {} if hashes is None else hashes
     if layer != "ai":
         ai_history = directory / HISTORY["ai"]
         if ai_history.is_dir():
             for ai_path in ai_history.glob("*.json"):
-                ai_hash = _hash_or_none(ai_path)
-                source_hashes[ai_path] = ai_hash
+                if ai_path not in source_hashes:
+                    source_hashes[ai_path] = _hash_or_none(ai_path)
+                ai_hash = source_hashes[ai_path]
                 if ai_hash is not None and SAFE_ID.fullmatch(ai_path.stem):
                     ai_by_hash[ai_hash] = ai_path.stem
     results = []
@@ -222,7 +243,7 @@ def saved_results(store: SessionStore, session_id: str, layer: str) -> list[Save
                 source_revision_id=source_revision,
                 prompt_version=info.get("prompt_version", ""),
                 created_at=info.get("created_at", ""),
-                is_current=hashlib.sha256(data).hexdigest() == current_hash,
+                is_current=_data_hash(source_hashes, path, data) == current_hash,
                 current_prompt=info.get("prompt_version") == prompt,
                 source_available=source_hashes[source_file] == source_hash,
                 model=value["provenance"]["model"],
@@ -271,6 +292,12 @@ def _user_heads(path: Path) -> dict[str, str]:
     heads: dict[str, str] = value.get("other_copies", {})
     heads[value.get("based_on_revision") or ""] = value["revision_id"]
     return heads
+
+
+def edited_revisions(store: SessionStore, session_id: str, layer: str) -> list[str]:
+    """The AI versions of `layer` that have an active user copy ("" for a copy of a
+    result that recorded no revision)."""
+    return list(_user_heads(_user_path(store, session_id, layer)))
 
 
 def _history_copy(path: Path, layer: str, revision: str) -> dict[str, Any]:
@@ -377,4 +404,29 @@ def discard_user_text(
     value = _history_copy(path, layer, revision)
     if remaining:
         value["other_copies"] = remaining
+    atomic_json(path, value)
+
+
+def drop_user_copies(store: SessionStore, session_id: str, layer: str, revisions: set[str]) -> None:
+    """Stop indexing the active copies `revisions` in one atomic write, so their files can
+    be deleted afterwards without the index ever naming a missing file. When the copy the
+    index holds goes, the most recently edited remaining copy takes its place."""
+    path = _user_path(store, session_id, layer)
+    if not path.is_file():
+        return
+    value = _read_user_copy(path)
+    heads = _user_heads(path)
+    remaining = {base: rev for base, rev in heads.items() if rev not in revisions}
+    if len(remaining) == len(heads):
+        return
+    if not remaining:
+        path.unlink()
+        return
+    if value["revision_id"] in revisions:
+        copies = [_history_copy(path, layer, revision) for revision in remaining.values()]
+        value = max(copies, key=lambda copy: str(copy.get("created_at", "")))
+    value = {key: item for key, item in value.items() if key != "other_copies"}
+    others = {base: rev for base, rev in remaining.items() if rev != value["revision_id"]}
+    if others:
+        value["other_copies"] = others
     atomic_json(path, value)

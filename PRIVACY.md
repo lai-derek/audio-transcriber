@@ -106,11 +106,31 @@ including the requesting IP address. Ordinary transcription and cleanup do not d
 missing models automatically. The desktop app's first launch downloads the speech
 model and, unless **Settings → AI features** is off, the AI model.
 
+## Crash and error log
+
+The desktop app keeps a local log in `logs` inside the library (**Help → Open log
+folder**). `desktop.log` records when the app starts and exits cleanly, its version,
+the Python and Windows versions, whether the reading view's renderer started or
+failed, unhandled errors with their type and stack (file, line and function), and
+Qt warnings. A start after a session that never exited cleanly says so, and a hard
+crash's stack, kept in `faults.log` while the app runs, is copied into
+`desktop.log` at the next start. The log rotates at about 1 MB and keeps two older
+files, about 3 MB in all.
+
+The log never contains transcript, notes, summary or dictated text, file contents,
+recording titles, imported links or shortcut keystrokes. Error messages are left
+out (only their type and length are kept), and Qt warnings have quoted text, links
+and paths removed (removing the rest of the message when a boundary is uncertain).
+Stack lines give source files by name only, without their folder, and the current
+session's start line and previous-session report are kept across log rotation.
+Nothing is sent anywhere:
+there is no telemetry or crash upload. Delete the folder at any time.
+
 ## Sharing diagnostics and deleting data
 
 Console messages and operating-system errors can contain local paths or source
 filenames. A failed desktop start saves `startup-error.log` in the library.
-Review these diagnostics before sharing. Host validation tools sanitize their
+Review these diagnostics, and the crash and error log above, before sharing. Host validation tools sanitize their
 published reports, but inspect any report for private paths, audio, transcripts,
 and credentials before copying it into Git or an issue.
 
@@ -118,6 +138,21 @@ Right-click a lecture and choose **Delete** to move its recording, transcripts,
 edits, and internal exports into **File → Trash**. It can be restored for 30 days;
 expired items are removed when the app starts. **Empty Trash** permanently
 removes the deleted lectures immediately. Exported copies elsewhere remain separate.
+
+Earlier AI versions of each Transcript, Notes, and Summary, your edited copies of
+them, and earlier revisions of your edits are kept until you choose otherwise.
+**Settings → Storage → Delete old versions and edit history after** is
+**Never** by default; with 7, 14, 30, or 90 days chosen, the app permanently deletes
+(without the Trash) those that are older than the period, at start-up and every
+hour: AI versions that are not current (`ai-cleanup-history/`,
+`formatting-history/`, `summary-history/`), edited copies of them in
+`*-user-history/` (measured from the last edit, and only together with their AI
+version), and superseded revisions in `*-user-history/` and `edits/`. Always kept:
+the current version of each layer and the edited copy over it, the current Edited
+transcript, versions a kept one was made from, recordings, the Original and
+Transcript layers, and lectures that are busy, unfinished, or in the Trash. A
+history file that can't be read, a date that isn't certain, and anything reached
+through a link are left as they are.
 
 Quit the desktop app and ensure its worker has stopped before manually managing
 or backing up library files. Uninstalling keeps the library, including recordings,

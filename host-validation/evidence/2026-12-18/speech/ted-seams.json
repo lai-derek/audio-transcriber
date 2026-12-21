@@ -1,0 +1,90 @@
+{
+  "summary": {
+    "whisper-base.en-int4-ov": {
+      "cases": 1,
+      "reference_words": 2398,
+      "output_words": 2379,
+      "cuts": 31,
+      "substitutions": 72,
+      "deletions": 40,
+      "insertions": 21,
+      "seam_deletion_runs": 3,
+      "seam_deleted_words": 7,
+      "interior_reference_words": 2398,
+      "interior_edits": 133
+    },
+    "whisper-small.en-int4-ov": {
+      "cases": 1,
+      "reference_words": 2398,
+      "output_words": 2367,
+      "cuts": 31,
+      "substitutions": 33,
+      "deletions": 44,
+      "insertions": 13,
+      "seam_deletion_runs": 6,
+      "seam_deleted_words": 9,
+      "interior_reference_words": 2398,
+      "interior_edits": 90
+    },
+    "parakeet-tdt-0.6b-v2-int8": {
+      "cases": 1,
+      "reference_words": 2398,
+      "output_words": 2371,
+      "cuts": 34,
+      "substitutions": 32,
+      "deletions": 33,
+      "insertions": 6,
+      "seam_deletion_runs": 0,
+      "seam_deleted_words": 0,
+      "interior_reference_words": 2398,
+      "interior_edits": 71
+    }
+  },
+  "cases": {
+    "whisper-base.en-int4-ov": [
+      {
+        "case": "tedlium-craig-venter",
+        "reference_words": 2398,
+        "output_words": 2379,
+        "cuts": 31,
+        "substitutions": 72,
+        "deletions": 40,
+        "insertions": 21,
+        "seam_deletion_runs": 3,
+        "seam_deleted_words": 7,
+        "interior_reference_words": 2398,
+        "interior_edits": 133
+      }
+    ],
+    "whisper-small.en-int4-ov": [
+      {
+        "case": "tedlium-craig-venter",
+        "reference_words": 2398,
+        "output_words": 2367,
+        "cuts": 31,
+        "substitutions": 33,
+        "deletions": 44,
+        "insertions": 13,
+        "seam_deletion_runs": 6,
+        "seam_deleted_words": 9,
+        "interior_reference_words": 2398,
+        "interior_edits": 90
+      }
+    ],
+    "parakeet-tdt-0.6b-v2-int8": [
+      {
+        "case": "tedlium-craig-venter",
+        "reference_words": 2398,
+        "output_words": 2371,
+        "cuts": 34,
+        "substitutions": 32,
+        "deletions": 33,
+        "insertions": 6,
+        "seam_deletion_runs": 0,
+        "seam_deleted_words": 0,
+        "interior_reference_words": 2398,
+        "interior_edits": 71
+      }
+    ]
+  }
+}

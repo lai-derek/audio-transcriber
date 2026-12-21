@@ -19,21 +19,143 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+CHROMIUM = ("src", "3rdparty", "chromium")
+# Folders of Chromium source that hold tests, tools and docs rather than shipped code;
+# a license file found there by name alone is not a notice for the app.
+NOT_SHIPPED = {
+    "test",
+    "tests",
+    "testing",
+    "testdata",
+    "test_data",
+    "unittests",
+    "tools",
+    "docs",
+    "doc",
+    "examples",
+    "example",
+    "samples",
+    "build",
+    "buildtools",
+    "benchmarks",
+}
+
+
+def _named_notice(parts: tuple[str, ...]) -> bool:
+    """The file-name rule used for Qt's own modules and the other archives."""
+    name = parts[-1].lower()
+    license_file = name.startswith(("license", "copying", "copyright", "notice"))
+    in_licenses = len(parts) >= 3 and parts[1] == "LICENSES" and name.endswith(".txt")
+    return license_file or in_licenses or name == "qt_attribution.json"
+
+
+def _chromium_path(parts: tuple[str, ...]) -> tuple[str, ...] | None:
+    """The path below src/3rdparty/chromium, or None for a file outside it."""
+    inner = parts[1:]  # Below the archive's top folder.
+    if inner[: len(CHROMIUM)] != CHROMIUM:
+        return None
+    return inner[len(CHROMIUM) :]
+
+
+def readme_fields(text: str) -> dict[str, str]:
+    """The "Name: value" header of a README.chromium (up to its first blank field)."""
+    fields: dict[str, str] = {}
+    for line in text.splitlines():
+        key, colon, value = line.partition(":")
+        if colon and key.strip() and " " not in key.strip().replace(" ", "", 1):
+            fields.setdefault(key.strip().lower(), value.strip())
+    return fields
+
+
+def readme_license_files(folder: tuple[str, ...], text: str) -> list[tuple[str, ...]] | None:
+    """The license files a README.chromium names, relative to Chromium's source root;
+    None when the component is marked as not shipped."""
+    fields = readme_fields(text)
+    if fields.get("shipped", "yes").lower() == "no":
+        return None
+    files = []
+    for entry in fields.get("license file", "").split(","):
+        entry = entry.strip()
+        if not entry or entry.upper() in ("NOT_SHIPPED", "NONE", "N/A"):
+            continue
+        if entry.startswith("//"):
+            relative = tuple(part for part in entry[2:].split("/") if part)
+        elif entry.startswith("/"):
+            relative = tuple(part for part in entry[1:].split("/") if part)
+        else:
+            relative = folder + tuple(part for part in entry.split("/") if part)
+        if ".." in relative or not relative:
+            continue
+        files.append(relative)
+    return files
+
+
+def _chromium_plan(archive: Path) -> tuple[set[tuple[str, ...]], set[tuple[str, ...]], dict]:
+    """First pass over Qt WebEngine: each README.chromium's license files, the folders
+    those READMEs cover, and the READMEs' text."""
+    wanted: set[tuple[str, ...]] = set()
+    covered: set[tuple[str, ...]] = set()
+    readmes: dict[tuple[str, ...], str] = {}
+    with tarfile.open(archive, mode="r|*") as source:
+        for member in source:
+            parts = Path(member.name).parts
+            inner = _chromium_path(parts)
+            if inner is None or not member.isfile() or inner[-1] != "README.chromium":
+                continue
+            stream = source.extractfile(member)
+            if stream is None:
+                raise RuntimeError(f"Unreadable README.chromium: {member.name}")
+            text = stream.read().decode("utf-8", errors="replace")
+            folder = inner[:-1]
+            readmes[folder] = text
+            files = readme_license_files(folder, text)
+            if files is None or files:
+                covered.add(folder)  # A README naming no file leaves the name rule.
+                wanted.update(files or ())
+    return wanted, covered, readmes
+
+
+def _covered(inner: tuple[str, ...], covered: set[tuple[str, ...]]) -> bool:
+    return any(inner[:length] in covered for length in range(len(inner)))
+
+
+def chromium_notice(
+    inner: tuple[str, ...], wanted: set[tuple[str, ...]], covered: set[tuple[str, ...]]
+) -> bool:
+    """Whether a file below src/3rdparty/chromium is a notice: a license file a
+    README.chromium names, or, where no README.chromium covers the folder, a file the
+    name rule picks outside test, tool and docs folders."""
+    if inner in wanted:
+        return True
+    if _covered(inner, covered) or any(part.lower() in NOT_SHIPPED for part in inner[:-1]):
+        return False
+    return _named_notice(("", "", *inner))
+
+
 def notices(archives: list[Path]) -> str:
     parts = [
         "Qt / PySide and third-party source notices\n",
         "Copyright (C) The Qt Company Ltd. and other contributors.\n",
         "The following attribution and license files come from the supplied upstream sources.\n",
         "They include notices for source tools and optional components as well as libraries.\n",
+        "Chromium's notices in Qt WebEngine are the license files each component's\n",
+        "README.chromium names.\n",
         "Qt's FFmpeg DLLs report 9.0.2; see LIBRARY_BUILD.md for their source and build.\n",
     ]
     for archive in archives:
+        chromium = archive.name.startswith("qtwebengine-everywhere-src-")
+        wanted, covered, _ = _chromium_plan(archive) if chromium else (set(), set(), {})
         with tarfile.open(archive, mode="r|*") as source:
             for member in source:
-                name = Path(member.name).name.lower()
-                license_file = name.startswith(("license", "copying", "copyright", "notice"))
-                attribution = name == "qt_attribution.json"
-                if not member.isfile() or not (license_file or attribution):
+                member_parts = Path(member.name).parts
+                if not member.isfile() or len(member_parts) < 2:
+                    continue
+                inner = _chromium_path(member_parts) if chromium else None
+                if inner is not None:
+                    keep = chromium_notice(inner, wanted, covered)
+                else:
+                    keep = _named_notice(member_parts)
+                if not keep:
                     continue
                 stream = source.extractfile(member)
                 if stream is None:

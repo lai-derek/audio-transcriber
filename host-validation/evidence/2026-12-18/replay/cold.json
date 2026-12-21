@@ -1,0 +1,89 @@
+{
+  "app_version": "0.10.1",
+  "source_root_head": "848afc5cd4409ab38701a71f56f132f1258561f4",
+  "processing": {
+    "cleanup": "medium",
+    "formatting": "mixed",
+    "summary": "on"
+  },
+  "text_input": "fresh speech result",
+  "process_state": "every stage runs in a new process: model load time is included",
+  "cache": {
+    "location": "external validation cache",
+    "state": "cold (empty)"
+  },
+  "runs": {
+    "speech": {
+      "exit_code": 0,
+      "wall_seconds": 118.26,
+      "marks_seconds": {
+        "status: ready": 44.42,
+        "saved_revision: ai": 73.26,
+        "saved_revision: formatted": 96.72,
+        "saved_revision: summary": 117.71
+      },
+      "session": "537d06889abf",
+      "memory": {
+        "peak_working_set_mib": 6410.5,
+        "peak_private_commit_mib": 6670.5
+      },
+      "layers": {
+        "raw": {
+          "model": "parakeet-tdt-0.6b-v2-int8",
+          "requested_device": "CPU",
+          "actual_device": "CPU",
+          "load_seconds": null,
+          "inference_seconds": 39.805,
+          "prompt_version": null,
+          "revision_id": null,
+          "source_revision_id": null,
+          "device_fallback": null,
+          "words": 2336
+        },
+        "ai": {
+          "model": "qwen2.5-7b-instruct-int4-ov",
+          "requested_device": "AUTO",
+          "actual_device": "GPU",
+          "load_seconds": 11.22806490000221,
+          "inference_seconds": 14.86543509999779,
+          "prompt_version": "cleanup-v4",
+          "revision_id": "3d8689d29af846f9a43340785b4e340f",
+          "source_revision_id": null,
+          "device_fallback": null,
+          "words": 2309
+        },
+        "formatted": {
+          "model": "qwen2.5-7b-instruct-int4-ov",
+          "requested_device": "AUTO",
+          "actual_device": "GPU",
+          "load_seconds": 0.0,
+          "inference_seconds": 23.4381,
+          "prompt_version": "format-v6",
+          "revision_id": "e508597acab846289cf1d2dd027411a8",
+          "source_revision_id": "3d8689d29af846f9a43340785b4e340f",
+          "device_fallback": null,
+          "words": 1088
+        },
+        "summary": {
+          "model": "qwen2.5-7b-instruct-int4-ov",
+          "requested_device": "AUTO",
+          "actual_device": "GPU",
+          "load_seconds": 0.0,
+          "inference_seconds": 20.9695,
+          "prompt_version": "summary-v10",
+          "revision_id": "f10a96fb5fff496b9d131503d4771e53",
+          "source_revision_id": "3d8689d29af846f9a43340785b4e340f",
+          "device_fallback": null,
+          "words": 56
+        }
+      },
+      "summary_uses_cleanup_revision": true
+    }
+  },
+  "disk_mib": {
+    "speech_model": 630.7,
+    "text_model": 4275.1,
+    "compiled_cache_after": 4275.0
+  },
+  "exit_code": 0
+}

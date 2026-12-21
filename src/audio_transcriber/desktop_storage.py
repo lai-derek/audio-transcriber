@@ -8,6 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .desktop_history import HistoryPass
 from .link_import import LINK_DOWNLOADS
 from .media import MediaError
 from .reclaim import (
@@ -31,6 +33,7 @@ from .reclaim import (
     keep_audio_only,
     video_recordings,
 )
+from .retention import RETENTION_DAYS, Cleanup, history_size
 from .storage import SessionStore
 
 __all__ = ["StorageDialog", "ai_cache_locations", "folder_bytes", "storage_size"]
@@ -85,11 +88,19 @@ class StorageDialog(QDialog):
         in_use: Callable[[], set[str]] = set,
         release_recordings: Callable[[bool], None] = lambda releasing: None,
         browser_in_use: Callable[[], str] = lambda: "",
+        history_days: int | None = None,
+        set_history_days: Callable[[int | None, Callable[[Cleanup], None]], None] = (
+            lambda days, done: done(Cleanup())
+        ),
+        history_skip: Callable[[], set[str]] | None = None,
     ) -> None:
         """`in_use`: lectures the app is working on now; their files are left alone.
         `release_recordings(True)` lets go of open recordings before they change, and
         `(False)` opens them again. `browser_in_use` gives why the browser profile cannot
-        change now, or ""."""
+        change now, or "". `history_days` is the period after which old versions and
+        edit history are deleted (None: never); `set_history_days` saves a new one and
+        deletes what is older now, leaving alone the lectures `history_skip` names, then
+        calls back with what it deleted."""
         super().__init__(parent)
         self.setWindowTitle("Storage")
         self.store = store
@@ -98,7 +109,13 @@ class StorageDialog(QDialog):
         self.in_use = in_use
         self.release_recordings = release_recordings
         self.browser_in_use = browser_in_use
+        self.history_days = history_days
+        self.set_history_days = set_history_days
+        self.history_skip = history_skip or in_use
         self.task: _AudioOnlyTask | None = None
+        self.history_plan: HistoryPass | None = None  # Counting what a period would delete.
+        self.history_pending: int | None = None  # The period being counted or applied.
+        self.closed = False
         self.cache_size = 0
         self.video_size = 0
         self.work_size = 0
@@ -122,6 +139,23 @@ class StorageDialog(QDialog):
         self.work_label = QLabel()
         self.browser_cache_label = QLabel()
         self.sign_in_label = QLabel()
+        self.history_label = QLabel()
+        self.history_label.setToolTip(
+            "Earlier AI versions of Transcript, Notes, and Summary, your edited copies of "
+            "them, and earlier revisions of your edits."
+        )
+        self.history_choice = QComboBox()
+        self.history_choice.setAccessibleName("Delete old versions and edit history after")
+        self.history_choice.addItem("Never", 0)
+        for days in RETENTION_DAYS:
+            self.history_choice.addItem(f"{days} days", days)
+        self.history_choice.setCurrentIndex(max(0, self.history_choice.findData(history_days or 0)))
+        self.history_choice.setToolTip(
+            "Checked at start-up and every hour. Always kept: the version each Transcript, "
+            "Notes, and Summary shows, your edited copy of it, the current Edited "
+            "transcript, recordings, and the Original."
+        )
+        self.history_choice.currentIndexChanged.connect(self._history_changed)
         self.video_button = QPushButton("Keep audio only…")
         self.video_button.setToolTip(
             "The app plays audio only. Keeps each finished lecture's audio exactly as it "
@@ -150,6 +184,8 @@ class StorageDialog(QDialog):
                 rows.addRow("  Video in finished lectures", video)
                 work = self._with(self.work_label, self.work_button)
                 rows.addRow("  Temporary transcription audio", work)
+                rows.addRow("  Earlier versions and edit history", self.history_label)
+                rows.addRow("  Delete old versions and edit history after", self.history_choice)
             elif name == "Compiled AI caches":
                 rows.addRow(name, self._with(label, self.clear_button))
             else:
@@ -201,6 +237,10 @@ class StorageDialog(QDialog):
             self.work_size = 0
             self.work_label.setText("Unavailable")
         try:
+            self.history_label.setText(storage_size(history_size(self.store)))
+        except OSError:
+            self.history_label.setText("Unavailable")
+        try:
             data_dir = self.store.data_dir
             self.browser_cache_size = sum(map(folder_bytes, browser_cache_folders(data_dir)))
             profiles = sum(map(folder_bytes, browser_profiles(data_dir)))
@@ -231,6 +271,85 @@ class StorageDialog(QDialog):
             self.clear_cache()
         except OSError as error:
             QMessageBox.warning(self, "Could not clear the AI cache", str(error))
+        self.refresh()
+
+    def _history_changed(self, _index: int) -> None:
+        days = int(self.history_choice.currentData() or 0) or None
+        previous = self.history_days
+        if days == previous:
+            return
+        if days is not None and (previous is None or days < previous):
+            # Counting can take a while on a large library: do it off this thread.
+            self.history_pending = days
+            self.history_choice.setEnabled(False)
+            self.status.setText("Working out what would be removed…")
+            plan = HistoryPass(self.store, days, self.history_skip(), plan_only=True, parent=self)
+            plan.finished.connect(self._history_counted)
+            self.history_plan = plan
+            plan.start()
+            return
+        self._apply_history(days)
+
+    def _restore_history_choice(self) -> None:
+        self.history_choice.blockSignals(True)
+        self.history_choice.setCurrentIndex(
+            max(0, self.history_choice.findData(self.history_days or 0))
+        )
+        self.history_choice.blockSignals(False)
+
+    def _history_counted(self, plan: Cleanup | None) -> None:
+        work, self.history_plan = self.history_plan, None
+        if work is not None:
+            work.deleteLater()
+        days, self.history_pending = self.history_pending, None
+        self.history_choice.setEnabled(True)
+        self.status.setText("")
+        if days is None or self.closed:
+            self._restore_history_choice()  # Closed while counting: nothing changes.
+            return
+        if plan is None:
+            self._restore_history_choice()
+            self.status.setText("Could not read the library to count old versions.")
+            return
+        now = (
+            f"{plan.items} saved "
+            + ("version or revision" if plan.items == 1 else "versions and revisions")
+            + f" ({storage_size(plan.size_bytes)}) will be deleted now."
+            if plan.items
+            else "Nothing is old enough to delete now."
+        )
+        answer = QMessageBox.question(
+            self,
+            "Delete old versions and edit history",
+            f"Delete earlier AI versions, edited copies of them, and earlier revisions "
+            f"of your edits once they are {days} days old? {now} From now on this "
+            "happens at start-up and every hour.\n\nAlways kept: the version each "
+            "Transcript, Notes, and Summary shows and your edited copy of it, the "
+            "current Edited transcript, recordings, and the Original. Deleted "
+            "versions cannot be restored.",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            self._restore_history_choice()
+            return
+        self._apply_history(days)
+
+    def _apply_history(self, days: int | None) -> None:
+        self.history_days = days
+        if days is not None:
+            self.status.setText("Deleting old versions…")
+        self.set_history_days(days, self._history_deleted)
+
+    def _history_deleted(self, result: Cleanup) -> None:
+        if self.closed:
+            return
+        self.status.setText("")
+        if result.items or result.failed:
+            message = f"Freed {storage_size(result.size_bytes)}."
+            if result.failed:
+                message += (
+                    f" {result.failed} file(s) are in use and will be deleted on a later try."
+                )
+            self.status.setText(message)
         self.refresh()
 
     def keep_audio_only(self) -> None:
@@ -288,10 +407,17 @@ class StorageDialog(QDialog):
             self.status.setText(f"Could not clear the browser cache (is it open?): {error}")
         self.refresh()
 
+    def _stop_counting(self) -> None:
+        self.closed = True
+        if self.history_plan is not None:
+            self.history_pending = None  # Its result restores the choice and asks nothing.
+            self.history_plan.stop()
+
     def reject(self) -> None:
         if self.task is not None:
             self.status.setText("Wait until the video is removed, then close.")
             return
+        self._stop_counting()
         super().reject()
 
     def closeEvent(self, event: QCloseEvent) -> None:
@@ -299,4 +425,5 @@ class StorageDialog(QDialog):
             event.ignore()
             self.status.setText("Wait until the video is removed, then close.")
             return
+        self._stop_counting()
         super().closeEvent(event)

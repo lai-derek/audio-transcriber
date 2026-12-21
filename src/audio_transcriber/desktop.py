@@ -92,6 +92,21 @@ def main() -> int:
         message.setText("This lecture library is already open in another window.")
         message.exec()
         return 1
+    from .desktop_log import DesktopLog
+
+    desktop_log = DesktopLog(data_dir)  # Only once this library is ours.
+    desktop_log.start()
+    from .storage import SessionStore
+
+    # A lecture left "processing" by a job that crashed or was killed (its job lock is
+    # free) is shown as interrupted, ready to resume; running jobs are left alone.
+    try:
+        SessionStore(data_dir).recover_interrupted()
+    except OSError, ValueError:
+        pass
+    trim = QTimer(app)
+    trim.timeout.connect(desktop_log.trim_faults)
+    trim.start(10 * 60 * 1000)
     window = LectureWindow(data_dir, args.model_root, args.ffmpeg)
     server = QLocalServer(window)
     server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
@@ -110,6 +125,7 @@ def main() -> int:
     window.open_desktop(args.tray)
     QTimer.singleShot(0, window.first_launch)
     result = app.exec()
+    desktop_log.clean_exit(int(result))
     lock.unlock()
     if app_mutex:
         app_mutex.close()

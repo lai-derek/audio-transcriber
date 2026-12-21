@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "manifest": "tedlium-craig-venter-snr10",
+  "scoring": {
+    "normalization": "casefold; markup and punctuation removed; hyphens split words; digits, decimals, ordinals, years, percent, and dollar amounts written out; okay as ok; fillers (um, uh, hmm, ...) dropped",
+    "wer": "word edits / reference words; pooled over cases per model",
+    "rtf": "recognition seconds / audio seconds",
+    "rtf_end_to_end": "import to saved transcript, decoding included"
+  },
+  "results": [
+    {
+      "case_id": "tedlium-craig-venter-snr10",
+      "model_id": "parakeet-tdt-0.6b-v2-int8",
+      "requested_device": "CPU",
+      "actual_device": "CPU",
+      "wer": 0.0309,
+      "cer": 0.0172,
+      "rtf": 0.0422,
+      "word_edits": 74,
+      "reference_words": 2398,
+      "strict_wer": 0.1597,
+      "elapsed_seconds": 42.194,
+      "rtf_end_to_end": 0.0465,
+      "load_seconds": null,
+      "inference_seconds": 38.278,
+      "audio_seconds": 907.77,
+      "peak_memory_mb": null,
+      "runtime_version": "2026.4.1-22982-e213a147257-releases/2026/4",
+      "status": "measured",
+      "notes": ""
+    },
+    {
+      "case_id": "tedlium-craig-venter-snr10",
+      "model_id": "whisper-small.en-int4-ov",
+      "requested_device": "CPU",
+      "actual_device": "CPU",
+      "wer": 0.0488,
+      "cer": 0.0273,
+      "rtf": 0.0761,
+      "word_edits": 117,
+      "reference_words": 2398,
+      "strict_wer": 0.1714,
+      "elapsed_seconds": 73.712,
+      "rtf_end_to_end": 0.0812,
+      "load_seconds": null,
+      "inference_seconds": 69.058,
+      "audio_seconds": 907.77,
+      "peak_memory_mb": null,
+      "runtime_version": "2026.4.1-22982-e213a147257-releases/2026/4",
+      "status": "measured",
+      "notes": ""
+    },
+    {
+      "case_id": "tedlium-craig-venter-snr10",
+      "model_id": "whisper-base.en-int4-ov",
+      "requested_device": "CPU",
+      "actual_device": "CPU",
+      "wer": 0.0571,
+      "cer": 0.0292,
+      "rtf": 0.0233,
+      "word_edits": 137,
+      "reference_words": 2398,
+      "strict_wer": 0.1793,
+      "elapsed_seconds": 25.777,
+      "rtf_end_to_end": 0.0284,
+      "load_seconds": null,
+      "inference_seconds": 21.117,
+      "audio_seconds": 907.77,
+      "peak_memory_mb": null,
+      "runtime_version": "2026.4.1-22982-e213a147257-releases/2026/4",
+      "status": "measured",
+      "notes": ""
+    }
+  ],
+  "model_load_seconds": {
+    "parakeet-tdt-0.6b-v2-int8": 1.512,
+    "whisper-small.en-int4-ov": 1.215,
+    "whisper-base.en-int4-ov": 0.832
+  },
+  "pooled": {
+    "parakeet-tdt-0.6b-v2-int8": {
+      "cases": 1,
+      "failed_cases": 0,
+      "word_edits": 74,
+      "reference_words": 2398,
+      "pooled_wer": 0.0309,
+      "mean_case_wer": 0.0309,
+      "audio_seconds": 907.77,
+      "recognition_seconds": 38.278,
+      "elapsed_seconds": 42.194,
+      "rtf": 0.0422,
+      "rtf_end_to_end": 0.0465
+    },
+    "whisper-small.en-int4-ov": {
+      "cases": 1,
+      "failed_cases": 0,
+      "word_edits": 117,
+      "reference_words": 2398,
+      "pooled_wer": 0.0488,
+      "mean_case_wer": 0.0488,
+      "audio_seconds": 907.77,
+      "recognition_seconds": 69.058,
+      "elapsed_seconds": 73.712,
+      "rtf": 0.0761,
+      "rtf_end_to_end": 0.0812
+    },
+    "whisper-base.en-int4-ov": {
+      "cases": 1,
+      "failed_cases": 0,
+      "word_edits": 137,
+      "reference_words": 2398,
+      "pooled_wer": 0.0571,
+      "mean_case_wer": 0.0571,
+      "audio_seconds": 907.77,
+      "recognition_seconds": 21.117,
+      "elapsed_seconds": 25.777,
+      "rtf": 0.0233,
+      "rtf_end_to_end": 0.0284
+    }
+  },
+  "selection": {
+    "rejected_real_time_or_slower": [],
+    "eligible_ids": [
+      "parakeet-tdt-0.6b-v2-int8",
+      "whisper-base.en-int4-ov",
+      "whisper-small.en-int4-ov"
+    ],
+    "preferred_rtf_le_05": true,
+    "selected_model_id": "parakeet-tdt-0.6b-v2-int8",
+    "note": "Provisional selection by pooled WER on matched cases; review reference quality."
+  }
+}

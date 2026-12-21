@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "manifest": "tedlium-craig-venter",
+  "scoring": {
+    "normalization": "casefold; markup and punctuation removed; hyphens split words; digits, decimals, ordinals, years, percent, and dollar amounts written out; okay as ok; fillers (um, uh, hmm, ...) dropped",
+    "wer": "word edits / reference words; pooled over cases per model",
+    "rtf": "recognition seconds / audio seconds",
+    "rtf_end_to_end": "import to saved transcript, decoding included"
+  },
+  "results": [
+    {
+      "case_id": "tedlium-craig-venter",
+      "model_id": "parakeet-tdt-0.6b-v2-int8",
+      "requested_device": "CPU",
+      "actual_device": "CPU",
+      "wer": 0.0296,
+      "cer": 0.0161,
+      "rtf": 0.045,
+      "word_edits": 71,
+      "reference_words": 2398,
+      "strict_wer": 0.1689,
+      "elapsed_seconds": 46.098,
+      "rtf_end_to_end": 0.0508,
+      "load_seconds": null,
+      "inference_seconds": 40.83,
+      "audio_seconds": 907.77,
+      "peak_memory_mb": null,
+      "runtime_version": "2026.4.1-22982-e213a147257-releases/2026/4",
+      "status": "measured",
+      "notes": ""
+    },
+    {
+      "case_id": "tedlium-craig-venter",
+      "model_id": "whisper-small.en-int4-ov",
+      "requested_device": "CPU",
+      "actual_device": "CPU",
+      "wer": 0.0375,
+      "cer": 0.0225,
+      "rtf": 0.0689,
+      "word_edits": 90,
+      "reference_words": 2398,
+      "strict_wer": 0.1614,
+      "elapsed_seconds": 67.17,
+      "rtf_end_to_end": 0.074,
+      "load_seconds": null,
+      "inference_seconds": 62.549,
+      "audio_seconds": 907.77,
+      "peak_memory_mb": null,
+      "runtime_version": "2026.4.1-22982-e213a147257-releases/2026/4",
+      "status": "measured",
+      "notes": ""
+    },
+    {
+      "case_id": "tedlium-craig-venter",
+      "model_id": "whisper-base.en-int4-ov",
+      "requested_device": "CPU",
+      "actual_device": "CPU",
+      "wer": 0.0555,
+      "cer": 0.0289,
+      "rtf": 0.0235,
+      "word_edits": 133,
+      "reference_words": 2398,
+      "strict_wer": 0.1789,
+      "elapsed_seconds": 25.019,
+      "rtf_end_to_end": 0.0276,
+      "load_seconds": null,
+      "inference_seconds": 21.313,
+      "audio_seconds": 907.77,
+      "peak_memory_mb": null,
+      "runtime_version": "2026.4.1-22982-e213a147257-releases/2026/4",
+      "status": "measured",
+      "notes": ""
+    }
+  ],
+  "model_load_seconds": {
+    "parakeet-tdt-0.6b-v2-int8": 1.847,
+    "whisper-small.en-int4-ov": 1.417,
+    "whisper-base.en-int4-ov": 0.736
+  },
+  "pooled": {
+    "parakeet-tdt-0.6b-v2-int8": {
+      "cases": 1,
+      "failed_cases": 0,
+      "word_edits": 71,
+      "reference_words": 2398,
+      "pooled_wer": 0.0296,
+      "mean_case_wer": 0.0296,
+      "audio_seconds": 907.77,
+      "recognition_seconds": 40.83,
+      "elapsed_seconds": 46.098,
+      "rtf": 0.045,
+      "rtf_end_to_end": 0.0508
+    },
+    "whisper-small.en-int4-ov": {
+      "cases": 1,
+      "failed_cases": 0,
+      "word_edits": 90,
+      "reference_words": 2398,
+      "pooled_wer": 0.0375,
+      "mean_case_wer": 0.0375,
+      "audio_seconds": 907.77,
+      "recognition_seconds": 62.549,
+      "elapsed_seconds": 67.17,
+      "rtf": 0.0689,
+      "rtf_end_to_end": 0.074
+    },
+    "whisper-base.en-int4-ov": {
+      "cases": 1,
+      "failed_cases": 0,
+      "word_edits": 133,
+      "reference_words": 2398,
+      "pooled_wer": 0.0555,
+      "mean_case_wer": 0.0555,
+      "audio_seconds": 907.77,
+      "recognition_seconds": 21.313,
+      "elapsed_seconds": 25.019,
+      "rtf": 0.0235,
+      "rtf_end_to_end": 0.0276
+    }
+  },
+  "selection": {
+    "rejected_real_time_or_slower": [],
+    "eligible_ids": [
+      "parakeet-tdt-0.6b-v2-int8",
+      "whisper-base.en-int4-ov",
+      "whisper-small.en-int4-ov"
+    ],
+    "preferred_rtf_le_05": true,
+    "selected_model_id": "parakeet-tdt-0.6b-v2-int8",
+    "note": "Provisional selection by pooled WER on matched cases; review reference quality."
+  }
+}

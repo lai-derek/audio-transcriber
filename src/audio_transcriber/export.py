@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from .formatting import strip_play_links
+from .math_text import without_escapes
 from .models import SCHEMA_VERSION, Transcript
 from .storage import atomic_write
 from .summary import summary_review_message
@@ -21,7 +22,7 @@ class ExportError(Exception):
 
 
 def plain_text(transcript: Transcript) -> str:
-    if transcript.transformation:
+    if isinstance(transcript.transformation, dict) and transcript.transformation:
         return "\n\n".join(s.text.strip() for s in transcript.segments if s.text.strip()) + "\n"
     return transcript.text + "\n"
 
@@ -70,7 +71,7 @@ def structured_json(transcript: Transcript, layer: str) -> str:
         "provenance": asdict(transcript.provenance),
         "segments": [asdict(segment) for segment in transcript.segments],
     }
-    if transcript.transformation:
+    if isinstance(transcript.transformation, dict) and transcript.transformation:
         value["transformation"] = transcript.transformation
     return json.dumps(value, indent=2, ensure_ascii=False) + "\n"
 
@@ -92,11 +93,11 @@ def render(transcript: Transcript, layer: str, fmt: str, title: str) -> str:
             f"- model: {transcript.provenance.model}\n"
             f"- actual device: {transcript.provenance.actual_device}\n"
         )
-        if transcript.transformation:
+        if isinstance(transcript.transformation, dict) and transcript.transformation:
             header += "- timing: source blocks; AI words are not individually aligned\n"
         if review:
             header += f"\n> **{review}**\n"
-        if transcript.transformation:
+        if isinstance(transcript.transformation, dict) and transcript.transformation:
             body = "\n\n".join(s.text for s in transcript.segments)
         else:
             body = "\n".join(
@@ -132,9 +133,17 @@ def write_export(
 
 
 def prepare_export(
-    store: Any, session_id: str, layer: str, fmt: str, *, use_user_copy: bool = True
+    store: Any,
+    session_id: str,
+    layer: str,
+    fmt: str,
+    *,
+    use_user_copy: bool = True,
+    based_on_revision: str | None | Literal[False] = False,
 ) -> str:
-    """Freeze the selected version before a save dialog can yield to other events."""
+    """Freeze the selected version before a save dialog can yield to other events. A
+    user copy is the one typed on the current AI version, or on `based_on_revision`
+    (an earlier AI version whose copy the window shows)."""
     revision = None
     if layer == "edited":
         from .editing import load_revision
@@ -146,7 +155,13 @@ def prepare_export(
     if use_user_copy and layer in ("ai", "formatted", "summary"):
         from .versions import load_user_text
 
-        revision_id = (transcript.transformation or {}).get("revision_id")
+        revision_id = (
+            transcript.transformation.get("revision_id")
+            if isinstance(transcript.transformation, dict)
+            else None
+        )
+        if based_on_revision is not False:
+            revision_id = based_on_revision
         user = load_user_text(store, session_id, layer, based_on_revision=revision_id)
         if user is not None:
             return render_user_copy(store, session_id, layer, fmt, user)
@@ -175,10 +190,14 @@ def render_user_copy(store: Any, session_id: str, layer: str, fmt: str, user: An
         )
     if fmt not in FORMATS:
         raise ExportError(f"unknown export format '{fmt}'")
-    # Exports match exports of the AI version: the app's play links are dropped.
-    text = strip_play_links(str(user.text)).strip() + "\n"
+    # Exports match exports of the AI version: the app's play links are dropped. Text
+    # and JSON hold the text as the app shows it: Notes and Summary are Markdown, shown
+    # without its backslash escapes; the Transcript copy is plain text, kept as saved.
+    markdown_text = strip_play_links(str(user.text))
+    shown = without_escapes(markdown_text) if layer in ("formatted", "summary") else markdown_text
+    text = markdown_text.strip() + "\n"
     if fmt == "text":
-        return text
+        return shown.strip() + "\n"
     if fmt == "markdown":
         title = str(store.load_session(session_id).title)
         return f"# {title}\n\n- layer: {layer}\n- edited by the user\n\n{text}"
@@ -191,7 +210,7 @@ def render_user_copy(store: Any, session_id: str, layer: str, fmt: str, user: An
         "schema_version": SCHEMA_VERSION,
         "layer": layer,
         "created_at": user.created_at,
-        "text": strip_play_links(str(user.text)),
+        "text": shown,
         "edit_provenance": {
             "author": "user",
             "operation": "whole-document-edit",

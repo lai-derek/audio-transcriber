@@ -65,13 +65,15 @@ The available versions of each lecture appear as tabs:
 | **Edited** | Your corrections to Original. |
 | **Transcript** | The AI-cleaned text. |
 | **Notes** | Study notes with headings. |
-| **Summary** | A short overview of the main points. |
+| **Summary** | A short overview in prose: the main idea, how the key points connect, and the conclusion. It uses one text size and the full width of the window. |
 
 Use **Hide library** or **Ctrl+B** to make more room for the text. Choose
 **Pop out** to move the text and playback controls into a separate window
 you can resize or maximize. **Dock back** or close that window to return to
 the main view. Use **−** and **+** to change the text size, or click the
-percentage to reset it.
+percentage to reset it. In a short window the whole page scrolls, so the
+text area always keeps room for several lines; the scroll wheel moves on to the
+page once the text reaches its top or bottom.
 
 Type in Original, Edited, Transcript, Notes, or Summary to correct the text.
 Changes save automatically. On Original and Edited, type after each timestamp
@@ -84,17 +86,52 @@ notes directly from Edited. Corrections to a generated Transcript, Notes, or
 Summary are separate copies and only change that document. **Undo my edits**
 brings back the AI's version, and **Revision history** shows earlier edits.
 
+If you regenerate a Transcript, Notes, or Summary you had edited, the new AI
+version is shown and your edited copy is kept. The details above the text say
+so: choose **Open my edited copy** to see and keep editing it, and **Show the
+newer AI version** to go back. If you edited several earlier versions, the button
+reads **Open an earlier edited copy…** and lists each copy by when you edited it
+and when its AI version was made. Neither version is changed or removed, unless
+you choose a period under **Delete old versions and edit history after** (see
+[Library, Trash, and storage](#library-trash-and-storage)).
+
+If your typing can't be saved, for example because the same lecture was changed
+from the command line or another window, or the disk is full, the app asks what
+to do with your draft: **Save my draft as a file…** (anywhere outside the
+library), **Copy my draft**, **Discard my draft and reload** to show what is
+saved, or **Keep editing**. It asks as soon as a change made elsewhere stops the
+save, and whenever you switch lectures or versions, choose **Undo my edits**, or
+close the window with a draft that isn't saved. Nothing saved elsewhere is
+replaced.
+
 On **Original**, **Words**, or **Edited**, click a line to move the recording there. On
-**Transcript**, each passage starts with a small **▶ 12:34** link; on **Notes**,
-each heading has one under it; on **Summary**, a point starts with one when the
-app can tell where it was said. Click it to play the recording from there. The
-app finds where each heading's topic or summary point starts by the words they
-share with the recording, so a heading or point the recording doesn't clearly
-match gets no link of its own. Summary points that combine several parts of the
-recording often have none. From the keyboard, **Ctrl+Enter** plays from the
-line, passage, heading, or point the text cursor is in, and
-**Ctrl+Space** plays or pauses. The links stay in your edited copy, but
-**Copy all** and exports leave them out. For SRT subtitles, **Original**,
+**Transcript**, each passage starts with a small **▶ 12:34** link, and on **Notes**,
+each heading has one under it. Click it to play the recording from there. The
+app finds where each heading's topic starts by the words it shares with the
+recording, so a heading the recording doesn't clearly match gets no link of its
+own. **Summary** reads as prose and has no play links; links that an older
+edited copy of a summary kept are hidden but stay saved. From the keyboard,
+**Ctrl+Enter** plays from the line, passage, or heading the text cursor is in,
+and **Ctrl+Space** plays or pauses. The links stay in your edited copy, but
+**Copy all** and exports leave them out.
+
+### Equations in Notes and Summary
+
+Notes and summaries keep formulas as LaTeX between `\(` and `\)` (inline) or
+`\[` and `\]` (on their own line); `$$…$$` and `$x^2$` also work, but a price
+such as `$5` stays text. A Notes or Summary tab with a formula opens in **Read**,
+which typesets the formulas offline with the bundled KaTeX. Choose **Edit** (or
+press **Ctrl+E**, or right-click and choose **Edit text**) to change the text: the
+text box shows each formula's LaTeX exactly as saved, and switching back and
+forth without typing changes nothing. Saving rewrites only what you typed: the
+rest of the Markdown, including code, tables, line breaks and escapes, stays
+exactly as it was. An image in the Markdown shows as its Markdown text and is
+never loaded. A formula KaTeX can't read is shown as its source. Copying a
+selected formula in **Read** copies its LaTeX; **Copy all** and Markdown export
+keep the source. Text and JSON exports of an edited Notes or Summary copy hold the
+text as the app shows it, without Markdown's backslash escapes; an edited
+Transcript copy is exported exactly as saved. If the reading view can't start, the tab stays
+in the text box with your text unchanged. For SRT subtitles, **Original**,
 **Words**, and **Edited** use the source segment times. A generated **Transcript**
 has approximate timing for whole passages. Notes, summaries, and typed copies
 of AI documents have no subtitle timing.
@@ -112,10 +149,11 @@ above its text:
     shorter.
 - **Format** chooses the style of Notes: **Mostly prose**,
   **Mixed** (headings with short paragraphs), or **Mostly structured**
-  (headings with bullet points). The Summary's shape follows the recording's
-  length instead: a few sentences for a short clip, a handful of bullets for a
-  typical lecture, and short topic sections for a long one. **Write a summary**
-  makes a new summary.
+  (headings with bullet points). The Summary is prose whose length follows the
+  recording instead: a few sentences for a short clip, one paragraph for a
+  typical lecture, and two to four short paragraphs for a long one, with topic
+  headings only when the topics are clearly separate. **Write a summary** makes
+  a new summary; summaries you already have stay as they are.
 - **Lecture** keeps everything that was said. **Dictation** keeps only the
   correction when the speaker corrects themselves ("no, I mean…"). The switch
   sets the mode for new imports. To apply it to the selected recording, click
@@ -186,6 +224,20 @@ Dictation types what you say into a text field in another app.
    The **Dictation shortcut** (**Ctrl+Alt+Space** by default) uses your cleanup
    setting or the rule for the receiving app. The **Speech-only shortcut**
    (**Ctrl+Alt+Shift+Space**) skips AI cleanup and still applies custom words and snippets.
+   To change a shortcut, click its field (or press **Enter** on it) and press the
+   new combination; **Esc** cancels and **Backspace** turns the speech-only
+   shortcut off. The shortcuts pause while you choose, so the old one can't start
+   a recording, and a new one works at once. A combination Windows or another
+   app already uses, or one typing or navigation needs (such as **Ctrl+C**,
+   **Shift** or **Ctrl** with letters, numbers, Space, arrows, **Home**,
+   **End**, **Enter**, **Tab**, **Backspace**, **Delete** or **Insert** where
+   applicable, **Ctrl+Shift** with arrows, **Alt+Space**, **Alt+Tab**, **Win**
+   with arrows, **Esc**, **F12**, or **Ctrl+Alt**/**AltGr** combinations that
+   type a character on your keyboard layout), is refused with the reason and the
+   old shortcut stays. **Reset**, beside **Enable global shortcuts**, restores
+   both defaults.
+   Shortcuts, **Enable global shortcuts**, and the mode can change whenever no
+   take is running.
 3. Click into a text box in another app, press either shortcut, wait for
    **Recording**, and speak. In **Toggle** mode, press again to stop. In
    **Hold to talk**, release to stop or double-tap to keep recording, then
@@ -198,14 +250,23 @@ audio and applies the selected cleanup to the complete take.
 While a file is processing, use the speech-only shortcut to dictate. The
 regular shortcut and **Record a copy** are available after file processing ends.
 
-The text appears in that box after processing. If it doesn't, copy it from
-**Recovered text** in the dictation window. Automatic insertion skips password
+While you dictate, a small indicator near the bottom of the screen shows
+**Starting…**, then a red dot, **Recording**, the time and your microphone
+level, then **Transcribing…** and **Cleaning up…**, and **Inserted** once the
+text is typed. It never takes focus and never shows your words; clicks go to
+the window under it. Turn it off with **Show the recording indicator** under
+**Recording**.
+
+The text appears in that box after processing. If it doesn't, the indicator
+says **Not typed · saved in Recovered text**: copy it from **Recovered text** in
+the dictation window. Automatic insertion skips password
 fields and elevated apps. Use **Record a copy** to save a take to **Recovered
 text** for manual copying.
 
-Press **Esc** to cancel a take. While the global cancel shortcut is active,
-Audio Transcriber receives **Esc** even when you're in another app. With tray
-dictation off, closing the dictation window turns off the dictation shortcuts.
+Press **Esc** while starting or recording to cancel a take. During that time,
+Audio Transcriber receives **Esc** even when you're in another app; once
+recording stops, **Esc** goes to your active app as usual. With tray dictation
+off, closing the dictation window turns off the dictation shortcuts.
 
 ### Dictate from the tray
 
@@ -213,8 +274,8 @@ Turn on **Settings → Keep dictation running in the tray**. You can also choose
 **Keep running in tray** when prompted the first time you close the main window
 with **X**. With this setting on, the shortcuts turn on when Audio Transcriber
 starts. Closing the main window with **X** keeps background dictation and its
-speech model running. The microphone is closed between recordings, and a small
-indicator shows when a take is recording or processing.
+speech model running. The microphone is closed between recordings, and the
+recording indicator shows when a take is recording or processing.
 
 Right-click the tray icon for **Open Audio Transcriber**, **Dictation and
 recovered text…**, and **Record a copy**. To quit and release model memory,
@@ -293,6 +354,29 @@ folder out of `%LOCALAPPDATA%\audio-transcriber`.
   - **Temporary transcription audio → Clear**: removes audio prepared for
     paused or stopped transcriptions. Resuming prepares it again.
   - **Browser cache → Clear**: keeps your sign-ins.
+  - **Earlier versions and edit history** shows the space taken by earlier AI
+    versions of Transcript, Notes, and Summary, your edited copies, and earlier
+    revisions of your edits. It grows slowly (a lecture's history is usually far
+    smaller than its recording).
+  - **Delete old versions and edit history after**: **Never** (the default), 7,
+    14, 30, or 90 days. Choosing a period, or a shorter one, first asks you to
+    confirm and says how many items and how much space it removes now (on a large
+    library it shows **Working out what would be removed…** first); after that the
+    app checks at start-up and every hour, in the background, so the window stays
+    usable. It deletes, once older than
+    the period: AI versions that are not the one shown (by when they were made),
+    your edited copies of those versions (by your last edit, together with the
+    version, so **Open my edited copy** is no longer offered for them), and
+    earlier revisions of your edited copies and of **Edited**. A copy you edited
+    within the period keeps the AI version it is based on.
+    It always keeps the version each Transcript, Notes, and Summary shows and
+    your edited copy of it, the current **Edited** transcript (**Revision
+    history** then says older revisions were removed), any version that a kept
+    one was made from, recordings, Original, and everything else that isn't
+    history. It skips a lecture while a job is working on it, while an AI step
+    is paused or it isn't finished, and while it has unsaved typing, including a
+    lecture you start working on while the check runs, and it
+    leaves the Trash to its own 30 days. Deleted versions can't be restored.
 - When you import a video, the app keeps only its audio. To keep the whole
   video, turn on **Settings → Keep video when importing**.
 - **Settings → Model folder…** stores models on another drive.
@@ -337,6 +421,9 @@ above. It uses the same library.
 | AI cleanup is very slow | The status line says if the AI is using the CPU. Try **Settings → Storage… → Clear AI cache…**, then run it again. |
 | "Google Chrome was not found" | Install Chrome, or switch to Edge under **Settings → Browser for link imports**. |
 | "This lecture library is already open in another window" | Quit the other Audio Transcriber instance via **File → Exit** or **Quit Audio Transcriber** in the tray menu. |
+| "Another job is working on this lecture" or "this lecture is already being processed" | The command line (or the app) is transcribing it. Wait for that job to finish; if it was stopped, **Resume** is offered again. |
+| The app closed unexpectedly | **Help → Open log folder** opens a local log of starts, exits and errors. It holds no transcript text, titles or links, and nothing is sent anywhere. See [privacy](../PRIVACY.md#crash-and-error-log). |
+| Live dictation says its settings file is damaged | The settings it could read are in use, and the damaged file is kept as `settings.damaged-<time>.json` in the library's `dictation` folder. Your next change in the dictation window saves all current settings. |
 | Dictation doesn't type anything | Copy the text from **Recovered text**. Check the microphone in Windows settings if the level meter doesn't move. |
 | Dictation text has "um"s left in it | The AI's change was rejected (for example a number it changed), or the program's level is **Off** (see **Cleanup by program**). The status line shows the level used. |
 | Transcript misses or mishears words | Correct it by typing, or check the recording. |

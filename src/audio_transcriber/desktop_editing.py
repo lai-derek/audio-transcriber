@@ -60,7 +60,7 @@ class SegmentEditDialog(QDialog):
 
 
 class RevisionHistoryDialog(QDialog):
-    def __init__(self, records: list[EditRevision]) -> None:
+    def __init__(self, records: list[EditRevision], *, trimmed: bool = False) -> None:
         super().__init__()
         self.records = records
         self.setWindowTitle("Edited transcript history")
@@ -72,6 +72,13 @@ class RevisionHistoryDialog(QDialog):
                 "The library keeps the current version selected."
             )
         )
+        self.trimmed_note = QLabel(
+            "Older revisions were deleted by Settings → Storage → Delete old versions and "
+            "edit history after."
+        )
+        self.trimmed_note.setWordWrap(True)
+        self.trimmed_note.setVisible(trimmed)
+        layout.addWidget(self.trimmed_note)
         body = QHBoxLayout()
         self.list = QListWidget()
         self.list.setAccessibleName("Saved revisions")

@@ -11,6 +11,42 @@ import pytest
 STUB_DIR = Path(__file__).parent / ".stubs"
 
 
+@pytest.fixture(autouse=True)
+def text_box_instead_of_reading_view(monkeypatch):
+    """Notes and Summary open in the text box: Qt WebEngine is not started unless a test
+    asks for it, or AUDIO_TRANSCRIBER_TEST_WEBENGINE=1 runs the real reading view."""
+    if os.environ.get("AUDIO_TRANSCRIBER_TEST_WEBENGINE") != "1":
+        monkeypatch.setenv("AUDIO_TRANSCRIBER_NO_READING_VIEW", "1")
+
+
+@pytest.fixture(autouse=True)
+def no_unexpected_draft_dialog(monkeypatch):
+    """The dialog for a draft that cannot be saved would wait forever offscreen. Unless a
+    test answers it (or uses keep_editing_drafts), it keeps the draft ("stay") and the
+    test fails afterwards."""
+    asked: list[str] = []
+    expected: list[bool] = []
+    module = sys.modules.get("audio_transcriber.desktop_ui")
+    if module is not None:
+
+        def ask(self, message: str) -> str:
+            asked.append(message)
+            return "stay"
+
+        monkeypatch.setattr(module.LectureWindow, "_ask_about_draft", ask)
+    yield asked, expected
+    if asked and not expected:
+        pytest.fail(f"unexpected draft dialog: {asked}")
+
+
+@pytest.fixture
+def keep_editing_drafts(no_unexpected_draft_dialog):
+    """Answer every draft dialog with Keep editing; the messages asked, in order."""
+    asked, expected = no_unexpected_draft_dialog
+    expected.append(True)
+    return asked
+
+
 @pytest.fixture
 def tiny_desktop_models(monkeypatch):
     """Use empty synthetic weights for the desktop's manifest-size checks."""
