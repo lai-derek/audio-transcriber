@@ -395,3 +395,48 @@ def test_the_storage_dialog_counts_without_freezing_and_then_asks(app, open_wind
     assert len(asked) == 1 and "Nothing is old enough to delete now." in asked[0]
     assert dialog.history_choice.isEnabled()
     assert dialog.history_choice.currentText() == "Never" and window.history_days is None
+
+
+def test_every_earlier_edited_copy_can_be_opened_and_still_deleted(
+    app, open_window, library, clock, monkeypatch
+):
+    from audio_transcriber import desktop_ui
+
+    store = SessionStore(library)
+    make_lecture(store)
+    # Three regenerations, each edited before the next one came.
+    for number, age in ((1, 200), (2, 180), (3, 160)):
+        version(store, "formatted", f"v{number}", age, publish=True)
+        clock(age - 5)
+        copy(store, "formatted", f"My notes on version {number}.", f"v{number}")
+    version(store, "formatted", "v4", 140, publish=True)
+    window = open_window()
+    _select(window, "lec")
+    window._show_layer("Formatted")
+    window.show()
+    assert window.other_copy_button.text() == "Open an earlier edited copy…"
+    assert "You edited 3 earlier AI versions" in window.details.text()
+
+    offered: list[list[str]] = []
+
+    def pick(parent, title, label, items, current, editable):
+        offered.append(list(items))
+        return items[2], True  # The oldest copy.
+
+    monkeypatch.setattr(desktop_ui.QInputDialog, "getItem", pick)
+    window.other_copy_button.click()
+    assert len(offered[0]) == 3
+    assert all(
+        item.startswith("Edited ") and "on the AI version from" in item for item in offered[0]
+    )
+    assert "My notes on version 1." in window.transcript.toPlainText()
+    assert window.other_copy_button.text() == "Show the newer AI version"
+    window.other_copy_button.click()
+    assert "My notes on version" not in window.transcript.toPlainText()
+
+    # Deleting history after a period still removes all three, and the list goes.
+    window.history_days = 30
+    result = _prune(app, window)
+    assert edited_revisions(store, "lec", "formatted") == []
+    assert result.items == 6  # Three old versions and the three copies on them.
+    assert not window.other_copy_button.isVisibleTo(window)

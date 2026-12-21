@@ -4517,6 +4517,7 @@ class LectureWindow(QMainWindow):
             )
         mine = False
         other_copy = ""  # "earlier": a copy of an earlier AI version; "newer": showing it.
+        earlier_count = 0
         if session.status == "ready":
             self._offer_existing_layers(session)
             layer = self._layer()
@@ -4593,6 +4594,7 @@ class LectureWindow(QMainWindow):
                             based_on_revision=ai_revision,
                         )
                         other_copy = "earlier" if earlier else ""
+                    earlier_count = len(earlier)
                     if copy is not None:
                         # Copies typed over older summaries kept their play links; they
                         # stay saved but are not shown.
@@ -4613,6 +4615,10 @@ class LectureWindow(QMainWindow):
                         lines.append(
                             "You edited an earlier AI version of this; your edited copy is "
                             "kept. Open my edited copy shows it again."
+                            if earlier_count == 1
+                            else f"You edited {earlier_count} earlier AI versions of this; "
+                            "your edited copies are kept. Open an earlier edited copy… "
+                            "lists them."
                         )
                     if (
                         layer == "Summary"
@@ -4654,7 +4660,11 @@ class LectureWindow(QMainWindow):
         self.revert_button.setVisible(mine)
         self.showing_copy = mine
         self.other_copy_button.setText(
-            "Show the newer AI version" if other_copy == "newer" else "Open my edited copy"
+            "Show the newer AI version"
+            if other_copy == "newer"
+            else "Open an earlier edited copy…"
+            if other_copy == "earlier" and earlier_count > 1
+            else "Open my edited copy"
         )
         self.other_copy_button.setVisible(bool(other_copy))
         self.details.setText("\n".join(lines))
@@ -5007,7 +5017,8 @@ class LectureWindow(QMainWindow):
         self, session_id: str, layer: str, ai_revision: str | None
     ) -> dict[str, UserText]:
         """Edited copies typed on other AI versions of the same kind (cleanup level and
-        recording type, or notes or summary style) as the one shown, by AI revision."""
+        recording type, or notes or summary style) as the one shown, by AI revision,
+        the most recently edited first."""
         stored = USER_COPIES[layer]
         try:
             edited = [
@@ -5039,9 +5050,31 @@ class LectureWindow(QMainWindow):
                 continue
             if copy is not None:
                 found[revision] = copy
-        # The most recently edited copy is the one offered.
         newest = sorted(found.values(), key=lambda copy: copy.created_at, reverse=True)
-        return {copy.based_on_revision or "": copy for copy in newest[:1]}
+        return {copy.based_on_revision or "": copy for copy in newest}
+
+    def _pick_copy(self, earlier: dict[str, UserText]) -> str | None:
+        """Which earlier edited copy to open: each by when it was edited and when the AI
+        version it was typed on was made."""
+        session_id, layer = self.rendered or ("", "")
+        try:
+            made = {
+                r.revision_id: r.created_at
+                for r in saved_results(self.store, session_id, USER_COPIES.get(layer, ""))
+            }
+        except CleanupError, OSError, ValueError, TypeError, KeyError:
+            made = {}
+        labels = [
+            f"Edited {short_date(copy.created_at)}, on the AI version from "
+            f"{short_date(made[revision]) if made.get(revision) else 'an unknown date'}"
+            for revision, copy in earlier.items()
+        ]
+        label, accepted = QInputDialog.getItem(
+            self, "Open an earlier edited copy", "Your edited copies:", labels, 0, False
+        )
+        if not accepted or label not in labels:
+            return None
+        return list(earlier)[labels.index(label)]
 
     def switch_edited_copy(self) -> None:
         """Open the edited copy of an earlier AI version, or go back to the newer one."""
@@ -5058,7 +5091,10 @@ class LectureWindow(QMainWindow):
             earlier = self._earlier_copies(session_id, layer, info.get("revision_id"))
             if not earlier:
                 return
-            self.opened_copy[key] = next(iter(earlier))
+            chosen = next(iter(earlier)) if len(earlier) == 1 else self._pick_copy(earlier)
+            if chosen is None:
+                return
+            self.opened_copy[key] = chosen
         self.rendered_key = None
         self.show_selected()
 
