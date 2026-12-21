@@ -83,8 +83,14 @@ def current_revision(store: SessionStore, session_id: str) -> str | None:
 
 
 def load_revision(
-    store: SessionStore, session_id: str, revision: str | None = None
+    store: SessionStore,
+    session_id: str,
+    revision: str | None = None,
+    *,
+    bases: dict[str, tuple[str, Transcript]] | None = None,
 ) -> EditRevision:
+    """One published revision, checked against the transcript it edits. `bases` lets a
+    walk over many revisions read and hash each base transcript once."""
     revision = revision or current_revision(store, session_id)
     if revision is None:
         raise FileNotFoundError("No Edited version exists; edit a Raw or Balanced segment first.")
@@ -105,14 +111,18 @@ def load_revision(
     if layer not in ("raw", "balanced"):
         raise EditError("Invalid edit source layer")
     base_path = store.session_dir(session_id) / f"{layer}-transcript.json"
-    if sha256_file(base_path) != value["base_sha256"]:
+    known = bases.get(layer) if bases is not None else None
+    base_sha256 = known[0] if known is not None else sha256_file(base_path)
+    if base_sha256 != value["base_sha256"]:
         raise EditError("The original transcript changed; edited version cannot be verified")
+    base = known[1] if known is not None else store.load_transcript(session_id, layer)
+    if bases is not None:
+        bases[layer] = (base_sha256, base)
     transcript = Transcript(
         tuple(Segment(**segment) for segment in value["segments"]),
         InferenceProvenance(**value["provenance"]),
         value["created_at"],
     )
-    base = store.load_transcript(session_id, layer)
     if not isinstance(transcript.created_at, str) or any(
         not isinstance(s.text, str) or not isinstance(s.uncertain, bool)
         for s in transcript.segments
@@ -146,9 +156,15 @@ def trimmed_at(store: SessionStore, session_id: str) -> str | None:
     return revision if isinstance(revision, str) and REVISION.fullmatch(revision) else ""
 
 
-def edit_history(store: SessionStore, session_id: str) -> tuple[list[EditRevision], bool]:
+def edit_history(
+    store: SessionStore,
+    session_id: str,
+    *,
+    bases: dict[str, tuple[str, Transcript]] | None = None,
+) -> tuple[list[EditRevision], bool]:
     """The published revision chain, newest first, and whether older revisions were
     deleted. Uncommitted orphan files are ignored."""
+    bases = {} if bases is None else bases  # Each base transcript is read once.
     result: list[EditRevision] = []
     trimmed = trimmed_at(store, session_id)
     revision = current_revision(store, session_id)
@@ -160,7 +176,7 @@ def edit_history(store: SessionStore, session_id: str) -> tuple[list[EditRevisio
             raise EditError("Edit revision history contains a cycle")
         seen.add(revision)
         try:
-            record = load_revision(store, session_id, revision)
+            record = load_revision(store, session_id, revision, bases=bases)
         except FileNotFoundError:
             if result and trimmed is not None:
                 return result, True  # Removed, and the record of where is damaged.

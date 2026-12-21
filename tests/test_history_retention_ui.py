@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 
 import pytest
 
@@ -93,6 +94,23 @@ def _storage_dialog(window: LectureWindow, monkeypatch) -> desktop_storage.Stora
     return shown[0]
 
 
+def _finish(app, window: LectureWindow, dialog=None, timeout: float = 30.0) -> None:
+    """Let the history pass (and the dialog's count) running off the window's thread
+    finish and report back."""
+    deadline = time.monotonic() + timeout
+    while window.history_pass is not None or (dialog is not None and dialog.history_plan):
+        assert time.monotonic() < deadline, "the history pass did not finish"
+        app.processEvents()
+        time.sleep(0.002)
+    app.processEvents()
+
+
+def _prune(app, window: LectureWindow):
+    window.prune_history()
+    _finish(app, window)
+    return window.history_result
+
+
 def _answer(monkeypatch, answer: QMessageBox.StandardButton) -> list[str]:
     asked: list[str] = []
 
@@ -118,7 +136,7 @@ def test_existing_libraries_default_to_never(open_window, library, clock):
 
 
 def test_choosing_a_period_confirms_the_count_then_deletes_exactly_that(
-    open_window, library, clock, monkeypatch
+    app, open_window, library, clock, monkeypatch
 ):
     store = SessionStore(library)
     _notes_with_an_older_copy(store, clock)
@@ -136,12 +154,14 @@ def test_choosing_a_period_confirms_the_count_then_deletes_exactly_that(
     # No: nothing changes and the setting stays Never.
     asked = _answer(monkeypatch, QMessageBox.StandardButton.No)
     dialog.history_choice.setCurrentIndex(dialog.history_choice.findData(30))
+    _finish(app, window, dialog)
     assert len(asked) == 1 and dialog.history_choice.currentText() == "Never"
     assert window.history_days is None and plan_cleanup(store, 30).items == plan.items
 
     asked = _answer(monkeypatch, QMessageBox.StandardButton.Yes)
     before = history_size(store)
     dialog.history_choice.setCurrentIndex(dialog.history_choice.findData(30))
+    _finish(app, window, dialog)
     expected = f"{plan.items} saved versions and revisions ({storage_size(plan.size_bytes)})"
     assert len(asked) == 1 and expected in asked[0]
     assert "Always kept" in asked[0]
@@ -155,14 +175,17 @@ def test_choosing_a_period_confirms_the_count_then_deletes_exactly_that(
     # A longer period deletes less: no question. A shorter one asks again.
     asked.clear()
     dialog.history_choice.setCurrentIndex(dialog.history_choice.findData(90))
+    _finish(app, window, dialog)
     assert asked == [] and window.history_days == 90
     dialog.history_choice.setCurrentIndex(dialog.history_choice.findData(7))
+    _finish(app, window, dialog)
     assert len(asked) == 1 and "Nothing is old enough to delete now." in asked[0]
     dialog.history_choice.setCurrentIndex(0)
+    _finish(app, window, dialog)
     assert window.history_days is None
 
 
-def test_a_saved_period_runs_at_start_up(open_window, library, clock):
+def test_a_saved_period_runs_at_start_up(app, open_window, library, clock):
     store = SessionStore(library)
     _notes_with_an_older_copy(store, clock)
     library.joinpath("desktop-settings.json").write_text(
@@ -170,13 +193,14 @@ def test_a_saved_period_runs_at_start_up(open_window, library, clock):
     )
     window = open_window()
     assert window.history_days == 14
+    _finish(app, window)  # It runs off the window's thread.
     assert {r.revision_id for r in saved_results(store, "lec", "formatted")} == {"second"}
     assert window.history_prune_timer.isActive()
     assert window.history_prune_timer.interval() == 60 * 60 * 1000
 
 
 @pytest.mark.parametrize("opened", [False, True])
-def test_open_my_edited_copy_after_its_copy_was_deleted(open_window, library, clock, opened):
+def test_open_my_edited_copy_after_its_copy_was_deleted(app, open_window, library, clock, opened):
     store = SessionStore(library)
     _notes_with_an_older_copy(store, clock)
     window = open_window()
@@ -190,7 +214,7 @@ def test_open_my_edited_copy_after_its_copy_was_deleted(open_window, library, cl
         assert "My notes on the first version." in window.transcript.toPlainText()
 
     window.history_days = 30
-    result = window.prune_history()
+    result = _prune(app, window)
 
     assert result.items == 2
     assert edited_revisions(store, "lec", "formatted") == []
@@ -203,14 +227,14 @@ def test_open_my_edited_copy_after_its_copy_was_deleted(open_window, library, cl
     assert "Could not" not in window.status.text()
 
 
-def test_undo_my_edits_after_pruning(open_window, library, clock):
+def test_undo_my_edits_after_pruning(app, open_window, library, clock):
     store = SessionStore(library)
     _notes_with_an_older_copy(store, clock)
     clock(100)
     copy(store, "formatted", "My notes on the second version.", "second")
     window = open_window()
     window.history_days = 30
-    assert window.prune_history().items == 2
+    assert _prune(app, window).items == 2
     _select(window, "lec")
     window._show_layer("Formatted")
     assert window.showing_copy
@@ -221,7 +245,7 @@ def test_undo_my_edits_after_pruning(open_window, library, clock):
 
 
 def test_revision_history_says_older_revisions_were_removed(
-    open_window, library, clock, monkeypatch
+    app, open_window, library, clock, monkeypatch
 ):
     store = SessionStore(library)
     make_lecture(store)
@@ -241,7 +265,7 @@ def test_revision_history_says_older_revisions_were_removed(
     assert len(shown[0].records) == 3 and shown[0].trimmed_note.isHidden()
 
     window.history_days = 7
-    window.prune_history()
+    _prune(app, window)
     window.show_history()
 
     assert [r.revision for r in shown[1].records] == [third]
@@ -249,3 +273,125 @@ def test_revision_history_says_older_revisions_were_removed(
     assert "Could not" not in window.status.text()
     shown[1].show_revision(0)
     assert "Edit three." in shown[1].preview.toPlainText()
+
+
+# -- the pass runs off the window's thread --------------------------------------------
+
+
+def _slow(monkeypatch, seconds: float, calls: list[str]):
+    """A pass that takes `seconds`, stopping early when asked, as a big library would."""
+    from audio_transcriber import desktop_history
+    from audio_transcriber.retention import Cleanup
+
+    running = [0]
+
+    def work(store, days, skip, *, guard):
+        running[0] += 1
+        calls.append(f"start {running[0]}")
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline and not guard.stopped:
+            time.sleep(0.01)
+        running[0] -= 1
+        return Cleanup()
+
+    monkeypatch.setattr(desktop_history, "clean_history", work)
+    monkeypatch.setattr(desktop_history, "plan_cleanup", work)
+
+
+def test_a_slow_pass_leaves_the_window_responsive(app, open_window, monkeypatch):
+    from PySide6.QtCore import QTimer
+
+    calls: list[str] = []
+    _slow(monkeypatch, 1.0, calls)
+    window = open_window()
+    window.history_days = 30
+    started = time.monotonic()
+    window.prune_history()
+    assert time.monotonic() - started < 0.2  # It returned at once.
+    ticks: list[bool] = []
+    QTimer.singleShot(20, lambda: ticks.append(window.history_pass is not None))
+    deadline = time.monotonic() + 0.5
+    while not ticks and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.002)
+    assert ticks == [True]  # The window handled events while the pass ran.
+    _finish(app, window)
+    assert calls == ["start 1"]
+
+
+def test_only_one_pass_runs_and_a_new_setting_gets_a_pass_of_its_own(app, open_window, monkeypatch):
+    calls: list[str] = []
+    _slow(monkeypatch, 0.3, calls)
+    window = open_window()
+    window.history_days = 30
+    window.prune_history()
+    first = window.history_pass
+    results = []
+    window.set_history_days(14, results.append)  # While the first pass runs.
+    window.prune_history()
+    assert window.history_pass is first
+    _finish(app, window)
+    assert calls == ["start 1", "start 1"]  # One after the other, never two at once.
+    assert len(results) == 1  # Told once the pass with the new period has finished.
+
+
+def test_closing_during_a_pass_stops_it_within_a_second(app, open_window, monkeypatch):
+    calls: list[str] = []
+    _slow(monkeypatch, 30.0, calls)
+    window = open_window()
+    window.history_days = 30
+    window.prune_history()
+    work = window.history_pass
+    started = time.monotonic()
+    window.close()
+    assert time.monotonic() - started < 1.5
+    assert work is not None and not work.running
+
+
+def test_a_lecture_used_during_a_pass_is_left_alone(app, open_window, library, clock, monkeypatch):
+    import threading
+
+    from audio_transcriber import retention
+
+    store = SessionStore(library)
+    for session_id in ("lec", "lec2"):
+        make_lecture(store, session_id)
+        version(store, "formatted", "first", 200, session_id=session_id)
+        version(store, "formatted", "second", 120, publish=True, session_id=session_id)
+    reached, release = threading.Event(), threading.Event()
+    original = retention._plan_lecture
+
+    def planned(store, session_id, directory, cutoff, guard=None):
+        if session_id == "lec":
+            reached.set()
+            release.wait(10)
+        return original(store, session_id, directory, cutoff, guard)
+
+    monkeypatch.setattr(retention, "_plan_lecture", planned)
+    window = open_window()
+    window.history_days = 30
+    window.prune_history()
+    assert reached.wait(10)
+    window._claim_from_history("lec2")  # The student starts using it mid-pass.
+    release.set()
+    _finish(app, window)
+    assert {r.revision_id for r in saved_results(store, "lec", "formatted")} == {"second"}
+    assert {r.revision_id for r in saved_results(store, "lec2", "formatted")} == {
+        "first",
+        "second",
+    }
+
+
+def test_the_storage_dialog_counts_without_freezing_and_then_asks(app, open_window, monkeypatch):
+    calls: list[str] = []
+    _slow(monkeypatch, 0.3, calls)
+    window = open_window()
+    dialog = _storage_dialog(window, monkeypatch)
+    asked = _answer(monkeypatch, QMessageBox.StandardButton.No)
+    dialog.history_choice.setCurrentIndex(dialog.history_choice.findData(30))
+    assert dialog.status.text() == "Working out what would be removed…"
+    assert not dialog.history_choice.isEnabled() and asked == []
+    _finish(app, window, dialog)
+    assert len(asked) == 1 and "Nothing is old enough to delete now." in asked[0]
+    assert dialog.history_choice.isEnabled()
+    assert dialog.history_choice.currentText() == "Never" and window.history_days is None

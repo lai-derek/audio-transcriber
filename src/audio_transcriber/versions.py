@@ -140,6 +140,14 @@ def _prompt_versions() -> dict[str, str]:
     return {"ai": CLEANUP, "formatted": FORMAT, "summary": SUMMARY}
 
 
+def _data_hash(hashes: dict[Path, str | None], path: Path, data: bytes) -> str:
+    """The SHA-256 of `data` read from `path`, remembered in `hashes`."""
+    known = hashes.get(path)
+    if known is None:
+        known = hashes[path] = hashlib.sha256(data).hexdigest()
+    return known
+
+
 def _hash_or_none(path: Path) -> str | None:
     try:
         return sha256_file(path)
@@ -176,8 +184,15 @@ def _usable_info(revision_id: str, value: dict[str, Any]) -> dict[str, Any]:
     return info
 
 
-def saved_results(store: SessionStore, session_id: str, layer: str) -> list[SavedResult]:
-    """Every kept result for one layer, newest first."""
+def saved_results(
+    store: SessionStore,
+    session_id: str,
+    layer: str,
+    *,
+    hashes: dict[Path, str | None] | None = None,
+) -> list[SavedResult]:
+    """Every kept result for one layer, newest first. `hashes` lets several calls (one
+    per layer) hash each file once: SHA-256 by path, filled in as files are hashed."""
     directory = store.session_dir(session_id)
     history = history_dir(store, session_id, layer)
     if not history.is_dir():
@@ -186,13 +201,14 @@ def saved_results(store: SessionStore, session_id: str, layer: str) -> list[Save
     prompt = _prompt_versions()[layer]
     # Results made before source_revision_id was recorded: match the AI file by hash.
     ai_by_hash: dict[str, str] = {}
-    source_hashes: dict[Path, str | None] = {}
+    source_hashes: dict[Path, str | None] = {} if hashes is None else hashes
     if layer != "ai":
         ai_history = directory / HISTORY["ai"]
         if ai_history.is_dir():
             for ai_path in ai_history.glob("*.json"):
-                ai_hash = _hash_or_none(ai_path)
-                source_hashes[ai_path] = ai_hash
+                if ai_path not in source_hashes:
+                    source_hashes[ai_path] = _hash_or_none(ai_path)
+                ai_hash = source_hashes[ai_path]
                 if ai_hash is not None and SAFE_ID.fullmatch(ai_path.stem):
                     ai_by_hash[ai_hash] = ai_path.stem
     results = []
@@ -227,7 +243,7 @@ def saved_results(store: SessionStore, session_id: str, layer: str) -> list[Save
                 source_revision_id=source_revision,
                 prompt_version=info.get("prompt_version", ""),
                 created_at=info.get("created_at", ""),
-                is_current=hashlib.sha256(data).hexdigest() == current_hash,
+                is_current=_data_hash(source_hashes, path, data) == current_hash,
                 current_prompt=info.get("prompt_version") == prompt,
                 source_available=source_hashes[source_file] == source_hash,
                 model=value["provenance"]["model"],

@@ -19,12 +19,17 @@ An index is updated, atomically, before the files it named are removed (`<layer>
 before the copies it lists, `edits/trimmed.json` before the revisions below it), so a
 crash leaves files nothing points to, which the next run deletes. A file Windows will
 not let go of now is tried again on the next run.
+
+The app runs a pass off its window's thread with a PassGuard: the window can claim a
+lecture the student starts using (it is then skipped, or the window waits the moment
+it takes to finish that lecture), and stop the pass between lectures when it closes.
 """
 
 from __future__ import annotations
 
 import json
 import stat
+import threading
 from collections.abc import Iterable, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass, field
@@ -66,6 +71,46 @@ class Cleanup:
     size_bytes: int = 0
     failed: int = 0  # Could not be removed now; tried again on the next run.
     lectures: frozenset[str] = frozenset()  # Lectures with something removed.
+
+
+class PassGuard:
+    """Shared by the window (claim, stop) and the thread running a pass (enter, leave)."""
+
+    def __init__(self, skip: Iterable[str] = ()) -> None:
+        self._skip = set(skip)
+        self._current: str | None = None
+        self._changed = threading.Condition()
+        self._stop = threading.Event()
+
+    @property
+    def stopped(self) -> bool:
+        return self._stop.is_set()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def claim(self, session_id: str, timeout: float = 2.0) -> bool:
+        """Keep the pass away from `session_id` from now on. If it is working on that
+        lecture now, wait until it is done (True), or give up after `timeout` (False)."""
+        with self._changed:
+            self._skip.add(session_id)
+            return self._changed.wait_for(lambda: self._current != session_id, timeout)
+
+    def enter(self, session_id: str) -> bool:
+        with self._changed:
+            if self._stop.is_set() or session_id in self._skip:
+                return False
+            self._current = session_id
+            return True
+
+    def leave(self) -> None:
+        with self._changed:
+            self._current = None
+            self._changed.notify_all()
+
+
+class _Stopped(Exception):
+    """The pass was stopped before it changed the lecture it was planning."""
 
 
 @dataclass
@@ -167,9 +212,11 @@ def _plan_layer(
     cutoff: datetime,
     required: dict[str, set[str]],
     plan: _Plan,
+    hashes: dict[Path, str | None],
 ) -> None:
     """Add one layer's old versions and copies to `plan`; raises when the layer cannot
-    be read safely (nothing of it is planned then)."""
+    be read safely (nothing of it is planned then). `hashes` is shared by the layers of
+    one lecture so each file is hashed once."""
     history = directory / HISTORY[layer]
     index = directory / f"{layer}-user.json"
     copies = directory / f"{layer}-user-history"
@@ -184,7 +231,7 @@ def _plan_layer(
             raise ValueError("unreadable current version")
         current_revision = info.get("revision_id")
         _add_source(required, info.get("source_layer"), info.get("source_revision_id"))
-    results = {r.revision_id: r for r in saved_results(store, session_id, layer)}
+    results = {r.revision_id: r for r in saved_results(store, session_id, layer, hashes=hashes)}
     current = {r for r, result in results.items() if result.is_current or r == current_revision}
     heads: dict[str, str] = {}  # AI revision: the active copy over it
     edited: dict[str, str] = {}  # copy: its last edit
@@ -254,7 +301,7 @@ def _plan_edits(
     edits = directory / "edits"
     if _linked(edits) or not edits.is_dir():
         return
-    chain, _ = edit_history(store, session_id)
+    chain, _ = edit_history(store, session_id, bases={})  # Each base is read once.
     revisions = [record.revision for record in chain]
     # Keep everything down to the last revision that is not old (the current one always).
     last_kept = 0
@@ -285,17 +332,26 @@ def _plan_edits(
             plan.files.append(path)
 
 
-def _plan_lecture(store: SessionStore, session_id: str, directory: Path, cutoff: datetime) -> _Plan:
+def _plan_lecture(
+    store: SessionStore,
+    session_id: str,
+    directory: Path,
+    cutoff: datetime,
+    guard: PassGuard | None = None,
+) -> _Plan:
     plan = _Plan()
     required: dict[str, set[str]] = {"ai": set(), "edited": set()}
+    hashes: dict[Path, str | None] = {}
     known = True
     # Notes and Summary first: the AI versions they were made from are kept.
     for layer in ("formatted", "summary", "ai"):
+        if guard is not None and guard.stopped:
+            raise _Stopped
         if layer == "ai" and not known:
             return plan
         layer_plan = _Plan()
         try:
-            _plan_layer(store, session_id, directory, layer, cutoff, required, layer_plan)
+            _plan_layer(store, session_id, directory, layer, cutoff, required, layer_plan, hashes)
         except _DAMAGED:
             known = False  # What this layer was made from is not known: keep its sources.
             continue
@@ -303,6 +359,8 @@ def _plan_lecture(store: SessionStore, session_id: str, directory: Path, cutoff:
         plan.copies.update(layer_plan.copies)
     if not known:
         return plan
+    if guard is not None and guard.stopped:
+        raise _Stopped
     edits_plan = _Plan()
     try:
         _plan_edits(store, session_id, directory, cutoff, required["edited"], edits_plan)
@@ -325,16 +383,31 @@ def _size(path: Path) -> int:
 
 
 def plan_cleanup(
-    store: SessionStore, days: int, skip: Iterable[str] = (), now: datetime | None = None
+    store: SessionStore,
+    days: int,
+    skip: Iterable[str] = (),
+    now: datetime | None = None,
+    guard: PassGuard | None = None,
 ) -> Cleanup:
-    """What clean_history would delete now, without changing anything."""
+    """What clean_history would delete now, without changing anything. A stopped
+    `guard` ends the count early."""
     cutoff = _cutoff(days, now)
     items = size = 0
     lectures = set()
     for session_id, directory in _lectures(store, skip):
-        if lecture_job_holder(directory) is not None:
+        if guard is not None and not guard.enter(session_id):
+            if guard.stopped:
+                break
             continue
-        files = _plan_lecture(store, session_id, directory, cutoff).files
+        try:
+            if lecture_job_holder(directory) is not None:
+                continue
+            files = _plan_lecture(store, session_id, directory, cutoff, guard).files
+        except _Stopped:
+            break
+        finally:
+            if guard is not None:
+                guard.leave()
         if files:
             lectures.add(session_id)
         items += len(files)
@@ -343,20 +416,29 @@ def plan_cleanup(
 
 
 def clean_history(
-    store: SessionStore, days: int, skip: Iterable[str] = (), now: datetime | None = None
+    store: SessionStore,
+    days: int,
+    skip: Iterable[str] = (),
+    now: datetime | None = None,
+    guard: PassGuard | None = None,
 ) -> Cleanup:
-    """Delete history older than `days` from every lecture (see the module notes)."""
+    """Delete history older than `days` from every lecture (see the module notes). A
+    `guard` can keep lectures out while the pass runs, and stop it between lectures."""
     cutoff = _cutoff(days, now)
     items = size = failed = 0
     lectures = set()
     for session_id, directory in _lectures(store, skip):
+        if guard is not None and not guard.enter(session_id):
+            if guard.stopped:
+                break
+            continue
         edits = directory / "edits"
         try:
             with ExitStack() as held:
                 held.enter_context(lecture_job(directory))
                 if edits.is_dir() and not _linked(edits):
                     held.enter_context(edit_lock(edits))
-                plan = _plan_lecture(store, session_id, directory, cutoff)
+                plan = _plan_lecture(store, session_id, directory, cutoff, guard)
                 files = list(plan.files)
                 for layer, gone in plan.copies.items():
                     try:
@@ -384,4 +466,9 @@ def clean_history(
                     lectures.add(session_id)
         except LectureBusy, EditError, OSError:
             continue  # Busy or unavailable now; tried again on the next run.
+        except _Stopped:
+            break  # Nothing of this lecture was changed yet.
+        finally:
+            if guard is not None:
+                guard.leave()
     return Cleanup(items, size, failed, frozenset(lectures))

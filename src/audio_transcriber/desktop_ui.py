@@ -86,6 +86,7 @@ from .ai_cleanup import DEFAULT_MODEL, CleanupError, remove_cache_tree
 from .config import PROCESSING_DEFAULTS
 from .desktop_dictation import DictationWindow, set_saved_model
 from .desktop_editing import RevisionHistoryDialog, SegmentEditDialog
+from .desktop_history import HistoryPass
 from .desktop_link_import import LinkImportDialog, ask_for_link
 from .desktop_log import describe_exception, log_folder
 from .desktop_log import event as log_event
@@ -178,7 +179,7 @@ from .media import resolve_ffmpeg
 from .models import Segment, Session
 from .pipeline import RESUMABLE_STATUSES
 from .reclaim import folder_bytes, model_folders, remove_model
-from .retention import Cleanup, clean_history, parse_days
+from .retention import Cleanup, parse_days
 from .storage import (
     SAFE_ID,
     SessionStore,
@@ -636,6 +637,11 @@ class LectureWindow(QMainWindow):
         # Settings → Storage: delete old versions and edit history after this many days.
         # None (Never) unless the student chose a period.
         self.history_days = parse_days(settings.get("history_days", ""))
+        # The pass that deletes them runs off this thread (desktop_history).
+        self.history_pass: HistoryPass | None = None
+        self.history_result: Cleanup | None = None  # The last pass's, for tests and status.
+        self._history_again = False
+        self._history_callbacks: list[Callable[[Cleanup], None]] = []
         self.setup_dialog: ModelDialog | None = None
         # Settings → AI features. Off: no AI steps, the AI model is neither loaded nor
         # downloaded, and earlier AI results stay readable.
@@ -1495,19 +1501,50 @@ class LectureWindow(QMainWindow):
             dictation._refresh_history()
         return removed
 
-    def prune_history(self) -> Cleanup:
+    def prune_history(self, done: Callable[[Cleanup], None] | None = None) -> None:
         """Delete saved AI versions and edit history older than the Storage setting
-        (Never by default). Lectures a job or an unsaved draft uses are left alone."""
-        if self.history_days is None:
-            return Cleanup()
-        try:
-            result = clean_history(self.store, self.history_days, self._history_skip())
-        except OSError:
-            return Cleanup()  # Tried again within the hour.
+        (Never by default), off this thread. Lectures a job or an unsaved draft uses are
+        left alone. `done` gets the result; a pass already running is followed by one
+        more, so a new setting always takes effect."""
+        if done is not None:
+            self._history_callbacks.append(done)
+        if self.history_days is None or self.exiting:
+            if self.history_pass is None:
+                self._history_finished(None)  # Nothing to delete; tell whoever asked.
+            return
+        if self.history_pass is not None:
+            self._history_again = True
+            return
+        work = HistoryPass(self.store, self.history_days, self._history_skip(), parent=self)
+        work.finished.connect(self._history_finished)
+        self.history_pass = work
+        work.start()
+
+    def _history_finished(self, result: Cleanup | None) -> None:
+        work, self.history_pass = self.history_pass, None
+        if work is not None:
+            work.deleteLater()
+        result = result or Cleanup()
+        self.history_result = result
         if self.rendered is not None and self.rendered[0] in result.lectures and not self.dirty:
             self.rendered_key = None  # An edited copy it offered may be gone.
             self.show_selected()
-        return result
+        if self._history_again and not self.exiting:
+            self._history_again = False
+            self.prune_history()  # Callbacks wait for the pass with the newest setting.
+            return
+        callbacks, self._history_callbacks = self._history_callbacks, []
+        for callback in callbacks:
+            callback(result)
+
+    def _claim_from_history(self, session_id: str | None) -> None:
+        """The student is now using this lecture: a running pass leaves it alone."""
+        if session_id and self.history_pass is not None:
+            self.history_pass.claim(session_id)
+
+    def _stop_history(self) -> None:
+        if self.history_pass is not None:
+            self.history_pass.stop()  # Waits about a second at most.
 
     def _history_skip(self) -> set[str]:
         busy = self._lectures_in_use()
@@ -1515,11 +1552,14 @@ class LectureWindow(QMainWindow):
             busy.add(self.rendered[0])
         return busy
 
-    def set_history_days(self, days: int | None) -> Cleanup:
-        """Settings → Storage: save the period, then delete what is older than it now."""
+    def set_history_days(
+        self, days: int | None, done: Callable[[Cleanup], None] | None = None
+    ) -> None:
+        """Settings → Storage: save the period, then delete what is older than it now;
+        `done` gets what was deleted."""
         self.history_days = days
         self._save_settings()
-        return self.prune_history()
+        self.prune_history(done)
 
     @property
     def processing(self) -> bool:
@@ -3497,6 +3537,7 @@ class LectureWindow(QMainWindow):
             jobs.mkdir(parents=True, exist_ok=True)
         except OSError:
             return
+        self._claim_from_history(session_id)
         self.bg_job = (session_id, arguments)
         self.bg_superseded = False
         self.bg_stop = jobs / f"{uuid.uuid4().hex}.stop"
@@ -3684,6 +3725,7 @@ class LectureWindow(QMainWindow):
         )
         self.progress.setFormat(self.ai_stage or self.speech_stage)
         self.progress.setRange(0, 0)
+        self._claim_from_history(self.active_id)
         self._job_active = True
         self.timer.start()
         self._buttons()
@@ -4699,6 +4741,8 @@ class LectureWindow(QMainWindow):
             # Any change the app did not make itself is an edit. Qt's own "modified" flag
             # is not used: replacing the whole text in one step (accessibility tools) clears it
             # after this signal.
+            if not self.dirty and self.rendered is not None:
+                self._claim_from_history(self.rendered[0])
             self.dirty = True
             self.saved_label.setText("Saving…")
             self.save_timer.start()
@@ -5440,6 +5484,7 @@ class LectureWindow(QMainWindow):
                     self.popout_window.close()
                 finally:
                     self._closing_popout = False
+            self._stop_history()  # Between lectures; nothing is left half removed.
             # Exiting unloads every model: the model process ends with the app.
             self.background.clear()
             self.pause_background()

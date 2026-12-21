@@ -553,3 +553,48 @@ def test_history_size_counts_only_history(store):
     path = version(store, "summary", "current", 1, publish=True)
     assert history_size(store) == path.stat().st_size
     assert os.path.getsize(directory / "original.wav") > 0
+
+
+def test_a_claim_waits_for_the_lecture_the_pass_is_on_and_keeps_it_out_after():
+    import threading
+    import time
+
+    guard = retention.PassGuard(skip={"busy"})
+    assert not guard.enter("busy")
+    assert guard.enter("lec")
+    finished: list[float] = []
+    started = time.monotonic()
+    claimer = threading.Thread(target=lambda: finished.append(guard.claim("lec")))
+    claimer.start()
+    time.sleep(0.2)
+    assert not finished  # Still waiting: the pass is changing that lecture now.
+    guard.leave()
+    claimer.join(2)
+    assert finished == [True] and time.monotonic() - started >= 0.2
+    assert not guard.enter("lec")  # Claimed: the rest of the pass leaves it alone.
+    assert guard.enter("other")
+    guard.leave()
+    guard.stop()
+    assert not guard.enter("other2") and guard.stopped
+
+
+def test_a_stopped_pass_changes_no_more_lectures(store, clock):
+    for session_id in ("lec", "lec2"):
+        make_lecture(store, session_id)
+        version(store, "formatted", "first", 200, session_id=session_id)
+        version(store, "formatted", "second", 120, publish=True, session_id=session_id)
+    guard = retention.PassGuard()
+    original = retention._plan_lecture
+
+    def plan_then_stop(store, session_id, directory, cutoff, guard=None):
+        plan = original(store, session_id, directory, cutoff, guard)
+        guard.stop()  # Asked to stop once the first lecture was planned.
+        return plan
+
+    retention._plan_lecture = plan_then_stop
+    try:
+        result = clean_history(store, 30, guard=guard)
+    finally:
+        retention._plan_lecture = original
+    assert result.lectures == {"lec"}
+    assert revisions(store, "formatted", "lec2") == {"first", "second"}
