@@ -337,10 +337,8 @@ the app starts or during its hourly check. To change that, choose 7, 30, or 90
 days or **Never** under **Delete after** in the dictation window. **Clear
 history…** deletes every take. Deleted takes can't be restored.
 
-When you update from 0.5.0 or earlier, takes older than 30 days are deleted the first time the
-app opens, before you can change the setting. To keep them, copy their text from
-**Recovered text** before updating, or quit the app and copy the `dictation`
-folder out of `%LOCALAPPDATA%\audio-transcriber`.
+To back up dictation history, quit the app and copy the `dictation` folder
+from `%LOCALAPPDATA%\audio-transcriber` before the retention period expires.
 
 ## Library, Trash, and storage
 
