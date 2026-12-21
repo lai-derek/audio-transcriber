@@ -14,9 +14,10 @@ from packaging.requirements import Requirement
 # sherpa-onnx-core holds the sherpa-onnx DLLs; ONNX Runtime's MIT license and
 # third-party notices are in packaging/licenses/.
 COVERED_BY = {"sherpa-onnx-core": "sherpa-onnx"}
-# Required by the PySide6 wheel but unused; the spec's Qt DLL allowlist keeps them
-# out of the bundle, so they are left out of its notices and inventory.
-NOT_BUNDLED = {"pyside6-pdf", "pyside6-webengine"}
+# Required by the PySide6 wheel but unused; the spec's Qt DLL allowlist keeps it
+# out of the bundle, so it is left out of its notices and inventory. (Qt WebEngine is
+# bundled for the Notes and Summary reading view, so its notices are collected.)
+NOT_BUNDLED = {"pyside6-pdf"}
 
 
 def collect_notices(root: Path, output: Path) -> list[tuple[str, str]]:

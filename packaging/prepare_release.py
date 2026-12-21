@@ -57,6 +57,26 @@ def main() -> None:
             with archive.open("upstream/" + record["file"]) as stream:
                 if hashlib.file_digest(stream, "sha256").hexdigest() != record["sha256"]:
                     raise RuntimeError("Library source archive hash mismatch")
+    # Every bundled Qt module family needs its upstream sources in the manifest.
+    pinned = {record["file"] for record in json.loads(manifest.read_text(encoding="utf-8"))}
+    families = {
+        "Qt6WebEngine": "qtwebengine",
+        "Qt6Quick": "qtdeclarative",
+        "Qt6Qml": "qtdeclarative",
+        "Qt6WebChannel": "qtwebchannel",
+        "Qt6Positioning": "qtpositioning",
+    }
+    missing = sorted(
+        {
+            module
+            for path in bundle_files
+            for prefix, module in families.items()
+            if path.name.startswith(prefix)
+            and not any(name.startswith(f"{module}-everywhere-src-") for name in pinned)
+        }
+    )
+    if missing:
+        raise RuntimeError(f"Pin these Qt sources in third-party-sources.json first: {missing}")
     source_hashes = {}
     with tarfile.open(source) as archive:
         for member in archive.getmembers():

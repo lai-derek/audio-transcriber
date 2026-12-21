@@ -67,6 +67,29 @@ archives contain their licenses and third-party notices. You may modify the
 libraries and reverse-engineer the app to debug those modifications. Audio Transcriber's
 own source and packaging recipe are available in the same release and repository.
 
+## Qt WebEngine and Qt Quick (sources still to pin)
+
+The Notes and Summary reading view bundles Qt WebEngine 6.12.1 (with Chromium) and
+the Qt libraries it loads: Qt Quick and Qt QML (qtdeclarative), Qt WebChannel and
+Qt Positioning. Their upstream archives are not yet in `third-party-sources.json`,
+and `prepare_release.py` refuses to prepare a release until they are. To pin them:
+
+1. Download each archive from the same Qt release folder as the Qt Base entry,
+   `https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/`:
+   `qtwebengine-everywhere-src-6.12.1.tar.xz`,
+   `qtdeclarative-everywhere-src-6.12.1.tar.xz`,
+   `qtwebchannel-everywhere-src-6.12.1.tar.xz` and
+   `qtpositioning-everywhere-src-6.12.1.tar.xz`.
+2. Check each one against the checksum list Qt publishes in that folder, then add
+   an entry with its file name, URL, SHA-256 (`Get-FileHash -Algorithm SHA256`)
+   and size in bytes.
+3. Rerun `collect_sources.py`. The WebEngine archive carries Chromium's license
+   files, which become part of `qt-third-party-notices.txt`.
+
+Rebuilding Qt WebEngine follows the same `qt-configure-module.bat` steps after Qt
+Base, Qt Declarative, Qt WebChannel and Qt Positioning; it also needs the Chromium
+build prerequisites listed in Qt WebEngine's own documentation in the archive.
+
 ## Bundled command-line decoder
 
 The separate `_internal/ffmpeg/ffmpeg.exe` decoder is built from FFmpeg 9.0.2,
