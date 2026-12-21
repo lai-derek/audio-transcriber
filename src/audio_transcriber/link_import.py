@@ -20,7 +20,9 @@ The DevTools connection is a pair of anonymous pipes inherited by the browser
 
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 import ntpath
 import os
 import re
@@ -38,7 +40,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from .link_http import (
     HTTP_TIMEOUT_SECONDS,
@@ -52,6 +54,7 @@ from .link_http import LinkError as LinkError
 from .link_http import RequestHeaders as RequestHeaders
 from .link_http import validate_link as validate_link
 from .media import TARGET_RATE
+from .updates import UpdateError, open_url
 
 # Network protocols FFmpeg may open for a link; `file` is deliberately absent so a
 # playlist cannot point FFmpeg at local files.
@@ -230,11 +233,19 @@ def check_http(url: str, headers: RequestHeaders) -> None:
 
 
 def _run(
-    args: list[str], timeout: float, cancelled: threading.Event | None = None
+    args: list[str],
+    timeout: float,
+    cancelled: threading.Event | None = None,
+    *,
+    capture_output: bool = False,
 ) -> subprocess.CompletedProcess[bytes]:
+    program = Path(args[0]).stem
     try:
         with subprocess.Popen(  # noqa: S603 - fixed array without shell
-            args, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=_NO_WINDOW
+            args,
+            stdout=subprocess.PIPE if capture_output else subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            creationflags=_NO_WINDOW,
         ) as process:
             deadline = time.monotonic() + timeout
             try:
@@ -243,8 +254,8 @@ def _run(
                         _check_cancelled(cancelled)
                     remaining = max(0.0, deadline - time.monotonic())
                     try:
-                        _, errors = process.communicate(timeout=min(0.15, remaining))
-                        return subprocess.CompletedProcess(args, process.returncode, stderr=errors)
+                        output, errors = process.communicate(timeout=min(0.15, remaining))
+                        return subprocess.CompletedProcess(args, process.returncode, output, errors)
                     except subprocess.TimeoutExpired:
                         if not remaining:
                             raise
@@ -253,9 +264,153 @@ def _run(
                     process.kill()
                     process.communicate()
     except subprocess.TimeoutExpired as error:
-        raise LinkError("FFmpeg stopped responding.") from error
+        raise LinkError(f"{program} stopped responding.") from error
     except OSError as error:
-        raise LinkError(f"Could not run FFmpeg: {error}") from error
+        raise LinkError(f"Could not run {program}: {error}") from error
+
+
+def youtube_video(link: str) -> str | None:
+    """Pass only a single video ID to the public YouTube resolver."""
+    parts = urlsplit(validate_link(link))
+    host = parts.hostname or ""
+    path = parts.path.strip("/").split("/")
+    if host in {"youtu.be", "www.youtu.be"}:
+        video = path[0]
+    elif host in {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"}:
+        if path == ["watch"]:
+            video = parse_qs(parts.query).get("v", [""])[0]
+        elif len(path) == 2 and path[0] in {"shorts", "embed", "live"}:
+            video = path[1]
+        else:
+            video = ""
+    else:
+        return None
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{11}", video):
+        raise LinkError("Paste a link to a single YouTube video.")
+    return f"https://www.youtube.com/watch?v={video}"
+
+
+YT_RELEASE = "2026.12.12"
+YT_SIZE = 23_676_803
+YT_SHA256 = "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6"
+
+
+def _verified_helper(path: Path) -> bool:
+    if path.is_symlink() or not path.is_file() or path.stat().st_size != YT_SIZE:
+        return False
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest() == YT_SHA256
+
+
+def _youtube_helper(cancelled: threading.Event) -> Path:
+    """Fetch a pinned standalone executable only for YouTube imports."""
+    _check_cancelled(cancelled)
+    try:
+        folder = Path(os.environ["LOCALAPPDATA"]) / "AudioTranscriberTools" / YT_RELEASE
+        helper = folder / "yt-dlp.exe"
+        if _verified_helper(helper):
+            return helper
+        folder.mkdir(parents=True, exist_ok=True)
+        partial = folder / f"{uuid.uuid4().hex}.part"
+        url = f"https://github.com/yt-dlp/yt-dlp/releases/download/{YT_RELEASE}/yt-dlp.exe"
+        try:
+            with open_url(url) as response, partial.open("xb") as output:
+                while chunk := response.read(1024**2):
+                    _check_cancelled(cancelled)
+                    if output.tell() + len(chunk) > YT_SIZE:
+                        raise LinkError("Unexpected YouTube helper size.")
+                    output.write(chunk)
+            if not _verified_helper(partial):
+                raise LinkError("YouTube helper verification failed.")
+            _check_cancelled(cancelled)
+            partial.replace(helper)
+            return helper
+        finally:
+            partial.unlink(missing_ok=True)
+    except (OSError, KeyError, UpdateError) as error:
+        raise LinkError("Could not prepare the YouTube helper. Check your connection.") from error
+
+
+def _youtube_args(cancelled: threading.Event) -> list[str]:
+    helper = _youtube_helper(cancelled)
+    return [
+        str(helper),
+        "--ignore-config",
+        "--no-plugin-dirs",
+        "--no-cache-dir",
+        "--no-playlist",
+        "--js-runtimes",
+        "node",
+        "--encoding",
+        "utf-8",
+    ]
+
+
+def download_youtube(ffmpeg: str, video: str, folder: Path, cancelled: threading.Event) -> Path:
+    """Let yt-dlp keep its own request context for the entire transfer."""
+    _check_cancelled(cancelled)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        _check_space(folder, 0)
+        partial = folder / "audio.partial"
+        args = [
+            *_youtube_args(cancelled),
+            "--no-progress",
+            "--no-simulate",
+            "--match-filter",
+            "!is_live",
+            "-f",
+            "bestaudio[ext=m4a][protocol=https]",
+            "--print",
+            "after_move:%(.{title,duration})j",
+            "-o",
+            str(partial.resolve()).replace("%", "%%"),
+            "--",
+            video,
+        ]
+        result = _run(args, 4 * 3600, cancelled, capture_output=True)
+        _check_cancelled(cancelled)
+        if result.returncode or not partial.is_file():
+            raise LinkError("YouTube download failed.")
+        info = json.loads(result.stdout)
+        expected = float(info["duration"])
+        saved = saved_duration(ffmpeg, partial, cancelled)
+        if (
+            not math.isfinite(expected)
+            or expected <= 0
+            or saved <= 0
+            or not is_complete(saved, expected)
+        ):
+            raise LinkError("YouTube returned an incomplete recording.")
+        normalized = int(saved * TARGET_RATE * 2)
+        _check_space(folder, partial.stat().st_size + normalized)
+        _check_space(Path(tempfile.gettempdir()), normalized)
+        destination = folder / (safe_filename(str(info["title"])) + ".m4a")
+        partial.replace(destination)
+        return destination
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        raise LinkError("Could not save the YouTube recording.") from exc
+
+
+def probe_youtube(video: str, cancelled: threading.Event) -> ProbeResult:
+    """Read metadata only. The downloader must obtain its own fresh media URL."""
+    args = [
+        *_youtube_args(cancelled),
+        "--skip-download",
+        "--print",
+        "%(.{title,duration})j",
+        "--",
+        video,
+    ]
+    result = _run(args, 90, cancelled, capture_output=True)
+    try:
+        info = json.loads(result.stdout)
+        duration = float(info["duration"])
+        if result.returncode or not math.isfinite(duration) or duration <= 0:
+            raise ValueError
+        return ProbeResult(duration, str(info["title"]))
+    except ValueError, TypeError, KeyError:
+        raise LinkError("Couldn’t read this YouTube video.") from None
 
 
 def _run_download(

@@ -82,6 +82,11 @@ contain transcript text and local paths; review them before sharing.
   downloads an installer from GitHub; no recordings or transcript content is sent.
   Downloaded installers and update logs are cached separately from your library.
 
+- **Public YouTube imports** download the pinned yt-dlp helper from GitHub
+  on first use and verify its SHA-256 checksum. It is cached under
+  `%LOCALAPPDATA%\AudioTranscriberTools`. The helper requests the video from
+  YouTube without using your browser cookies. It can use an installed JavaScript
+  runtime. Removing the helper folder resets this cache.
 - **Import from link** (and the `fetch-link` command) requests the pasted link,
   and FFmpeg downloads the recording's audio from it. If the link needs a sign-in,
   the app opens Chrome or Edge with a dedicated profile in the library.

@@ -100,3 +100,9 @@ built under LGPLv2.1 or later with GPL/nonfree features disabled. Its source,
 configuration, and rebuild scripts accompany binary releases in the library-source
 ZIP. See [rebuild instructions](packaging/LIBRARY_BUILD.md#bundled-command-line-decoder).
 This software uses FFmpeg; its source is available with the binary release.
+
+## YouTube imports
+
+The app downloads [yt-dlp 2026.12.12](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12)
+separately for YouTube links. See its [licensing information](https://github.com/yt-dlp/yt-dlp#licensing)
+and [source](https://github.com/yt-dlp/yt-dlp/tree/2026.12.12).
