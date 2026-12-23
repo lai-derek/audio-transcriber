@@ -62,6 +62,11 @@ def remove_checkpoint(path: Path) -> None:
 # -- one job per lecture ---------------------------------------------------------------
 
 JOB_LOCK = "job.lock"
+# All a killed import can leave before its copy is verified (see create_imported_session).
+UNFINISHED_IMPORT = re.compile(
+    r"job\.lock|source|source/original\.[a-z0-9]+|\.import-original\.[a-z0-9]+"
+    r"|source/\.source\.json\.[a-z0-9_]+"
+)
 
 
 class LectureBusy(RuntimeError):
@@ -384,6 +389,34 @@ class SessionStore:
             except OSError, ValueError, TypeError, KeyError:
                 continue  # One unreadable lecture must not block the others.
         return recovered
+
+    def remove_unfinished_imports(self) -> int:
+        """Delete lecture folders whose import was killed while copying the recording.
+
+        Such a folder holds only a partial or unverified private copy; the student's own
+        file is untouched. One with source.json, session.json, or any other file stays, as
+        does one a job holds or one without a job lock (it may be starting right now)."""
+        removed = 0
+        for folder in list(self.lectures.iterdir()) if self.lectures.is_dir() else []:
+            try:
+                if (
+                    not SAFE_ID.fullmatch(folder.name)
+                    or folder.is_symlink()
+                    or folder.is_junction()
+                ):
+                    continue
+                if not (folder / JOB_LOCK).is_file():
+                    continue
+                files = [p.relative_to(folder).as_posix() for p in folder.rglob("*")]
+                if not all(UNFINISHED_IMPORT.fullmatch(name) for name in files):
+                    continue
+                with lecture_job(folder, record=False):
+                    pass
+                shutil.rmtree(folder)
+                removed += 1
+            except LectureBusy, OSError:
+                continue  # Being imported, or in use; looked at again at the next start.
+        return removed
 
 
 class MediaMissing(FileNotFoundError):

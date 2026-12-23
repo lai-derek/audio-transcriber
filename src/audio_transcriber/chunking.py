@@ -7,8 +7,10 @@ Absolute source timestamps are preserved by offsetting engine-relative times.
 
 from __future__ import annotations
 
+import array
 import math
 import re
+import sys
 import wave
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -97,7 +99,7 @@ def plan_chunks(total_frames: int, spec: ChunkSpec) -> list[ChunkWindow]:
 
 def read_chunk(path: Path, window: ChunkWindow) -> list[float]:
     """Read one window as normalized floats; memory stays bounded per chunk."""
-    _, channels, _ = inspect_pcm_wav(path)
+    inspect_pcm_wav(path)
     with wave.open(str(path), "rb") as handle:
         if handle.getnchannels() != 1 or handle.getframerate() != 16_000:
             raise ValueError("chunk reader requires normalized mono 16 kHz PCM WAV")
@@ -106,15 +108,14 @@ def read_chunk(path: Path, window: ChunkWindow) -> list[float]:
             raise ValueError("unsupported PCM sample width")
         handle.setpos(window.start_frame)
         raw = handle.readframes(window.end_frame - window.start_frame)
-    count = len(raw) // (width * channels)
-    return [_sample_to_float(raw[i * width : (i + 1) * width], width) for i in range(count)]
-
-
-def _sample_to_float(raw: bytes, width: int) -> float:
-    value = int.from_bytes(raw, byteorder="little", signed=width > 1)
+    samples = array.array({1: "B", 2: "h", 4: "i"}[width])
+    samples.frombytes(raw[: len(raw) // width * width])
+    if sys.byteorder != "little":
+        samples.byteswap()
     if width == 1:
-        return (value - 128) / 128.0
-    return value / float(1 << (8 * width - 1))
+        return [(value - 128) / 128.0 for value in samples]
+    scale = float(1 << (8 * width - 1))
+    return [value / scale for value in samples]
 
 
 def validate_segment_times(

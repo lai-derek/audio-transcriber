@@ -50,7 +50,6 @@ BRIEF_WORDS = 450  # About two to three minutes of speech.
 SECTION_WORDS = 4500  # About half an hour.
 WORDS_PER_TOPIC = 2250  # Sets how many topics to aim for; the topics set the sections.
 MAX_SECTIONS = 4  # More topics than this read as a list; one prose summary is written.
-SECTION_BULLETS = 3
 # Formulas stay in their LaTeX delimiters so the reading view can typeset them.
 MATH_RULE = (
     "Write a formula the source states explicitly in LaTeX between \\( and \\), or "
@@ -471,20 +470,6 @@ def merge_same_headings(groups: list[tuple[int, int, str]]) -> list[tuple[int, i
 
 
 LABEL = re.compile(r"(?:\*\*|__)?[^.!?]{1,40}:(?:\*\*|__)?:?")
-
-
-def section_bullets(answer: str, seen: set[str]) -> list[str]:
-    """A section answer's bullets, at most SECTION_BULLETS, without labels such as
-    "**Main claims:**" or bullets an earlier section (`seen`) already has."""
-    bullets = []
-    for line in answer.splitlines():
-        text = LIST_MARKER.sub("", line.strip()).strip()
-        key = " ".join(re.findall(r"\w+", text.casefold()))
-        if not key or HEADING.fullmatch(text) or LABEL.fullmatch(text) or key in seen:
-            continue
-        seen.add(key)
-        bullets.append(f"- {text}")
-    return bullets[:SECTION_BULLETS]
 
 
 def section_paragraph(answer: str, seen: set[str]) -> str:

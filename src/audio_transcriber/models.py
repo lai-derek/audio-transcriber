@@ -5,7 +5,6 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 SCHEMA_VERSION = 1
-Mode = Literal["raw", "balanced", "aggressive"]
 
 
 def utc_now() -> str:

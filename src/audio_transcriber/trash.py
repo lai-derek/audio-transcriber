@@ -2,15 +2,15 @@
 
 Deleting moves the whole lecture folder, unchanged, into `trash/` beside a small
 record. It can be restored for TRASH_DAYS; after that `empty_trash` removes it
-for good. Nothing in the live library is ever removed automatically, and neither
+for good. No lecture in the live library is ever removed automatically, and neither
 is a trashed lecture whose deletion date is not known for certain or a folder the
-app did not put here.
+app did not put here. (SessionStore.remove_unfinished_imports clears what an import
+killed before it saved a lecture left behind.)
 """
 
 from __future__ import annotations
 
 import json
-import math
 import os
 import shutil
 import stat
@@ -20,13 +20,18 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from .storage import SAFE_ID, SessionStore, atomic_json, remove_checkpoint, safe_child
+from .storage import (
+    SAFE_ID,
+    LectureBusy,
+    SessionStore,
+    atomic_json,
+    lecture_job,
+    remove_checkpoint,
+    safe_child,
+)
 
 TRASH_DAYS = 30
 BUSY_STATUSES = {"recording", "processing"}
-# A run saves its progress after each part (at most 30 seconds of audio). One unchanged for
-# this long has stopped, even on a slow device that was still loading its model.
-ACTIVE_MINUTES = 10
 # The Trash did not exist before this, so an earlier deletion date is a wrong clock.
 EARLIEST = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -72,28 +77,20 @@ def _move(source: Path, destination: Path) -> None:
             time.sleep(0.05 * 2**attempt)
 
 
-def _minutes_unchanged(folder: Path) -> float:
-    newest = max(p.stat().st_mtime for p in (folder, *folder.iterdir()))
-    return abs(time.time() - newest) / 60
-
-
-def trash_lecture(store: SessionStore, session_id: str, stopped: bool = False) -> TrashedLecture:
-    """Move a lecture to the Trash; refused while it is being transcribed.
-
-    `stopped`: the caller ran this transcription and knows it has ended. Otherwise an
-    unfinished one may still be running elsewhere (the command line, or a model process
-    that outlived the app). It keeps no file open between parts, so only recent changes
-    show that it is.
-    """
+def trash_lecture(store: SessionStore, session_id: str) -> TrashedLecture:
+    """Move a lecture to the Trash; refused while a job (the command line, or a model
+    process that outlived the app) holds its job lock. The operating system frees the
+    lock of a job that crashed, so its lecture can be deleted at once."""
     folder = store.session_dir(session_id)
     session = store.load_session(session_id)
-    if session.status in BUSY_STATUSES and not stopped:
-        wait = ACTIVE_MINUTES - _minutes_unchanged(folder)
-        if wait > 0:
-            raise TrashError(
-                "this lecture may still be being transcribed by another program; stop it "
-                f"there, or try again in {math.ceil(wait)} minute(s)"
-            )
+    try:
+        with lecture_job(folder, record=False):
+            pass  # Released before the move: Windows cannot rename a folder with an open file.
+    except LectureBusy as busy:
+        raise TrashError(
+            f"another program is still working on this lecture ({busy.holder}); stop it "
+            "there, or try again once it finishes"
+        ) from busy
     trash = trash_dir(store)
     trash.mkdir(parents=True, exist_ok=True)
     destination = safe_child(trash, session_id)

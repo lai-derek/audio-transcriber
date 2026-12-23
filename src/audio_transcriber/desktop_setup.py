@@ -429,8 +429,8 @@ class ModelDialog(QDialog):
         self.detail.setText(
             f"{spec.id}\nLicense: {spec.license}. "
             + (
-                "Download or repair verifies these files. Replaced files are kept in a "
-                ".previous- folder. "
+                "Download or repair verifies these files. Files you added to the model's "
+                "folder are kept in a .previous- folder. "
                 if (self.owner.model_root / spec.id).is_dir()
                 else ""
             )

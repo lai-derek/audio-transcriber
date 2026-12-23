@@ -181,6 +181,7 @@ from .pipeline import RESUMABLE_STATUSES
 from .reclaim import folder_bytes, model_folders, remove_model
 from .retention import Cleanup, parse_days
 from .storage import (
+    CHECKPOINT_FILE,
     SAFE_ID,
     SessionStore,
     atomic_json,
@@ -660,7 +661,6 @@ class LectureWindow(QMainWindow):
         self.job_device = ""
         # AI steps paused this session, by lecture, so Resume can start them again.
         self.paused_jobs: dict[str, PausedAIJob] = {}
-        self.stopped_transcription: tuple[str, int, int] | None = None
         self.shown_id = ""  # The lecture whose version was last chosen for display.
         self.job_reported = False  # A finished job's message is showing in the status line.
         self.guide_dialog: QDialog | None = None
@@ -697,7 +697,9 @@ class LectureWindow(QMainWindow):
         self.preload_timer.timeout.connect(self._preload_now)
         self.timer = QTimer(self)
         self.timer.setInterval(500)
-        self.timer.timeout.connect(self.refresh)
+        self.timer.timeout.connect(self._poll_job)
+        self.polled: tuple[object, ...] | None = None  # What the last tick saw.
+        self.placed_notes: tuple[tuple[object, ...], str] | None = None
         self.setWindowTitle("Audio Transcriber — Lecture library")
         self.resize(1100, 760)
         self.setMinimumHeight(420)
@@ -2223,22 +2225,15 @@ class LectureWindow(QMainWindow):
             return
         if self.selected_id() == session_id:
             self.player.load(None)  # The player keeps the audio file open.
+        self._claim_from_history(session_id)  # A history pass holds the same job lock.
         try:
-            # A later resume replaces session.json. A library refresh must not renew
-            # permission to delete a job this window no longer owns.
-            stopped = self.stopped_transcription is not None and (
-                self.stopped_transcription[0] == session_id
-                and self.stopped_transcription == self._transcription_stamp(session_id)
-            )
-            trash_lecture(self.store, session_id, stopped)
+            trash_lecture(self.store, session_id)
         except (OSError, TrashError) as error:
             self.status.setText(f"Could not delete {name}: {error}")
             self.show_selected()
             return
         self.sessions.pop(session_id, None)
         self.paused_jobs.pop(session_id, None)
-        if stopped:
-            self.stopped_transcription = None
         if self.active_id == session_id:
             self.active_id = None
         if self.shown_id == session_id:
@@ -3689,8 +3684,6 @@ class LectureWindow(QMainWindow):
             self.status.setText(f"Could not start processing: {error}")
             return
         self.job_kind = arguments[0] if arguments[0] in AI_STAGES else "transcription"
-        if self.job_kind == "transcription":
-            self.stopped_transcription = None
         self.before_ids = set(self.sessions)
         self.job_arguments = arguments
         self.failed_import = None
@@ -3727,6 +3720,7 @@ class LectureWindow(QMainWindow):
         self.progress.setRange(0, 0)
         self._claim_from_history(self.active_id)
         self._job_active = True
+        self.polled = None
         self.timer.start()
         self._buttons()
         self.worker.run(command, self._read_output, self._job_done)
@@ -3972,10 +3966,6 @@ class LectureWindow(QMainWindow):
                 arguments = summary
         return PausedAIJob(arguments, followups, self.keep_layer, self.job_device)
 
-    def _transcription_stamp(self, session_id: str) -> tuple[str, int, int]:
-        stamp = (self.store.session_dir(session_id) / "session.json").stat()
-        return session_id, stamp.st_ino, stamp.st_mtime_ns
-
     def _job_done(self, code: int, crashed: bool) -> None:
         self._finished(
             code, QProcess.ExitStatus.CrashExit if crashed else QProcess.ExitStatus.NormalExit
@@ -4000,12 +3990,6 @@ class LectureWindow(QMainWindow):
             # The library holds its own copy now; drop a downloaded link's original.
             remove_link_download(Path(self.job_arguments[1]), self.store.data_dir)
         session = self.sessions.get(self.active_id or "")
-        if self.job_kind == "transcription" and session:
-            if exit_status == QProcess.ExitStatus.CrashExit and session.status in BUSY_STATUSES:
-                try:
-                    self.stopped_transcription = self._transcription_stamp(session.id)
-                except OSError:
-                    pass  # Fall back to the ordinary Trash check.
         self.progress.setRange(0, 1)
         if self.cancel_requested:
             if self.active_id:
@@ -4219,6 +4203,27 @@ class LectureWindow(QMainWindow):
         self._show_layer(target_layer)
         self.show_selected()
 
+    def _poll_job(self) -> None:
+        """The timer during a job: refresh only when a lecture's record, the running
+        transcription's progress, or the job's stage has changed since the last tick."""
+        stamp: list[object] = [self.active_id, self.speech_stage, self.ai_stage]
+        try:
+            paths = [folder / "session.json" for folder in self.store.lectures.iterdir()]
+        except OSError:
+            paths = []
+        if self.active_id:
+            paths.append(self.store.lectures / self.active_id / CHECKPOINT_FILE)
+        for path in paths:
+            try:
+                info = path.stat()
+                stamp.append((path, info.st_mtime_ns, info.st_size))
+            except OSError:
+                stamp.append((path, None))
+        if self.polled == tuple(stamp):
+            return
+        self.polled = tuple(stamp)
+        self.refresh()
+
     def refresh(self) -> None:
         selected = self.selected_id()
         sessions: dict[str, Session] = {}
@@ -4252,6 +4257,8 @@ class LectureWindow(QMainWindow):
                     RecursionError,
                 ):
                     errors += 1
+        if errors:
+            self.polled = None  # Perhaps being replaced just now: look again next tick.
         self.sessions = sessions
         target = selected
         if self.active_id is None:
@@ -4280,7 +4287,8 @@ class LectureWindow(QMainWindow):
                     self.progress.setFormat(f"Transcribing: {done} / {total} parts")
                     self.job_percent = round(100 * done / max(1, total))
                 except OSError, ValueError, KeyError, TypeError:
-                    pass  # Atomic replacements can briefly be unavailable on Windows.
+                    # Atomic replacements can briefly be unavailable on Windows.
+                    self.polled = None
         scroll = self.library.verticalScrollBar().value()
         self.library.blockSignals(True)
         self.library.clear()
@@ -4530,11 +4538,7 @@ class LectureWindow(QMainWindow):
                     if layer == "AI":
                         text = linked_transcript(transcript.segments, timestamp)
                     elif layer == "Formatted":
-                        text = linked_notes(
-                            transcript.segments,
-                            timestamp,
-                            self.store.load_transcript(session.id, "raw").segments,
-                        )
+                        text = self._linked_notes(session, transcript.segments)
                     else:
                         text = "\n\n".join(segment.text for segment in transcript.segments)
                     raw_metadata = transcript.transformation
@@ -4651,6 +4655,7 @@ class LectureWindow(QMainWindow):
                 AttributeError,
                 RecursionError,
             ) as err:
+                self.polled = None  # Perhaps being replaced just now: look again next tick.
                 message = f"Could not read transcript: {err}"
                 lines = [message]
                 self._render(None, "", lambda: self.transcript.setPlainText(message))
@@ -4672,6 +4677,16 @@ class LectureWindow(QMainWindow):
         self._buttons()
         self.player.seek_button.setEnabled(bool(self.segment_starts))
         self._highlight_playing(self.player.player.position())
+
+    def _linked_notes(self, session: Session, segments: tuple[Segment, ...]) -> str:
+        """Notes with their play links; placing them again takes a tenth of a second, so
+        the last result is kept. (Original never changes.) It is kept by the notes' text:
+        a job can replace the file just after it was read."""
+        key = (session.id, segments)
+        if self.placed_notes is None or self.placed_notes[0] != key:
+            source = self.store.load_transcript(session.id, "raw").segments
+            self.placed_notes = key, linked_notes(segments, timestamp, source)
+        return self.placed_notes[1]
 
     def _processing_failure(self, session: Session | None) -> str:
         if session is None:

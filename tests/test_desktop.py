@@ -22,7 +22,7 @@ from audio_transcriber.desktop_ui import (  # noqa: E402
 )
 from audio_transcriber.editing import revision_history  # noqa: E402
 from audio_transcriber.models import Segment  # noqa: E402
-from audio_transcriber.storage import sha256_file  # noqa: E402
+from audio_transcriber.storage import lecture_job, sha256_file  # noqa: E402
 
 pytestmark = pytest.mark.usefixtures("tiny_desktop_models")
 
@@ -2589,10 +2589,9 @@ def test_trash_after_model_process_dies(app, window, tmp_path, slow_speech, exte
     wait_finished(app, window)
     assert window.store.load_session(session_id).status == "processing"
     if external_resume:
-        # Resume rewrites session.json even if its status already said processing.
-        window.store.save_session(window.store.load_session(session_id))
-        window.refresh()
-        window._trash_now(session_id)
+        with lecture_job(folder):
+            window.refresh()
+            window._trash_now(session_id)
         assert folder.is_dir() and list_trash(window.store) == []
         assert "another program" in window.status.text()
         return
@@ -2621,7 +2620,8 @@ def test_lecture_resumed_by_another_program_is_not_deleted(app, window, three_se
     other.status = "processing"
     window.store.save_session(other)
     window.refresh()
-    window._trash_now(session.id)
+    with lecture_job(window.store.session_dir(session.id)):
+        window._trash_now(session.id)
     assert window.store.session_dir(session.id).is_dir()
 
 
@@ -3870,3 +3870,124 @@ def test_an_edited_copy_stays_reachable_after_regenerating(
     window.other_copy_button.click()
     assert window.rendered_ai_rev == newer and not window.showing_copy
     assert "My own sentence." not in window.transcript.toPlainText()
+
+
+def test_job_timer_refreshes_only_when_something_changed(window, monkeypatch):
+    from audio_transcriber.models import Session
+
+    session = Session("one", "First", "processing", "a.wav")
+    window.store.create(session)
+    for _ in range(3):
+        window._poll_job()  # Finds the lecture, then recognizes it as the running one.
+    assert window.active_id == "one"
+    refreshed = []
+    refresh = window.refresh
+    monkeypatch.setattr(window, "refresh", lambda: refreshed.append(1) or refresh())
+    window._poll_job()
+    assert refreshed == []
+    session.title = "Renamed elsewhere"
+    window.store.save_session(session)
+    window._poll_job()
+    window._poll_job()
+    assert len(refreshed) == 1 and "Renamed" in window.library.item(0).text()
+    window.ai_stage = "Writing notes"
+    window._poll_job()
+    assert len(refreshed) == 2
+    # An unreadable record may be a file being replaced: every tick looks again.
+    (window.store.session_dir("one") / "session.json").write_text("{")
+    window._poll_job()
+    window._poll_job()
+    assert len(refreshed) == 4
+
+
+@pytest.fixture
+def shown_notes(app, window, three_second_wav):
+    """A lecture showing its Notes, and a function that replaces them as a job would."""
+    from audio_transcriber.storage import atomic_json
+
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    folder = window.store.session_dir(window.selected_id())
+    raw = json.loads((folder / "raw-transcript.json").read_text(encoding="utf-8"))
+
+    def replace_notes(revision, text):
+        notes = raw | {
+            "segments": [{"start": 0.0, "end": 3.0, "text": text}],
+            "transformation": {"revision_id": revision, "style": "mixed", "source_layer": "raw"},
+        }
+        atomic_json(folder / "formatted-transcript.json", notes)
+
+    replace_notes("first", "## Pumps\n\nfirst notes")
+    window.refresh()
+    window._show_layer("Formatted")
+    window.show_selected()
+    assert "first notes" in window.transcript.toPlainText()
+    return replace_notes
+
+
+def test_notes_replaced_while_being_read_are_shown_at_the_next_refresh(
+    window, shown_notes, monkeypatch
+):
+    shown_notes("second", "## Pumps\n\nsecond notes")
+    load = window.store.load_transcript
+    replaced = []
+
+    def load_then_replace(session_id, layer):
+        transcript = load(session_id, layer)
+        if layer == "formatted" and not replaced:
+            replaced.append(True)
+            shown_notes("third", "## Pumps\n\nthe third notes")
+        return transcript
+
+    monkeypatch.setattr(window.store, "load_transcript", load_then_replace)
+    window.refresh()
+    window.refresh()
+    assert replaced and "the third notes" in window.transcript.toPlainText()
+
+
+def test_a_briefly_unreadable_transcript_comes_back_at_the_next_tick(
+    window, shown_notes, monkeypatch
+):
+    load = window.store.load_transcript
+    failures = [PermissionError(13, "in use")]
+
+    def fail_once(session_id, layer):
+        if layer == "formatted" and failures:
+            raise failures.pop()
+        return load(session_id, layer)
+
+    window._poll_job()
+    monkeypatch.setattr(window.store, "load_transcript", fail_once)
+    window.ai_stage = "Writing summary"
+    window._poll_job()
+    assert "Could not read transcript" in window.transcript.toPlainText()
+    window._poll_job()
+    assert "first notes" in window.transcript.toPlainText()
+
+
+def test_delete_waits_for_a_history_pass_on_the_lecture(app, window, three_second_wav, monkeypatch):
+    import threading
+
+    from audio_transcriber import retention
+
+    window.start_import(three_second_wav)
+    wait_finished(app, window)
+    session_id = window.selected_id()
+    entered = threading.Event()
+    plan = retention._plan_lecture
+
+    def slow_plan(*args, **kwargs):
+        entered.set()
+        time.sleep(0.3)
+        return plan(*args, **kwargs)
+
+    monkeypatch.setattr(retention, "_plan_lecture", slow_plan)
+    window.history_days = 30
+    window.prune_history()
+    assert entered.wait(5)
+    window._trash_now(session_id)
+    deadline = time.monotonic() + 10
+    while window.history_pass is not None and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    assert session_id not in window.sessions, window.status.text()

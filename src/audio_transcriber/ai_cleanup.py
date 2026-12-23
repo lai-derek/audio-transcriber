@@ -16,6 +16,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, Protocol
 
+from . import resident
 from .acquisition import AcquisitionError, get_spec, verify_installed
 from .models import InferenceProvenance, Segment, Transcript, utc_now
 from .storage import SessionStore, sha256_file
@@ -601,7 +602,10 @@ def make_model(
     if spec.task != "text-cleanup":
         raise CleanupError(f"{model_id} is a speech model, not a cleanup model")
     try:
-        installed = verify_installed(models_root, spec)
+        # The resident worker's preload already hashed these files; one-off runs hash them here.
+        installed = resident.cached(
+            ("installed", str(models_root), model_id), lambda: verify_installed(models_root, spec)
+        )
     except AcquisitionError as error:
         raise CleanupError(
             f"cleanup model '{model_id}' is damaged or incomplete ({error}). Download it "
