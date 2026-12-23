@@ -78,6 +78,10 @@ Type: files; Name: "{app}\_internal\PySide6\swscale-8.dll"
 Type: filesandordirs; Name: "{app}\_internal\openvino-2026.4.0.dist-info"
 Type: filesandordirs; Name: "{app}\_internal\openvino_genai-2026.4.0.0.dist-info"
 Type: filesandordirs; Name: "{app}\_internal\openvino_tokenizers-2026.4.0.0.dist-info"
+; And from 1.0.1's OpenVINO 2026.4.1.
+Type: filesandordirs; Name: "{app}\_internal\openvino-2026.4.1.dist-info"
+Type: filesandordirs; Name: "{app}\_internal\openvino_genai-2026.4.1.0.dist-info"
+Type: filesandordirs; Name: "{app}\_internal\openvino_tokenizers-2026.4.1.0.dist-info"
 
 [Run]
 Filename: "{app}\Audio Transcriber.exe"; Description: "Launch Audio Transcriber"; Flags: postinstall nowait skipifsilent
