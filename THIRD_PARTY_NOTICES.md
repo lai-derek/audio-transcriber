@@ -21,7 +21,7 @@ each build are recorded in its `runtime-inventory.json`, described below.
   Copyright (c) Microsoft Corporation; the text is in `_internal/licenses/onnxruntime-MIT.txt`.
   ONNX Runtime's own third-party notices are in
   `_internal/licenses/onnxruntime-ThirdPartyNotices.txt`, copied unchanged from the
-  prebuilt archive that sherpa-onnx 2.0.3 pins,
+  prebuilt archive that sherpa-onnx 2.0.4 pins,
   [`onnxruntime-win-x64-MT-Release-1.28.2.tar.bz2`](https://github.com/csukuangfj/onnxruntime-libs/releases/tag/v1.28.2).
 - KaTeX 0.19.1 (`audio_transcriber/assets/reader/katex/`: `katex.min.js`,
   `katex.min.css`, `contrib/copy-tex.min.js` and the WOFF2 fonts) — MIT,
