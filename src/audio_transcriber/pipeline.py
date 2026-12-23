@@ -35,7 +35,6 @@ from .chunking import (
 from .cleanup import deterministic_cleanup
 from .devices import Benchmark, device_order
 from .dictionary import PersonalDictionary
-from .engines import SpeechEngine
 from .link_import import IMPORT_FOLDER, remove_link_download
 from .media import (
     VIDEO_SUFFIXES,
@@ -710,32 +709,3 @@ def _audio_path(store: SessionStore, session: Session) -> Path:
     if normalized.is_file():
         return normalized
     return store.source_copy(session.id)
-
-
-# Retained compatibility helper used by earlier orchestration tests.
-def run_lecture(
-    session: Session, store: SessionStore, engine: SpeechEngine, audio: Path
-) -> Session:
-    session.status = "processing"
-    store.save_session(session)
-    transcript = engine.transcribe(audio)
-    store.save_transcript(session.id, "raw", transcript)
-    balanced = Transcript(
-        tuple(
-            Segment(
-                s.start,
-                s.end,
-                deterministic_cleanup(s.text),
-                s.confidence,
-                s.uncertain,
-            )
-            for s in transcript.segments
-        ),
-        transcript.provenance,
-    )
-    store.save_transcript(session.id, "balanced", balanced)
-    session.raw_transcript = "raw-transcript.json"
-    session.cleaned_transcript = "balanced-transcript.json"
-    session.status = "ready"
-    store.save_session(session)
-    return session

@@ -10,18 +10,10 @@ from typing import Any
 from .models import SCHEMA_VERSION, utc_now
 
 CHECKPOINT_SCHEMA_VERSION = 2
-CHECKPOINT_NAME = "checkpoint.json"
 
 
 class CheckpointError(Exception):
     """Raised when a checkpoint is missing, malformed, or fails validation."""
-
-
-@dataclass
-class ChunkRecord:
-    index: int
-    device_used: str
-    seconds: float
 
 
 @dataclass

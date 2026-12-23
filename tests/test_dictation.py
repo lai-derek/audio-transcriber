@@ -415,7 +415,7 @@ def test_program_name_of_a_throwaway_window():
     import subprocess
     from pathlib import Path
 
-    from audio_transcriber.windows_dictation import window_process_name
+    from audio_transcriber.windows_dictation import process_name, window_process_id
 
     if sys.platform != "win32":
         pytest.skip("Windows process names")
@@ -428,11 +428,14 @@ def test_program_name_of_a_throwaway_window():
         try:
             handle = int(child.stdout.readline())
             assert handle
-            assert window_process_name(handle).casefold() == Path(sys.executable).name.casefold()
+            assert (
+                process_name(window_process_id(handle)).casefold()
+                == Path(sys.executable).name.casefold()
+            )
             child.stdin.close()
             assert child.wait(timeout=10) == 0
         finally:
             if child.poll() is None:
                 child.kill()
-    assert window_process_name(handle) == ""
-    assert window_process_name(0) == ""
+    assert process_name(window_process_id(handle)) == ""
+    assert process_name(window_process_id(0)) == ""

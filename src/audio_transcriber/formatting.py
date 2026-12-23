@@ -75,33 +75,6 @@ def linked_notes(
     return "\n\n".join(parts)
 
 
-MAX_SUMMARY_LINKS = 2
-
-
-def linked_summary(
-    segments: tuple[Segment, ...],
-    clock: Callable[[float], str],
-    source: tuple[Segment, ...] = (),
-) -> str:
-    """Summary Markdown with a play link on at most MAX_SUMMARY_LINKS points the transcript
-    (source) clearly holds, each at a different time: a few confident anchors, not a
-    link on every line."""
-    from .alignment import POINT_START, point_times, summary_points
-
-    lines = "\n\n".join(segment.text for segment in segments).splitlines()
-    points = summary_points("\n".join(lines))
-    used: set[float] = set()
-    for (index, _), start in zip(
-        points, point_times([text for _, text in points], source), strict=True
-    ):
-        if start is not None and start not in used and len(used) < MAX_SUMMARY_LINKS:
-            used.add(start)
-            marker = POINT_START.match(lines[index])
-            cut = marker.end() if marker else 0
-            lines[index] = f"{lines[index][:cut]}{seek_link(start, clock)} {lines[index][cut:]}"
-    return "\n".join(lines)
-
-
 def linked_transcript(segments: tuple[Segment, ...], clock: Callable[[float], str]) -> str:
     """Cleaned-up paragraphs, each starting with its block's play link."""
     parts = []

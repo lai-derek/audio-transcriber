@@ -57,10 +57,6 @@ def window_process_id(handle: int) -> int:
     return pid.value
 
 
-def window_process_name(handle: int) -> str:
-    return process_name(window_process_id(handle))
-
-
 def process_elevated(pid: int) -> bool:
     if pid <= 0:
         return False

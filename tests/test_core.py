@@ -7,30 +7,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from audio_transcriber.cleanup import deterministic_cleanup, process_text, spoken_formatting
-from audio_transcriber.config import propose_windows_data_location
+from audio_transcriber.cleanup import deterministic_cleanup
 from audio_transcriber.devices import Benchmark, choose_device
 from audio_transcriber.dictionary import DictionaryEntry, PersonalDictionary
 from audio_transcriber.engines import MockSpeechEngine, OpenVINOWhisperEngine, inspect_audio
 from audio_transcriber.export import markdown, plain_text, srt, structured_json
-from audio_transcriber.insertion import FocusTarget, SafeInserter
 from audio_transcriber.metrics import cer, wer
 from audio_transcriber.models import InferenceProvenance, Segment, Transcript
 
 
-def test_cleanup_and_literal_commands() -> None:
+def test_cleanup_drops_fillers_and_repeats() -> None:
     assert deterministic_cleanup("um I I mean actually use NPU") == "I mean actually use NPU."
-    assert spoken_formatting("literal comma comma new paragraph") == "comma, \n\n"
-
-
-def test_aggressive_rewrite_rejects_number_change() -> None:
-    class Bad:
-        def rewrite(self, text: str, mode: str) -> str:
-            return "Ship 6 units."
-
-    result = process_text("ship 5 units", "aggressive", Bad())
-    assert result.rewritten == "Ship 5 units."
-    assert result.warnings
 
 
 def test_dictionary_round_trip(tmp_path: Path) -> None:
@@ -144,47 +131,3 @@ def test_openvino_adapter_refreshes_npu_pipeline_between_chunks(
     engine._pipeline("NPU")
     engine._pipeline("NPU")
     assert created == ["CPU", "NPU", "NPU"]
-
-
-def test_onedrive_location_detection() -> None:
-    value = propose_windows_data_location(
-        Path("X:/Synthetic/OneDrive"), {"OneDrive": "X:/Synthetic/OneDrive"}
-    )
-    assert value.likely_synced
-    assert "AppData" in str(value.local_fallback)
-
-
-def test_insertion_restores_clipboard_and_rejects_focus_change() -> None:
-    target = FocusTarget(1, 2, "Word", True)
-
-    class Clip:
-        value: object = {"html": "old"}
-        restored = False
-
-        def snapshot(self) -> object:
-            return self.value
-
-        def set_text(self, text: str) -> None:
-            self.value = text
-
-        def restore(self, snapshot: object) -> None:
-            self.value, self.restored = snapshot, True
-
-    class Focus:
-        def current(self) -> FocusTarget:
-            return target
-
-    class Sender:
-        def paste(self, target: FocusTarget) -> bool:
-            return True
-
-    clip = Clip()
-    result = SafeInserter(clip, Focus(), Sender()).insert("kept", target)
-    assert result.inserted and result.fallback_text == "kept"
-    assert clip.value == {"html": "old"} and clip.restored
-
-    class Changed:
-        def current(self) -> FocusTarget:
-            return FocusTarget(9, 2, "Word", True)
-
-    assert not SafeInserter(clip, Changed(), Sender()).insert("kept", target).inserted

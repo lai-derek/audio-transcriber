@@ -7,26 +7,23 @@ import pytest
 
 from audio_transcriber.engines import MockSpeechEngine
 from audio_transcriber.models import Segment, Session
-from audio_transcriber.pipeline import run_lecture
+from audio_transcriber.pipeline import BatchOptions, BatchRunner
 from audio_transcriber.storage import SessionStore, safe_child
 
 
-def test_atomic_layers_and_recovery(tmp_path: Path, silent_wav: Path) -> None:
+def test_saved_layers_cannot_be_replaced(tmp_path: Path, silent_wav: Path) -> None:
     store = SessionStore(tmp_path / "data")
-    session = Session("session-1", "Synthetic", "recording", "source.wav")
-    store.create(session)
-    result = run_lecture(
-        session, store, MockSpeechEngine([Segment(0, 1, "um hello hello")]), silent_wav
-    )
-    assert result.status == "ready"
-    raw = json.loads((tmp_path / "data/lectures/session-1/raw-transcript.json").read_text())
-    balanced = json.loads(
-        (tmp_path / "data/lectures/session-1/balanced-transcript.json").read_text()
-    )
+    engine = MockSpeechEngine([Segment(0, 1, "um hello hello")])
+    options = BatchOptions(model_id="mock", requested_device="CPU")
+    session = BatchRunner(store, lambda device: engine, [], options).run_new(silent_wav)
+    assert session.status == "ready"
+    folder = store.session_dir(session.id)
+    raw = json.loads((folder / "raw-transcript.json").read_text())
+    balanced = json.loads((folder / "balanced-transcript.json").read_text())
     assert raw["segments"][0]["text"] == "um hello hello"
     assert balanced["segments"][0]["text"] == "Hello."
     with pytest.raises(FileExistsError):
-        run_lecture(session, store, MockSpeechEngine(), silent_wav)
+        store.save_transcript(session.id, "raw", engine.transcribe(silent_wav))
 
 
 def test_recovery_and_path_safety(tmp_path: Path) -> None:

@@ -19,7 +19,6 @@ from audio_transcriber.pipeline import (
     BatchOptions,
     BatchRunner,
     PipelineError,
-    run_lecture,
     start_transcription,
 )
 from audio_transcriber.storage import JOB_LOCK, SessionStore
@@ -435,12 +434,7 @@ def test_balanced_layer_deterministic_and_raw_immutable(
     balanced_before = (directory / "balanced-transcript.json").read_bytes()
 
     with pytest.raises(FileExistsError):
-        run_lecture(
-            store.load_session(session.id),
-            store,
-            MockSpeechEngine([Segment(0.0, 0.9, "different")]),
-            three_second_wav,
-        )
+        store.save_transcript(session.id, "raw", MockSpeechEngine().transcribe(three_second_wav))
     assert (directory / "raw-transcript.json").read_bytes() == raw_before
     assert (directory / "balanced-transcript.json").read_bytes() == balanced_before
     balanced = read_json(directory / "balanced-transcript.json")

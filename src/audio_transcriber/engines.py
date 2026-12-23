@@ -35,14 +35,6 @@ class SpeechEngine(Protocol):
     def transcribe(self, audio: Path, device: str = "CPU") -> Transcript: ...
 
 
-class ChunkTranscriber(Protocol):
-    def transcribe_samples(self, samples: list[float], device: str = "CPU") -> Transcript: ...
-
-
-class RewriteEngine(Protocol):
-    def rewrite(self, text: str, mode: str) -> str: ...
-
-
 @dataclass(frozen=True)
 class AudioInfo:
     sample_rate: int
