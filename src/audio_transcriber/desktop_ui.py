@@ -2225,6 +2225,7 @@ class LectureWindow(QMainWindow):
             return
         if self.selected_id() == session_id:
             self.player.load(None)  # The player keeps the audio file open.
+        self._claim_from_history(session_id)  # A history pass holds the same job lock.
         try:
             trash_lecture(self.store, session_id)
         except (OSError, TrashError) as error:
@@ -4654,6 +4655,7 @@ class LectureWindow(QMainWindow):
                 AttributeError,
                 RecursionError,
             ) as err:
+                self.polled = None  # Perhaps being replaced just now: look again next tick.
                 message = f"Could not read transcript: {err}"
                 lines = [message]
                 self._render(None, "", lambda: self.transcript.setPlainText(message))
@@ -4678,8 +4680,9 @@ class LectureWindow(QMainWindow):
 
     def _linked_notes(self, session: Session, segments: tuple[Segment, ...]) -> str:
         """Notes with their play links; placing them again takes a tenth of a second, so
-        the last result is kept. (Original never changes.)"""
-        key = (session.id, self._version_stamp(session, "Formatted"))
+        the last result is kept. (Original never changes.) It is kept by the notes' text:
+        a job can replace the file just after it was read."""
+        key = (session.id, segments)
         if self.placed_notes is None or self.placed_notes[0] != key:
             source = self.store.load_transcript(session.id, "raw").segments
             self.placed_notes = key, linked_notes(segments, timestamp, source)
