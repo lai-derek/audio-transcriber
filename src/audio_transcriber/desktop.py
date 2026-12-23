@@ -101,7 +101,9 @@ def main() -> int:
     # A lecture left "processing" by a job that crashed or was killed (its job lock is
     # free) is shown as interrupted, ready to resume; running jobs are left alone.
     try:
-        SessionStore(data_dir).recover_interrupted()
+        store = SessionStore(data_dir)
+        store.recover_interrupted()
+        store.remove_unfinished_imports()
     except OSError, ValueError:
         pass
     trim = QTimer(app)

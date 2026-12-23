@@ -322,3 +322,48 @@ def test_a_failed_import_leaves_no_lecture_folder(tmp_path, monkeypatch):
     with pytest.raises(FileNotFoundError):
         runner.run_new(tmp_path / "missing.wav")
     assert not store.lectures.exists() or list(store.lectures.iterdir()) == []
+
+
+KILLED_IMPORT = """
+import os, sys
+from pathlib import Path
+from audio_transcriber import pipeline, storage
+from audio_transcriber.engines import MockSpeechEngine
+
+library, source, stage = sys.argv[1:]
+if stage == "copying":
+    storage.os.fsync = lambda descriptor: os._exit(9)
+else:
+    storage.sha256_file = lambda path: os._exit(9)
+options = pipeline.BatchOptions(model_id="mock", requested_device="CPU")
+store = storage.SessionStore(Path(library))
+pipeline.BatchRunner(store, lambda device: MockSpeechEngine(), [], options).run_new(Path(source))
+"""
+
+
+@pytest.mark.parametrize("stage", ["copying", "hashing"])
+def test_a_killed_import_is_cleared_at_the_next_start(tmp_path, three_second_wav, stage):
+    library = tmp_path / "library"
+    command = [sys.executable, "-c", KILLED_IMPORT, str(library), str(three_second_wav), stage]
+    assert subprocess.run(command).returncode == 9  # noqa: S603 - fixed test command
+    store = SessionStore(library)
+    [folder] = store.lectures.iterdir()
+    with lecture_job(folder):
+        assert store.remove_unfinished_imports() == 0  # Still being imported.
+    (folder / "note.txt").write_text("mine")
+    assert store.remove_unfinished_imports() == 0  # Not only an import's own files.
+    (folder / "note.txt").unlink()
+    assert store.remove_unfinished_imports() == 1
+    assert list(store.lectures.iterdir()) == [] and three_second_wav.is_file()
+
+
+def test_clearing_killed_imports_leaves_other_folders(tmp_path, three_second_wav):
+    store = SessionStore(tmp_path / "library")
+    kept = store.lectures / "copied"
+    (kept / "source").mkdir(parents=True)
+    (kept / "job.lock").write_bytes(b"\0")
+    (kept / "source" / "original.wav").write_bytes(b"audio")
+    (kept / "source" / "source.json").write_text("{}")  # The copy was verified.
+    (store.lectures / "starting").mkdir()  # No lock yet: it may be starting right now.
+    assert store.remove_unfinished_imports() == 0
+    assert kept.is_dir() and (store.lectures / "starting").is_dir()
