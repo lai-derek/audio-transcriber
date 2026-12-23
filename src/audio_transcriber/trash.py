@@ -2,9 +2,10 @@
 
 Deleting moves the whole lecture folder, unchanged, into `trash/` beside a small
 record. It can be restored for TRASH_DAYS; after that `empty_trash` removes it
-for good. Nothing in the live library is ever removed automatically, and neither
+for good. No lecture in the live library is ever removed automatically, and neither
 is a trashed lecture whose deletion date is not known for certain or a folder the
-app did not put here.
+app did not put here. (SessionStore.remove_unfinished_imports clears what an import
+killed before it saved a lecture left behind.)
 """
 
 from __future__ import annotations

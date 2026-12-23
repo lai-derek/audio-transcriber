@@ -61,13 +61,12 @@ earlier one:
   out when the notes are shown, from the saved notes and the Original
   transcript (`alignment.heading_times`): the heading sections of a block are
   matched in order to its transcript segments by shared rare words and
-  numbers, and a heading with weak support gets no link. Summary points get a
-  link at their start the same way (`alignment.point_times`), matched against
-  20-second stretches of the whole transcript; a point gets none unless one
-  stretch clearly holds it. Nothing extra is saved, so older notes and
-  summaries get the links too. Typed copies keep the links, while Copy all and
-  text and Markdown exports drop them (`formatting.strip_play_links`). JSON
-  exports keep the block times, not the estimated heading or point times.
+  numbers, and a heading with weak support gets no link. Nothing extra is saved,
+  so older notes get the links too. Summaries read as prose and have no links;
+  ones kept in an older typed copy are hidden. Typed copies of Notes and
+  Transcript keep the links, while Copy all and text and Markdown exports drop
+  them (`formatting.strip_play_links`). JSON exports keep the block times, not
+  the estimated heading times.
 - Deleting a lecture moves its whole folder to the Trash for 30 days.
 - History is kept forever unless the student chooses a period under Settings →
   Storage (`retention.py`). Then the window deletes, at start-up and hourly,
@@ -184,6 +183,11 @@ and reopens the app.
   operating system releases the lock of a process that crashes or is killed, so its
   lecture can be resumed at once, and the app shows such a lecture as paused when it
   starts. The app offers Resume only while no other job holds the lecture.
+- The Trash uses the same lock: a lecture is refused only while a job holds it.
+- An import that was killed while copying leaves a folder with a partial private copy
+  and no lecture record. The app deletes it at the next start
+  (`SessionStore.remove_unfinished_imports`) if its lock is free and it holds only
+  the import's own files; the student's own recording is never touched.
 - Cancelled or failed AI steps leave the previous complete result in place.
 - All metadata is written to a temporary file and renamed into place.
 
@@ -195,13 +199,13 @@ Code is in [`src/audio_transcriber`](src/audio_transcriber).
 |---|---|
 | Records and storage | `models.py` (records), `storage.py` (library, atomic writes, path checks), `editing.py` (Edited revisions), `versions.py` (saved AI results, user copies), `retention.py` (deleting old history), `trash.py`, `reclaim.py` (freeing space) |
 | Speech | `media.py` (decoding), `chunking.py`, `checkpoint.py`, `engines.py` (sherpa-onnx and OpenVINO engines), `devices.py` (benchmarks), `pipeline.py` (`BatchRunner`) |
-| Text | `cleanup.py` (Balanced rules), `dictionary.py`, `ai_cleanup.py` (text model, prompts, checks), `formatting.py` (notes), `summary.py` |
+| Text | `cleanup.py` (Balanced rules), `dictionary.py`, `ai_cleanup.py` (text model, prompts, checks), `formatting.py` (notes), `alignment.py` (heading times), `summary.py`, `math_text.py` (finding formulas) |
 | Output | `export.py` (text, Markdown, SRT, JSON) |
 | Models and updates | `acquisition.py`, `updates.py`, `update_helper.py` |
-| Desktop | `desktop.py` (launcher), `desktop_ui.py` (main window), `desktop_player.py`, `desktop_markdown.py` (Notes and Summary Markdown in the text box), `desktop_math.py` (reading view HTML), `desktop_editing.py`, `desktop_versions.py`, `desktop_trash.py`, `desktop_storage.py`, `desktop_setup.py`, `desktop_worker.py` |
+| Desktop | `desktop.py` (launcher), `desktop_ui.py` (main window), `desktop_player.py`, `desktop_text_view.py` (pop-out view), `desktop_reader.py` (reading view), `desktop_markdown.py` (Notes and Summary Markdown in the text box), `desktop_math.py` (reading view HTML), `desktop_editing.py`, `desktop_versions.py`, `desktop_trash.py`, `desktop_history.py` (history deletion), `desktop_storage.py`, `desktop_setup.py`, `desktop_words.py` (custom words, snippets), `desktop_shortcuts.py` (shortcut field), `desktop_widgets.py` (shared helpers), `desktop_tray.py`, `windows_startup.py` (sign-in entry), `desktop_log.py` (crash log), `desktop_worker.py` |
 | Model processes | `resident.py`, `cli.py` (commands, also run inside the model process) |
-| Link import (prototype) | `link_import.py` (link checks, FFmpeg download, Chrome and Edge over a DevTools pipe), `desktop_link_import.py` |
-| Dictation | `desktop_dictation.py`, `dictation.py`, `dictation_speech.py`, `windows_dictation.py`, `insertion.py`, `config.py` |
+| Link import (prototype) | `link_import.py` (link checks, FFmpeg download, Chrome and Edge over a DevTools pipe), `link_http.py`, `desktop_link_import.py` |
+| Dictation | `desktop_dictation.py`, `desktop_overlay.py` (status), `windows_focus.py` (focused field), `dictation.py`, `dictation_speech.py`, `windows_dictation.py`, `insertion.py`, `config.py` |
 | Evaluation | `evaluate.py`, `metrics.py` |
 
 To follow a feature into its tests, search both folders, for example

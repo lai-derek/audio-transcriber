@@ -498,14 +498,16 @@ headings left without a link, 4 would have been correct. Failures:
   no words with the transcript.
 
 Time to lay out the notes with heading times: 8 ms for the longest lecture (17
-minutes, 315 segments), so nothing is cached.
+minutes, 315 segments). A one-hour lecture took longer, and the window laid the notes
+out again on every refresh during a job, so it keeps the text it last placed.
 
-**Summary points.** Each summary point (a list item with its sub-items, or a
-paragraph) is matched against every 20-second stretch of the whole transcript
-(`alignment.point_times`). A point gets a link only when its best stretch holds at
-least **0.4** of its weighted words and at least **0.2** more than the best stretch 20 s
-or more away. Below that, a point gets no link, as does one said in two places. The
-link goes one segment before the first matched words. All 194 points in the 9
+**Summary points (removed).** Summaries later became prose without play links, and the
+matching code (`alignment.point_times`, in Git history up to 1.0.1) was removed. This is
+what was measured. Each summary point (a list item with its sub-items, or a paragraph)
+was matched against every 20-second stretch of the whole transcript. A point got a link
+only when its best stretch held at least **0.4** of its weighted words and at least
+**0.2** more than the best stretch 20 s or more away. Below that, a point got no link,
+as did one said in two places. The link went one segment before the first matched words. All 194 points in the 9
 lectures with a summary were marked by hand and scored with the same rules as the
 headings:
 
