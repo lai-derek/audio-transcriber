@@ -261,7 +261,19 @@ def test_download_repairs_existing_model_and_keeps_old_files(
     assert verify_installed(models, spec) == repaired
     previous = list(models.glob(f".previous-{spec.id}-*"))
     assert len(previous) == 1
+    assert [path.name for path in previous[0].iterdir()] == ["personal-note.txt"]
     assert (previous[0] / "personal-note.txt").read_text() == "keep this file"
+
+
+def test_repair_leaves_no_copy_of_the_damaged_model(tmp_path, tiny_fixture, monkeypatch):
+    spec = local_spec(tmp_path)
+    monkeypatch.setitem(MANIFEST, spec.id, spec)
+    models = tmp_path / "models"
+    installed = download_model(spec.id, models, local_fetcher(tiny_fixture))
+    (installed / "tokenizer.json").write_text("broken")
+    repaired = download_model(spec.id, models, local_fetcher(tiny_fixture))
+    assert verify_installed(models, spec) == repaired
+    assert [path.name for path in models.iterdir()] == [spec.id]
 
 
 def test_failed_repair_keeps_existing_model_in_place(tmp_path, tiny_fixture, monkeypatch):
@@ -481,3 +493,27 @@ def test_long_checksums_are_announced(tmp_path, tiny_fixture, monkeypatch):
         spec.id, tmp_path / "models", local_fetcher(tiny_fixture), checking=events.append
     )
     assert events == [True, False]  # Only the 1000-byte file is long enough to announce.
+
+
+def test_a_full_disk_is_not_reported_as_a_network_problem(tmp_path, monkeypatch):
+    import errno
+    import io
+
+    import audio_transcriber.acquisition as acquisition
+
+    attempts = []
+
+    def open_url(url, timeout):
+        attempts.append(url)
+        return io.BytesIO(b"0123456789")
+
+    def full(out, data):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(acquisition.urllib.request, "urlopen", open_url)
+    monkeypatch.setattr(acquisition, "_write_all", full)
+    # DownloadInterrupted keeps what was already downloaded for the next attempt.
+    with pytest.raises(acquisition.DownloadInterrupted, match="No space left") as caught:
+        acquisition.https_fetcher()("https://huggingface.co/model", tmp_path / "model.bin", 10)
+    assert "free space" in str(caught.value) and "internet" not in str(caught.value)
+    assert len(attempts) == 1

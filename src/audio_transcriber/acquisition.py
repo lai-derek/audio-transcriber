@@ -28,8 +28,9 @@ import urllib.request
 import uuid
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
+from io import RawIOBase
 from pathlib import Path
 
 ALLOWED_HOSTS = frozenset({"huggingface.co"})
@@ -55,6 +56,18 @@ def _stopped() -> DownloadInterrupted:
     return DownloadInterrupted(
         "Download stopped. Downloaded parts are kept; start the download again to continue."
     )
+
+
+@contextmanager
+def _saving() -> Iterator[None]:
+    """Report a local file failure as itself; retrying the network would not help."""
+    try:
+        yield
+    except OSError as error:
+        raise DownloadInterrupted(
+            f"Could not save the download ({error.strerror or error}). Check the free space "
+            "and the model folder, then start the download again to continue where it stopped."
+        ) from error
 
 
 @dataclass(frozen=True)
@@ -532,24 +545,32 @@ def https_fetcher(
         def attempt(counted: Callable[[int], None]) -> None:
             received = 0
             # URL is manifest-constructed HTTPS only (see ModelSpec.url_for).
-            with (
-                urllib.request.urlopen(url, timeout=20) as response,  # noqa: S310
-                destination.open("wb") as out,
-            ):
-                while chunk := response.read(READ_CHUNK):
-                    if cancelled and cancelled():
-                        raise _stopped()
-                    received += len(chunk)
-                    if received > expected_size:
-                        raise AcquisitionError("download exceeded the expected size limit")
-                    out.write(chunk)
-                    counted(len(chunk))
+            with urllib.request.urlopen(url, timeout=20) as response:  # noqa: S310
+                with _saving():
+                    out = destination.open("wb", buffering=0)
+                with out:
+                    while chunk := response.read(READ_CHUNK):
+                        if cancelled and cancelled():
+                            raise _stopped()
+                        received += len(chunk)
+                        if received > expected_size:
+                            raise AcquisitionError("download exceeded the expected size limit")
+                        with _saving():
+                            _write_all(out, chunk)
+                        counted(len(chunk))
             if received < expected_size:
                 raise ConnectionError("the connection closed before the file finished")
 
         _retrying(attempt, report, cancelled)
 
     return fetch
+
+
+def _write_all(out: RawIOBase, data: bytes) -> None:
+    """An unbuffered write can be partial; unbuffered, a full disk fails here, not at close."""
+    view = memoryview(data)
+    while view:
+        view = view[out.write(view) or 0 :]
 
 
 class _Counter:
@@ -625,7 +646,7 @@ def _fetch_ranges(
         except OSError, ValueError, TypeError:
             done = set()
     if not done:
-        with destination.open("wb") as output:
+        with _saving(), destination.open("wb") as output:
             output.truncate(expected_size)
     elif report:
         report(sum(min(block, expected_size - start) for start in done))
@@ -638,8 +659,9 @@ def _fetch_ranges(
         with failure_lock:
             done.add(start)
             temporary = parts.with_name(parts.name + ".tmp")
-            temporary.write_text(json.dumps(sorted(done)), encoding="utf-8")
-            os.replace(temporary, parts)
+            with _saving():
+                temporary.write_text(json.dumps(sorted(done)), encoding="utf-8")
+                os.replace(temporary, parts)
 
     def stopped() -> bool:
         return abort.is_set() or bool(cancelled and cancelled())
@@ -661,7 +683,9 @@ def _fetch_ranges(
                 ):
                     raise AcquisitionError("model server returned an unexpected byte range")
                 remaining = end - start + 1
-                with destination.open("r+b") as output:
+                with _saving():
+                    output = destination.open("r+b", buffering=0)
+                with output:
                     output.seek(start)
                     while remaining:
                         if stopped():
@@ -669,7 +693,8 @@ def _fetch_ranges(
                         chunk = response.read(min(READ_CHUNK, remaining))
                         if not chunk:
                             raise ConnectionError("the connection closed before the range finished")
-                        output.write(chunk)
+                        with _saving():
+                            _write_all(output, chunk)
                         remaining -= len(chunk)
                         counted(len(chunk))
                     if response.read(1):
@@ -822,12 +847,23 @@ def download_model(
             if previous is not None and not final_dir.exists():
                 os.rename(previous, final_dir)
             raise
+        if previous is not None:
+            _drop_replaced_files(previous, spec)
         return final_dir
     except DownloadInterrupted:
         raise  # Keep verified files and finished ranges for the next attempt.
     except BaseException:
         shutil.rmtree(stage, ignore_errors=True)
         raise
+
+
+def _drop_replaced_files(previous: Path, spec: ModelSpec) -> None:
+    """Delete the model's own files from a repaired install; files someone else put there
+    stay in the .previous- folder."""
+    with suppress(OSError):
+        for entry in spec.files:
+            (previous / entry.name).unlink(missing_ok=True)
+        previous.rmdir()  # Fails, and keeps the folder, while other files remain.
 
 
 def partial_download(models_root: Path, model_id: str) -> bool:
