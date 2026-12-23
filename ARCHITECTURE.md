@@ -100,8 +100,10 @@ the result before keeping it.
   is marked "⚠ check this number". Mostly prose needs no model.
 - **Summary** distills the cleanup (or Original before cleanup exists) into a few
   takeaways in the chosen layout. Longer recordings are condensed in parts and
-  merged in bounded requests. An empty or over-limit answer at any stage, or a
-  merge that makes too little progress, stops the run before publication. Final
+  merged in bounded requests. A part the model finds nothing to note in, such as
+  goodbyes at the end, is left out; if it is longer than about a minute of speech,
+  the summary carries a review warning. Any other empty answer, an over-limit answer,
+  or a merge that makes too little progress stops the run before publication. Final
   takeaways with unsupported numeric values carry a review warning.
 
 Requests within a job are sent together; on the GPU the model also drafts tokens
