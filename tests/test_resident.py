@@ -149,3 +149,32 @@ def test_resident_releases_unread_batch_results_at_job_end(monkeypatch, tmp_path
     assert resident.run(["cleanup"]) == 130
     assert not model._prefetched
     assert len(model.answers) == ANSWER_CACHE
+
+
+def test_preloading_the_text_model_hashes_its_files_once(tmp_path, monkeypatch):
+    import hashlib
+    from dataclasses import replace
+
+    from audio_transcriber import acquisition, ai_cleanup
+
+    data = b"weights"
+    entry = acquisition.ModelFile("model.bin", hashlib.sha256(data).hexdigest(), len(data))
+    spec = replace(acquisition.MANIFEST[DEFAULT_MODEL], id="tiny-text", files=(entry,))
+    monkeypatch.setitem(acquisition.MANIFEST, spec.id, spec)
+    folder = tmp_path / "models" / spec.id
+    folder.mkdir(parents=True)
+    (folder / entry.name).write_bytes(data)
+    hashed = []
+    real = acquisition._sha256
+    monkeypatch.setattr(acquisition, "_sha256", lambda path: hashed.append(path) or real(path))
+    monkeypatch.setattr(ai_cleanup.LocalCleanupModel, "load", lambda self: None)
+    monkeypatch.setattr(resident, "CACHE", {})
+    item = {"kind": "cleanup", "model": spec.id, "device": "AUTO", "data_dir": str(tmp_path)}
+    resident.load([item])
+    assert len(hashed) == 1
+    resident.unload()
+    resident.load([item])  # Unloading forgets the check, as before a repair.
+    assert len(hashed) == 2
+    monkeypatch.setattr(resident, "CACHE", None)
+    ai_cleanup.make_model(spec.id, tmp_path / "models", "CPU", tmp_path / "cache")
+    assert len(hashed) == 3  # A one-off command always checks.
