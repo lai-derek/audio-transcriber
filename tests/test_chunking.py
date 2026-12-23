@@ -9,6 +9,7 @@ import pytest
 
 from audio_transcriber.chunking import (
     ChunkSpec,
+    ChunkWindow,
     iter_source_windows,
     merge_overlap,
     normalize_for_dedup,
@@ -173,3 +174,19 @@ def test_repeated_text_at_zero_overlap_boundary_is_preserved() -> None:
 
 def test_normalize_for_dedup_is_conservative() -> None:
     assert normalize_for_dedup("  The   THE! end. ") == normalize_for_dedup("the the end")
+
+
+@pytest.mark.parametrize("width", [1, 2, 4])
+def test_read_chunk_converts_every_sample_width_exactly(tmp_path: Path, width: int) -> None:
+    signed = width > 1
+    low, high = (-(1 << (8 * width - 1)), (1 << (8 * width - 1)) - 1) if signed else (0, 255)
+    values = [low, high, 0, 1, high // 2]
+    path = tmp_path / "samples.wav"
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(width)
+        handle.setframerate(16_000)
+        handle.writeframes(b"".join(v.to_bytes(width, "little", signed=signed) for v in values))
+    expected = [v / (1 << (8 * width - 1)) if signed else (v - 128) / 128.0 for v in values]
+    window = ChunkWindow(0, 0, len(values), 0.0, len(values) / 16_000, True)
+    assert read_chunk(path, window) == expected
