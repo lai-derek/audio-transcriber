@@ -22,7 +22,7 @@ from audio_transcriber.desktop_ui import (  # noqa: E402
 )
 from audio_transcriber.editing import revision_history  # noqa: E402
 from audio_transcriber.models import Segment  # noqa: E402
-from audio_transcriber.storage import sha256_file  # noqa: E402
+from audio_transcriber.storage import lecture_job, sha256_file  # noqa: E402
 
 pytestmark = pytest.mark.usefixtures("tiny_desktop_models")
 
@@ -2589,10 +2589,9 @@ def test_trash_after_model_process_dies(app, window, tmp_path, slow_speech, exte
     wait_finished(app, window)
     assert window.store.load_session(session_id).status == "processing"
     if external_resume:
-        # Resume rewrites session.json even if its status already said processing.
-        window.store.save_session(window.store.load_session(session_id))
-        window.refresh()
-        window._trash_now(session_id)
+        with lecture_job(folder):
+            window.refresh()
+            window._trash_now(session_id)
         assert folder.is_dir() and list_trash(window.store) == []
         assert "another program" in window.status.text()
         return
@@ -2621,7 +2620,8 @@ def test_lecture_resumed_by_another_program_is_not_deleted(app, window, three_se
     other.status = "processing"
     window.store.save_session(other)
     window.refresh()
-    window._trash_now(session.id)
+    with lecture_job(window.store.session_dir(session.id)):
+        window._trash_now(session.id)
     assert window.store.session_dir(session.id).is_dir()
 
 
@@ -3870,3 +3870,31 @@ def test_an_edited_copy_stays_reachable_after_regenerating(
     window.other_copy_button.click()
     assert window.rendered_ai_rev == newer and not window.showing_copy
     assert "My own sentence." not in window.transcript.toPlainText()
+
+
+def test_job_timer_refreshes_only_when_something_changed(window, monkeypatch):
+    from audio_transcriber.models import Session
+
+    session = Session("one", "First", "processing", "a.wav")
+    window.store.create(session)
+    for _ in range(3):
+        window._poll_job()  # Finds the lecture, then recognizes it as the running one.
+    assert window.active_id == "one"
+    refreshed = []
+    refresh = window.refresh
+    monkeypatch.setattr(window, "refresh", lambda: refreshed.append(1) or refresh())
+    window._poll_job()
+    assert refreshed == []
+    session.title = "Renamed elsewhere"
+    window.store.save_session(session)
+    window._poll_job()
+    window._poll_job()
+    assert len(refreshed) == 1 and "Renamed" in window.library.item(0).text()
+    window.ai_stage = "Writing notes"
+    window._poll_job()
+    assert len(refreshed) == 2
+    # An unreadable record may be a file being replaced: every tick looks again.
+    (window.store.session_dir("one") / "session.json").write_text("{")
+    window._poll_job()
+    window._poll_job()
+    assert len(refreshed) == 4

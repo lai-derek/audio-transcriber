@@ -11,7 +11,7 @@ import pytest
 from audio_transcriber.engines import MockSpeechEngine
 from audio_transcriber.models import Session
 from audio_transcriber.pipeline import BatchOptions, BatchRunner
-from audio_transcriber.storage import SessionStore
+from audio_transcriber.storage import SessionStore, lecture_job
 from audio_transcriber.trash import (
     TRASH_DAYS,
     TrashError,
@@ -51,10 +51,9 @@ def test_trash_and_restore_keep_the_lecture_intact(ready):
 
 def test_busy_lectures_are_refused(ready):
     store, session = ready
-    session.status = "processing"
-    store.save_session(session)
-    with pytest.raises(TrashError, match="transcribed"):
-        trash_lecture(store, session.id)
+    with lecture_job(store.session_dir(session.id)):  # A job of any kind, whatever the status.
+        with pytest.raises(TrashError, match="another program"):
+            trash_lecture(store, session.id)
     assert store.session_dir(session.id).is_dir()
 
 
@@ -210,18 +209,12 @@ def test_an_earlier_record_does_not_date_a_later_deletion(tmp_path):
 
 
 @pytest.mark.parametrize("status", ["recording", "processing"])
-def test_stuck_lecture_can_be_deleted_but_one_changing_now_cannot(ready, status):
+def test_a_crashed_jobs_lecture_can_be_deleted_at_once(ready, status):
     store, session = ready
-    session.status = status
+    session.status = status  # Changed only now, but no job holds its lock.
     store.save_session(session)
-    with pytest.raises(TrashError, match="transcribed"):
-        trash_lecture(store, session.id)  # Perhaps another program is transcribing it.
     folder = store.session_dir(session.id)
-    for path in (*folder.iterdir(), folder):
-        os.utime(path, (time.time() - 3600,) * 2)
     before = {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
     trash_lecture(store, session.id)
     restore_lecture(store, session.id)
     assert {p: p.read_bytes() for p in folder.rglob("*") if p.is_file()} == before
-    store.save_session(session)
-    trash_lecture(store, session.id, stopped=True)  # The window ran it and it ended.
