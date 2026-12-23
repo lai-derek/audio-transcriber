@@ -42,6 +42,9 @@ from .storage import SessionStore, sha256_file
 
 PROMPT_VERSION = "summary-v11"
 PART_CHARS = 5000  # Transcript characters per request (about 1,200 tokens).
+# A part the model finds nothing to note in is left out; one longer than this (about a
+# minute of speech, so not just goodbyes) also asks for a review of the summary.
+UNNOTED_CHARS = 1000
 BATCH_REQUESTS = 16  # Keeps outstanding requests well below the model's answer cache.
 STYLES = ("prose", "mixed", "structured")
 # The summary's shape follows the recording's length: a few sentences for a short one,
@@ -552,6 +555,7 @@ def summarize_session(
             raise CleanupCancelled("Summary stopped; previous versions remain available")
 
     def generate_round(requests: list[str], stage: str) -> list[str]:
+        """One answer per request. A part with nothing to note gives an empty one."""
         answers: list[str] = []
         total = len(records) + len(requests) + (stage in ("part", "merge"))
         for offset in range(0, len(requests), BATCH_REQUESTS):
@@ -567,10 +571,13 @@ def summarize_session(
                 generated = generate_or_none(model, request, "summary", stage)
                 check_cancelled()
                 notes = strip_invented_expansions(tidy_markdown(generated or ""), text)
+                block_warnings: list[str] = []
                 if generated is None or len(notes) > PART_CHARS:
                     reason = "the model exceeded its output limit"
                 elif not any(char.isalnum() for point in summary_points(notes) for char in point):
                     reason = "the model returned empty output"
+                    if stage == "part" and (any(answers) or len(answers) + 1 < len(requests)):
+                        notes, reason, block_warnings = "", "", ["nothing-to-note"]
                 else:
                     reason = ""
                 if reason:
@@ -583,7 +590,7 @@ def summarize_session(
                         "stage": stage,
                         "seconds": round(share + time.perf_counter() - started, 4),
                         "used_source": False,
-                        "warnings": [],
+                        "warnings": block_warnings,
                         "actual_device": getattr(model, "device", None),
                         "device_fallback": getattr(model, "fallback_reason", None),
                     }
@@ -605,6 +612,7 @@ def summarize_session(
         return source
 
     summary_source = parts[0]
+    unnoted = False
     words = len(text.split())
     final_stage = "final-brief" if words < BRIEF_WORDS else "final"
     if len(parts) > 1:
@@ -612,6 +620,11 @@ def summarize_session(
         sections = words >= SECTION_WORDS and getattr(model, "device", device) != "NPU"
         final_stage = "final-sections" if sections else "final-long"
         part_notes = generate_round(parts, "part")
+        unnoted = any(
+            not note and len(part) > UNNOTED_CHARS
+            for part, note in zip(parts, part_notes, strict=True)
+        )
+        part_notes = [note for note in part_notes if note]
     answer = ""
     if final_stage == "final-sections":
         # Length sets roughly how many topics to ask for; the topics set the sections.
@@ -650,6 +663,8 @@ def summarize_session(
     answer = answer or generate_round([summary_source], final_stage)[0]
     summary = shape_summary(answer, known_numbers(text))
     warnings = ["new-number"] if FLAG in summary else []
+    if unnoted:
+        warnings.append("part-left-out")
     records[-1]["warnings"] = warnings
     check_cancelled()
     if sha256_file(source_path) != source_hash:

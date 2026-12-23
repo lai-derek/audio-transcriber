@@ -21,6 +21,7 @@ from audio_transcriber.summary import (
     PART_CHARS,
     known_numbers,
     summarize_session,
+    summary_review_message,
     unsupported_number,
 )
 from audio_transcriber.versions import read_saved, save_result, save_user_text
@@ -158,7 +159,7 @@ def test_long_sessions_are_summarized_in_bounded_parts_then_merged(ready):
 @pytest.mark.parametrize(
     ("failed_stage", "failure", "message"),
     [
-        ("part", "empty", r"empty output during summary part 2/"),
+        ("part", "all-empty", r"empty output during summary part 4/4"),
         ("part", "runaway", r"output limit during summary part 2/"),
         ("merge", "empty", r"empty output during summary merge 2/"),
         ("merge", "runaway", r"output limit during summary merge 2/"),
@@ -187,7 +188,7 @@ def test_incomplete_round_refuses_to_publish_over_a_saved_v7_summary(
                 self.failed_stage_calls += 1
                 if failure == "echo":
                     return text
-                if style == "final-long" or self.failed_stage_calls == 2:
+                if failure == "all-empty" or style == "final-long" or self.failed_stage_calls == 2:
                     if failure == "runaway":
                         raise RunawayOutput("token limit")
                     return "# Overview\n\n1."
@@ -197,6 +198,38 @@ def test_incomplete_round_refuses_to_publish_over_a_saved_v7_summary(
         summarize_session(store, session.id, Incomplete(), DEFAULT_MODEL)
     assert target.read_bytes() == previous
     assert {path.name: path.read_bytes() for path in history.glob("*.json")} == previous_history
+
+
+@pytest.mark.parametrize("empty", ["goodbyes", "middle", "first"])
+def test_a_part_with_nothing_to_note_is_left_out(ready, empty):
+    store, session = ready
+    sentence = "The pump moves water through the pipes. "
+    text = sentence * 260 + "See you all on Thursday."  # Two full parts and a short leftover.
+    write_ai(store, session.id, text)
+    index = {"first": 0, "middle": 1, "goodbyes": 2}[empty]
+
+    class Model:
+        parts = 0
+        merged = ""
+
+        def generate(self, text, mode, style):
+            if style == "part":
+                self.parts += 1
+                return "-" if self.parts == index + 1 else f"- Point {'abc'[self.parts - 1]}."
+            self.merged = text
+            return "The lecture covers pumps."
+
+    model = Model()
+    summarize_session(store, session.id, model, DEFAULT_MODEL)
+    assert model.parts == 3
+    kept = [f"- Point {name}." for i, name in enumerate("abc") if i != index]
+    assert model.merged == "\n\n".join(kept)
+    summary = store.load_transcript(session.id, "summary")
+    assert summary.text == "The lecture covers pumps."
+    blocks = summary.transformation["blocks"]
+    assert [bool(block["warnings"]) for block in blocks[:3]] == [i == index for i in range(3)]
+    # A few minutes left out ask for a review; a short goodbye does not.
+    assert bool(summary_review_message(summary)) == (empty != "goodbyes")
 
 
 def test_parts_are_sent_together_and_their_time_is_recorded(ready):
