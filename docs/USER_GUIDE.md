@@ -268,7 +268,7 @@ the window under it. Turn it off with **Show the recording indicator** under
 **Recording**.
 
 If insertion fails, the indicator says **Not typed · saved in Dictations**.
-Select **Dictations** and click **Copy text**, or assign **Copy last dictation**
+Select **Dictations** and click **Copy all**, or assign **Copy last dictation**
 in **Dictation settings** to copy the latest available text without switching
 apps. This optional shortcut starts unassigned. It replaces the clipboard only
 when you use it and text is available. Password fields and elevated apps
@@ -348,6 +348,12 @@ nothing until AI is on again.
 Heavy rewrites the most. Check dictated email and documents before sending them.
 
 ### Dictation history
+
+Use **Hide library** (**Ctrl+B**) and the same zoom controls as Lectures.
+**Ctrl+F** finds text in the selected take and **F3** advances to the next
+match. **Pop out** moves the text and player into a separate window.
+**Copy all** and **Export…** use the version on screen, including raw text
+when selected. Switching to Lectures docks the dictation again.
 
 Switch between **Lectures** and **Dictations** above the library. New takes
 appear newest first without opening the tab. Search the original or cleaned

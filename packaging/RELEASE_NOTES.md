@@ -13,6 +13,8 @@ summaries on your computer. No account required.
 
 ## New in 1.1.1
 
+- Zoom, hide the library, find text, pop out a dictation or export it as plain text.
+
 - Reuse the stopped microphone between takes and play the start sound during
   setup. Wait for **Recording** to speak. Mute **Start** separately for the
   quickest response while keeping stop and failure sounds.
