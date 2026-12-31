@@ -53,7 +53,6 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
-    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -75,7 +74,7 @@ from .desktop_setup import (
     select,
 )
 from .desktop_shortcuts import ShortcutField
-from .desktop_takes import TakesView
+from .desktop_takes import DictationText, TakesView
 from .desktop_widgets import encode_geometry, restore_usable_geometry
 from .dictation import (
     DEFAULT_APP_RULES,
@@ -557,14 +556,14 @@ class DictationWindow(QDialog):
         self.results.setMinimumHeight(72)
         self.results.currentRowChanged.connect(self._show_record)
 
-        self.text = QTextEdit()
+        self.text = DictationText()
         self.text.setReadOnly(True)
         self.text.setMinimumHeight(110)
 
         self.raw = QCheckBox("Show unedited transcript")
         self.raw.setToolTip("Show what was heard before AI cleanup.")
         self.raw.toggled.connect(lambda: self._show_record(self.results.currentRow()))
-        self.copy = QPushButton("Copy text")
+        self.copy = QPushButton("Copy all")
         self.copy.clicked.connect(self.copy_text)
         self.history_button = QPushButton("Open dictation history")
         self.history_button.clicked.connect(owner.open_dictations)
@@ -1852,7 +1851,7 @@ class DictationWindow(QDialog):
         self._refresh_history()
         if success and snippet and ("\n" in text or "\r" in text):
             self.outcome = "skipped" if self.intended is not None else "saved"
-            self._idle("Multiline snippet saved. Use Copy text to paste it.")
+            self._idle("Multiline snippet saved. Use Copy all to paste it.")
         elif success and text.strip() and self.intended is not None and self.native is not None:
             # History is durable before the focus check or any generated keystrokes.
             self._state("inserting")
@@ -1873,7 +1872,7 @@ class DictationWindow(QDialog):
         elif success:
             self.outcome = "saved" if text.strip() else "no_speech"
             self._idle(
-                f"Text saved. Use Copy text to paste it. Cleanup: {self.cleanup_label()}."
+                f"Text saved. Use Copy all to paste it. Cleanup: {self.cleanup_label()}."
                 if text.strip()
                 else "No speech was recognized."
             )
@@ -1891,7 +1890,7 @@ class DictationWindow(QDialog):
             (
                 "Text saved and input sent to the target field."
                 if result and result.inserted
-                else f"Text saved. {result.reason if result else 'Use Copy text to paste it.'}"
+                else f"Text saved. {result.reason if result else 'Use Copy all to paste it.'}"
             )
             + f" Cleanup: {self.cleanup_label()}."
         )

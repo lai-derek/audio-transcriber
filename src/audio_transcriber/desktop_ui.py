@@ -873,7 +873,7 @@ class LectureWindow(QMainWindow):
         library_bar.setContentsMargins(0, 0, 0, 0)
         self.library_toggle_button = QPushButton("Hide library")
         self.library_toggle_button.setObjectName("libraryToggle")
-        self.library_toggle_button.setAccessibleName("Toggle lecture library")
+        self.library_toggle_button.setAccessibleName("Toggle library")
         self.library_toggle_button.setStyleSheet("padding: 4px 10px;")
         self.library_toggle_button.clicked.connect(self.toggle_library)
         self.library_tabs = QTabBar()
@@ -974,26 +974,9 @@ class LectureWindow(QMainWindow):
         self.search.setClearButtonEnabled(True)
         self.search.returnPressed.connect(self.find_text)
         tools.addWidget(self.search, 1)
-        self.zoom_out_button = QPushButton("−")
-        self.zoom_out_button.setObjectName("zoomOut")
-        self.zoom_out_button.setAccessibleName("Zoom out")
-        self.zoom_out_button.setToolTip("Smaller text (Ctrl+- or Ctrl+scroll down)")
-        self.zoom_out_button.setStyleSheet("padding: 7px 9px;")
-        self.zoom_out_button.clicked.connect(lambda: self.set_text_size(self.text_size - 1))
-        tools.addWidget(self.zoom_out_button)
-        self.zoom_reset_button = QPushButton("100%")
-        self.zoom_reset_button.setObjectName("zoomReset")
-        self.zoom_reset_button.setAccessibleName("Reset zoom")
-        self.zoom_reset_button.setStyleSheet("padding: 7px 9px;")
-        self.zoom_reset_button.clicked.connect(lambda: self.set_text_size(DEFAULT_TEXT_SIZE))
-        tools.addWidget(self.zoom_reset_button)
-        self.zoom_in_button = QPushButton("+")
-        self.zoom_in_button.setObjectName("zoomIn")
-        self.zoom_in_button.setAccessibleName("Zoom in")
-        self.zoom_in_button.setToolTip("Larger text (Ctrl++ or Ctrl+scroll up)")
-        self.zoom_in_button.setStyleSheet("padding: 7px 9px;")
-        self.zoom_in_button.clicked.connect(lambda: self.set_text_size(self.text_size + 1))
-        tools.addWidget(self.zoom_in_button)
+        self.zoom_out_button, self.zoom_reset_button, self.zoom_in_button = self.add_zoom_buttons(
+            tools
+        )
         self.copy_button = QPushButton("Copy all")
         self.copy_button.setToolTip("Copy the version shown, ready to paste into notes or a doc.")
         self.copy_button.clicked.connect(self.copy_all)
@@ -1252,7 +1235,7 @@ class LectureWindow(QMainWindow):
         self.library_action.setCheckable(True)
         self.library_action.setChecked(True)
         self.library_action.setShortcut(QKeySequence("Ctrl+B"))
-        self.library_action.setToolTip("Show or hide the lecture library sidebar.")
+        self.library_action.setToolTip("Show or hide the library sidebar.")
         self.library_action.triggered.connect(
             lambda checked: self.set_library_collapsed(not checked)
         )
@@ -1988,17 +1971,17 @@ class LectureWindow(QMainWindow):
             self.dictation_window = DictationWindow(self)
             self.dictation_window.changed.connect(self._dictation_changed)
             self.library_pages.addWidget(self.dictation_window.takes)
+            self.dictation_window.takes.sidebar.setVisible(not self.library_collapsed)
+            self.set_text_size(self.text_size)
         return self.dictation_window
 
     def _switch_library(self, index: int) -> None:
         for widget in (
-            self.library_toggle_button,
             self.redo_button,
             self.mode_status,
             *self.mode_buttons.values(),
         ):
             widget.setVisible(index == 0)
-        self.library_action.setEnabled(index == 0)
         if index == 1:
             d = self._get_dictation()
             self.player.player.pause()
@@ -2007,8 +1990,10 @@ class LectureWindow(QMainWindow):
             d.takes.show_record(d.results.currentRow())
         else:
             if self.dictation_window:
+                self.dictation_window.takes.dock()
                 self.dictation_window.takes.player.load(None)
             self.library_pages.setCurrentWidget(self.split)
+        self._sync_view_controls()
 
     def open_dictations(self) -> None:
         if self.dictation_window:
@@ -2108,6 +2093,7 @@ class LectureWindow(QMainWindow):
         self.player.player.stop()
         if self.dictation_window is not None:
             self.dictation_window.hide()
+            self.dictation_window.takes.dock()
             self.dictation_window.takes.player.load(None)
         if self.popout_window is not None:
             self._remember_popout_geometry()
@@ -2477,11 +2463,38 @@ class LectureWindow(QMainWindow):
 
     def _focus_search(self) -> None:
         if self.library_tabs.currentIndex() == 1 and self.dictation_window:
-            self.dictation_window.takes.search.setFocus()
-            self.dictation_window.takes.search.selectAll()
+            self.dictation_window.takes.focus_find()
             return
+        self._focus_lecture_search()
+
+    def _focus_lecture_search(self) -> None:
         self.search.setFocus()
         self.search.selectAll()
+
+    def add_zoom_buttons(
+        self, tools: WrappingControls
+    ) -> tuple[QPushButton, QPushButton, QPushButton]:
+        smaller = QPushButton("−")
+        smaller.setObjectName("zoomOut")
+        smaller.setAccessibleName("Zoom out")
+        smaller.setToolTip("Smaller text (Ctrl+- or Ctrl+scroll down)")
+        smaller.setStyleSheet("padding: 7px 9px;")
+        smaller.clicked.connect(lambda: self.set_text_size(self.text_size - 1))
+        tools.addWidget(smaller)
+        reset = QPushButton("100%")
+        reset.setObjectName("zoomReset")
+        reset.setAccessibleName("Reset zoom")
+        reset.setStyleSheet("padding: 7px 9px;")
+        reset.clicked.connect(lambda: self.set_text_size(DEFAULT_TEXT_SIZE))
+        tools.addWidget(reset)
+        larger = QPushButton("+")
+        larger.setObjectName("zoomIn")
+        larger.setAccessibleName("Zoom in")
+        larger.setToolTip("Larger text (Ctrl++ or Ctrl+scroll up)")
+        larger.setStyleSheet("padding: 7px 9px;")
+        larger.clicked.connect(lambda: self.set_text_size(self.text_size + 1))
+        tools.addWidget(larger)
+        return smaller, reset, larger
 
     def set_text_size(self, size: int) -> None:
         self.text_size = max(10, min(32, size))
@@ -2497,6 +2510,14 @@ class LectureWindow(QMainWindow):
         self.zoom_in_button.setEnabled(self.text_size < 32)
         self.zoom_out_action.setEnabled(self.text_size > 10)
         self.zoom_in_action.setEnabled(self.text_size < 32)
+        if self.dictation_window:
+            d = self.dictation_window
+            d.text.setStyleSheet(self.transcript.styleSheet())
+            smaller, reset, larger = d.takes.zoom_buttons
+            reset.setText(self.zoom_reset_button.text())
+            reset.setToolTip(self.zoom_reset_button.toolTip())
+            smaller.setEnabled(self.text_size > 10)
+            larger.setEnabled(self.text_size < 32)
 
     def _splitter_moved(self, _pos: int, _index: int) -> None:
         sizes = self.split.sizes()
@@ -2509,6 +2530,8 @@ class LectureWindow(QMainWindow):
         self.set_library_collapsed(not self.library_collapsed)
 
     def set_library_collapsed(self, collapsed: bool) -> None:
+        if self.dictation_window:
+            self.dictation_window.takes.sidebar.setVisible(not collapsed)
         if collapsed == self.library_collapsed:
             return
         if collapsed:
@@ -2518,7 +2541,7 @@ class LectureWindow(QMainWindow):
             self.library_collapsed = True
             self.library_panel.hide()
             self.library_toggle_button.setText("Show library")
-            self.library_toggle_button.setToolTip("Show the lecture library sidebar (Ctrl+B).")
+            self.library_toggle_button.setToolTip("Show the library sidebar (Ctrl+B).")
             with QSignalBlocker(self.library_action):
                 self.library_action.setChecked(False)
             return
@@ -2529,7 +2552,7 @@ class LectureWindow(QMainWindow):
         ensure_usable_splitter(self.split, min_left=260, min_right=240)
         self.library_toggle_button.setText("Hide library")
         self.library_toggle_button.setToolTip(
-            "Collapse the lecture library to give the transcript more width (Ctrl+B)."
+            "Collapse the library to give the text more width (Ctrl+B)."
         )
         with QSignalBlocker(self.library_action):
             self.library_action.setChecked(True)
@@ -2548,6 +2571,9 @@ class LectureWindow(QMainWindow):
         return self
 
     def toggle_popout(self) -> None:
+        if self.library_tabs.currentIndex() == 1 and self.dictation_window:
+            self.dictation_window.takes.toggle_popout()
+            return
         if self.popped_out:
             self.dock_text_view()
         else:
@@ -2562,8 +2588,8 @@ class LectureWindow(QMainWindow):
             self.popout_window = PopoutTextWindow(
                 on_dock=self.dock_text_view,
                 on_geometry_changed=self._remember_popout_geometry,
-                on_search=self._focus_search,
-                on_find_next=self.find_text,
+                on_search=self._focus_lecture_search,
+                on_find_next=self._find_lecture_text,
                 on_toggle_play=self.player.toggle,
                 on_zoom=lambda step: self.set_text_size(self.text_size + step),
                 on_reset_zoom=lambda: self.set_text_size(DEFAULT_TEXT_SIZE),
@@ -2655,6 +2681,10 @@ class LectureWindow(QMainWindow):
             self.popout_action.setText("Pop out text view")
             self.popout_action.setToolTip(tip)
             self.popout_action.setEnabled(ready)
+        if self.library_tabs.currentIndex() == 1 and self.dictation_window:
+            self.popout_action.setEnabled(True)
+            self.popout_action.setText(self.dictation_window.takes.pop.text())
+            self.popout_action.setToolTip("Move the dictation view between windows.")
 
     def changeEvent(self, event: QEvent) -> None:
         super().changeEvent(event)
@@ -5476,6 +5506,12 @@ class LectureWindow(QMainWindow):
             self.player.seek(self.segment_starts[index])
 
     def find_text(self) -> None:
+        if self.library_tabs.currentIndex() == 1 and self.dictation_window:
+            self.dictation_window.takes.find_next()
+            return
+        self._find_lecture_text()
+
+    def _find_lecture_text(self) -> None:
         query = self.search.text()
         if query and self.reading and self.read_view is not None:
             self.read_view.findText(query)
@@ -5583,6 +5619,7 @@ class LectureWindow(QMainWindow):
             return
         self.exiting = True
         if self.dictation_window:
+            self.dictation_window.takes.dock()
             self.dictation_window.takes.player.load(None)
         self.player.player.stop()
         if self.link_dialog is not None:

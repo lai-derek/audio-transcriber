@@ -823,3 +823,51 @@ def test_only_stopped_matching_microphone_is_reused(dictation, tmp_path, monkeyp
     mic.failure = "device lost"
     mic.stop()
     assert second.released and mic.standby is None
+
+
+def test_dictation_view_matches_lecture_controls(app, dictation, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QFileDialog
+
+    d = dictation
+    w = d.owner
+    w.show()
+    d.hide()
+    d.history.save(
+        {"id": "sample", "text": "one two one", "raw": "raw words", "created_at": "2026-12-30"}
+    )
+    d._refresh_history()
+    w.library_tabs.setCurrentIndex(1)
+    view = d.takes
+    app.processEvents()
+    assert w.library_toggle_button.isVisible() and view.sidebar.isVisible()
+    w.library_toggle_button.click()
+    assert view.sidebar.isHidden() and not w.library_action.isChecked()
+    w.library_action.trigger()
+    assert view.sidebar.isVisible()
+    smaller, reset, larger = view.zoom_buttons
+    larger.click()
+    assert reset.text() == w.zoom_reset_button.text() != "100%"
+    assert d.text.styleSheet() == w.transcript.styleSheet()
+    reset.click()
+    assert reset.text() == "100%"
+    view.find_field.setText("one")
+    w.find_text()
+    assert d.text.textCursor().selectionStart() == 0
+    w.find_text()
+    assert d.text.textCursor().selectionStart() == 8
+    w.popout_action.trigger()
+    app.processEvents()
+    assert view.popout and view.pane.window() is view.popout
+    assert d.text.textCursor().selectionStart() == 8
+    d.raw.click()
+    output = tmp_path / "take.txt"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_: (str(output), ""))
+    view.export.click()
+    assert output.read_text() == "raw words"
+    view.popout.close()
+    app.processEvents()
+    assert view.popout is None and view.pane.isVisible()
+    view.pop.click()
+    w.library_tabs.setCurrentIndex(0)
+    assert view.popout is None and w.split.isVisible()
+    assert w.library_panel.isVisible()
