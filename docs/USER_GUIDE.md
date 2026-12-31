@@ -230,14 +230,13 @@ nothing appears in the list, use the player's own download button if it has one.
 
 Dictation types what you say into a text field in another app.
 
-1. Click **Live dictation…** and choose your microphone.
+1. Click **Dictation settings…** and choose your microphone.
 2. Choose **Toggle** or **Hold to talk**, and tick **Enable global shortcuts**.
    The **Dictation shortcut** (**Ctrl+Alt+Space** by default) uses your cleanup
    setting or the rule for the receiving app. The **Speech-only shortcut**
    (**Ctrl+Alt+Shift+Space**) skips AI cleanup and still applies custom words and snippets.
    To change a shortcut, click its field (or press **Enter** on it) and press the
-   new combination; **Esc** cancels and **Backspace** turns the speech-only
-   shortcut off. The shortcuts pause while you choose, so the old one can't start
+   new combination; **Esc** cancels and **Backspace** clears either optional shortcut. The shortcuts pause while you choose, so the old one can't start
    a recording, and a new one works at once. A combination Windows or another
    app already uses, or one typing or navigation needs (such as **Ctrl+C**,
    **Shift** or **Ctrl** with letters, numbers, Space, arrows, **Home**,
@@ -246,7 +245,7 @@ Dictation types what you say into a text field in another app.
    with arrows, **Esc**, **F12**, or **Ctrl+Alt**/**AltGr** combinations that
    type a character on your keyboard layout), is refused with the reason and the
    old shortcut stays. **Reset**, beside **Enable global shortcuts**, restores
-   both defaults.
+   both recording defaults and clears **Copy last dictation**.
    Shortcuts, **Enable global shortcuts**, and the mode can change whenever no
    take is running.
 3. Click into a text box in another app, press either shortcut, wait for
@@ -268,39 +267,49 @@ text is typed. It never takes focus and never shows your words; clicks go to
 the window under it. Turn it off with **Show the recording indicator** under
 **Recording**.
 
-The text appears in that box after processing. If it doesn't, the indicator
-says **Not typed · saved in Recovered text**: copy it from **Recovered text** in
-the dictation window. Automatic insertion skips password
-fields and elevated apps. Use **Record a copy** to save a take to **Recovered
-text** for manual copying.
+If insertion fails, the indicator says **Not typed · saved in Dictations**.
+Select **Dictations** and click **Copy text**, or assign **Copy last dictation**
+in **Dictation settings** to copy the latest available text without switching
+apps. This optional shortcut starts unassigned. It replaces the clipboard only
+when you use it and text is available. Password fields and elevated apps
+cannot receive automatic insertion.
+
+**Recording sounds** starts with **Soft beep** at 70% volume. Choose
+**Toggle switch** or **Wind chimes** and use **Preview** to hear start, stop,
+and failure in order. Mute **Start**, **Stop** or **Failures** independently.
+The app plays the start sound while opening the microphone, discards input
+during the cue and briefly waits for the sound to fade. Wait for **Recording**
+before speaking. Turn off **Start** for the quickest response, especially with
+Wind chimes. High-latency speakers may still leave an echo.
 
 Press **Esc** while starting or recording to cancel a take. During that time,
 Audio Transcriber receives **Esc** even when you're in another app; once
-recording stops, **Esc** goes to your active app as usual. With tray dictation
-off, closing the dictation window turns off the dictation shortcuts.
+recording stops, **Esc** goes to your active app as usual.
+
+**Enable global shortcuts** is remembered across restarts. Close Dictation
+settings or minimize the app and the shortcuts still work. The label beside
+the library tabs shows the active shortcut. To disable shortcuts, uncheck
+**Enable global shortcuts**. Exiting releases the keys until the next launch.
 
 ### Dictate from the tray
 
 Turn on **Settings → Keep dictation running in the tray**. You can also choose
 **Keep running in tray** when prompted the first time you close the main window
-with **X**. With this setting on, the shortcuts turn on when Audio Transcriber
-starts. Closing the main window with **X** keeps background dictation and its
+with **X**. The first tray opt-in enables shortcuts if you have never chosen a preference. Closing the main window with **X** keeps background dictation and its
 speech model running. The microphone is closed between recordings, and the
 recording indicator shows when a take is recording or processing.
 
-Right-click the tray icon for **Open Audio Transcriber**, **Dictation and
-recovered text…**, and **Record a copy**. To quit and release model memory,
+Right-click the tray icon for **Open Audio Transcriber**, **Dictations**, **Dictation settings…**, and **Record a copy**. To quit and release model memory,
 choose **File → Exit** or **Quit Audio Transcriber** in the tray menu.
 
 **Settings → Start with Windows** is off by default. When you turn it on, the
 app starts at Windows sign-in. If **Keep dictation running in the tray** is
-already enabled, it starts in the tray with the dictation shortcuts on. If
-the tray setting is off or unset, the main window opens with the shortcuts off.
+enabled, it starts in the tray. Otherwise the main window opens. Both use your saved shortcut preference.
 
 ### Words and snippets
 
 Open **Settings → Words and snippets…** in the main window or click **Words
-and snippets…** in the dictation window.
+and snippets…** in **Dictation settings**.
 
 - In **Words**, enter the phrase the speech model recognizes and the spelling
   you want, for example “pie torch” → “PyTorch”. New imports and dictation
@@ -310,7 +319,7 @@ and snippets…** in the dictation window.
 - In **Snippets**, enter a trigger such as “my email” and the text to insert.
   Say the trigger by itself in one take. Matching ignores case and final
   sentence punctuation. A match inserts the saved wording without AI cleanup.
-  If the snippet spans multiple lines, copy it from **Recovered text**.
+  If the snippet spans multiple lines, copy it from **Dictations**.
 
 Saved changes apply to later takes and imports. Both lists are stored in your
 local library.
@@ -328,7 +337,7 @@ level is chosen when you start speaking, from the program that has the text box:
 | Everything else, including web browsers | The **Cleanup** setting above |
 
 The status line says which level was used and why, such as **Medium (Word)**, and
-so does each take under **Recovered text**. Under **Cleanup by program**, choose
+so does each take under **Dictations**. Under **Cleanup by program**, choose
 **Add…** and enter the program's file name. You can find it in Task Manager →
 **Details**, for example `WINWORD.EXE`. Use the drop-down to set its level,
 double-click a name to change it, or choose **Restore defaults** to bring
@@ -340,9 +349,18 @@ Heavy rewrites the most. Check dictated email and documents before sending them.
 
 ### Dictation history
 
+Switch between **Lectures** and **Dictations** above the library. New takes
+appear newest first without opening the tab. Search the original or cleaned
+text and use **Show unedited transcript** to choose which version to copy.
+**Play** is available when the original recording is present. **Delete…**
+permanently removes just the selected take and its recording.
+
+Use **Record a copy** on this tab or in the tray menu to record without
+typing into another app. Press **Stop recording** when finished.
+
 Recordings and their recovered text are kept for **30 days**, then deleted when
 the app starts or during its hourly check. To change that, choose 7, 30, or 90
-days or **Never** under **Delete after** in the dictation window. **Clear
+days or **Never** under **Delete after** in **Dictation settings**. **Clear
 history…** deletes every take. Deleted takes can't be restored.
 
 To back up dictation history, quit the app and copy the `dictation` folder
@@ -432,8 +450,8 @@ above. It uses the same library.
 | "This lecture library is already open in another window" | Quit the other Audio Transcriber instance via **File → Exit** or **Quit Audio Transcriber** in the tray menu. |
 | "Another job is working on this lecture" or "this lecture is already being processed" | The command line (or the app) is transcribing it. Wait for that job to finish; if it was stopped, **Resume** is offered again. |
 | The app closed unexpectedly | **Help → Open log folder** opens a local log of starts, exits and errors. It holds no transcript text, titles or links, and nothing is sent anywhere. See [privacy](../PRIVACY.md#crash-and-error-log). |
-| Live dictation says its settings file is damaged | The settings it could read are in use, and the damaged file is kept as `settings.damaged-<time>.json` in the library's `dictation` folder. Your next change in the dictation window saves all current settings. |
-| Dictation doesn't type anything | Copy the text from **Recovered text**. Check the microphone in Windows settings if the level meter doesn't move. |
+| Live dictation says its settings file is damaged | The settings it could read are in use, and the damaged file is kept as `settings.damaged-<time>.json` in the library's `dictation` folder. Your next change in **Dictation settings** saves all current settings. |
+| Dictation doesn't type anything | Copy the text from **Dictations**. Check the microphone in Windows settings if the level meter doesn't move. |
 | Dictation text has "um"s left in it | The AI's change was rejected (for example a number it changed), or the program's level is **Off** (see **Cleanup by program**). The status line shows the level used. |
 | Transcript misses or mishears words | Correct it by typing, or check the recording. |
 

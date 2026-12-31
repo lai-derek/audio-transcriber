@@ -30,8 +30,10 @@ Markdown, subtitles, or JSON.
 
 Dictate directly into a text box or use **Record a copy** to paste the text
 wherever you need it. Enable global shortcuts and use **Ctrl+Alt+Space** or
-set your own shortcut. It works with the window minimized, or closed if you
-enable [tray mode](docs/USER_GUIDE.md#dictate-from-the-tray).
+set your own shortcut. Shortcuts stay active with **Dictation settings** closed and
+are remembered across restarts. Open **Dictations** to search, play, or copy
+past takes, or assign **Copy last dictation** to copy without switching apps. Enable
+[tray mode](docs/USER_GUIDE.md#dictate-from-the-tray) to close the main window too.
 
 Choose how much AI cleanup to apply in each app. Use [custom words and
 snippets](docs/USER_GUIDE.md#words-and-snippets) to correct spellings and

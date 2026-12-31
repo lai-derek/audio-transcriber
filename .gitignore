@@ -21,6 +21,15 @@ browser-profile/
 browser-profile-chrome/
 link-downloads/
 *.wav
+!src/audio_transcriber/sounds/beep-failure.wav
+!src/audio_transcriber/sounds/beep-start.wav
+!src/audio_transcriber/sounds/beep-stop.wav
+!src/audio_transcriber/sounds/chimes-failure.wav
+!src/audio_transcriber/sounds/chimes-start.wav
+!src/audio_transcriber/sounds/chimes-stop.wav
+!src/audio_transcriber/sounds/switch-failure.wav
+!src/audio_transcriber/sounds/switch-start.wav
+!src/audio_transcriber/sounds/switch-stop.wav
 *.mp3
 *.m4a
 *.mp4

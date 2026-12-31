@@ -61,6 +61,7 @@ from PySide6.QtWidgets import (
 from .acquisition import MANIFEST, cpu_only
 from .ai_cleanup import DEFAULT_MODEL
 from .config import PROCESSING_DEFAULTS
+from .desktop_cues import RecordingCues
 from .desktop_overlay import DictationOverlay
 from .desktop_setup import (
     AI_DEVICES,
@@ -74,6 +75,7 @@ from .desktop_setup import (
     select,
 )
 from .desktop_shortcuts import ShortcutField
+from .desktop_takes import TakesView
 from .desktop_widgets import encode_geometry, restore_usable_geometry
 from .dictation import (
     DEFAULT_APP_RULES,
@@ -182,18 +184,29 @@ class Microphone:
     def __init__(self, owner: QDialog) -> None:
         self.owner = owner
         self.source: QAudioSource | None = None
+        self.standby: QAudioSource | None = None
+        self.device_id = b""
+        self._ready_read: Callable[[], None] | None = None
         self.stream: QIODevice | None = None
         self.file: BinaryIO | None = None
         self.format = QAudioFormat()
         self.bytes_written = 0
+        self.discarding = False
         self.failure = ""
         self.limit = 0
         self.level = 0
+
+    def release_standby(self) -> None:
+        if self.standby is not None:
+            self.standby.deleteLater()
+            self.standby = None
+        self.device_id = b""
 
     def start(self, device_id: bytes, path: Path, failed: Callable[[], None]) -> None:
         devices = QMediaDevices.audioInputs()
         device = next((d for d in devices if d.id().data() == device_id), None)
         if device is None:
+            self.release_standby()
             raise OSError("Microphone is unavailable. Refresh the microphone list.")
         fmt = QAudioFormat()
         fmt.setSampleRate(DICTATION_RATE)
@@ -207,18 +220,29 @@ class Microphone:
             or fmt.sampleFormat() == QAudioFormat.SampleFormat.Unknown
         ):
             raise OSError("This microphone has an unsupported recording format.")
+        if self.device_id != device_id or self.format != fmt:
+            self.release_standby()
+        self.device_id = device_id
         self.format = fmt
         self.failure = ""
         self.bytes_written = 0
         self.limit = MAX_SECONDS * fmt.sampleRate() * fmt.bytesPerFrame()
         self.file = path.open("wb")
-        self.source = QAudioSource(device, fmt, self.owner)
-        self.source.setBufferSize(fmt.bytesForDuration(100000))
+        self.source, self.standby = self.standby, None
+        if self.source is None:
+            self.source = QAudioSource(device, fmt, self.owner)
+            self.source.setBufferSize(fmt.bytesForDuration(100000))
         self.stream = self.source.start()
         if self.stream is None or self.source.error() != QtAudio.Error.NoError:
+            self.failure = "Could not start the microphone. Check Windows microphone permissions."
             self.stop()
-            raise OSError("Could not start the microphone. Check Windows microphone permissions.")
-        self.stream.readyRead.connect(lambda: self._read(failed))
+            raise OSError(self.failure)
+
+        def read() -> None:
+            self._read(failed)
+
+        self._ready_read = read
+        self.stream.readyRead.connect(read)
 
     def check_error(self) -> bool:
         if self.source is not None and self.source.error() != QtAudio.Error.NoError:
@@ -231,6 +255,8 @@ class Microphone:
             return
         try:
             data = self.stream.readAll().data()
+            if self.discarding:
+                return
             remaining = self.limit - self.bytes_written
             frame = self.format.bytesPerFrame()
             data = data[: max(0, remaining // frame * frame)]
@@ -260,12 +286,20 @@ class Microphone:
 
     def stop(self) -> tuple[int, int, str]:
         if self.stream is not None:
+            if self._ready_read is not None:
+                self.stream.readyRead.disconnect(self._ready_read)
+                self._ready_read = None
             self._read(lambda: None)
+        self.discarding = False
         source, self.source = self.source, None
         self.stream = None
         if source is not None:
             source.stop()
-            source.deleteLater()
+            # Keep the stopped backend, never a suspended or running input stream.
+            if not self.failure and self.device_id and source.state() == QtAudio.State.StoppedState:
+                self.standby = source
+            else:
+                source.deleteLater()
         if self.file is not None:
             file, self.file = self.file, None
             try:
@@ -390,10 +424,11 @@ class DictationWindow(QDialog):
         self.native: WindowsInput | None = None
         self.shortcut: Shortcut | None = None
         self.speech_shortcut: Shortcut | None = None
+        self.copy_shortcut: Shortcut | None = None
         self.cancel_shortcut: Shortcut | None = None
         # Shortcuts paused while a new one is pressed, and the ones to restore.
         self.suspended = False
-        self.saved_bindings = (DEFAULT_HOTKEY, DEFAULT_SPEECH_HOTKEY)
+        self.saved_bindings = (DEFAULT_HOTKEY, DEFAULT_SPEECH_HOTKEY, "")
         # Status near the bottom of the screen during a take; never takes focus.
         self.overlay = DictationOverlay()
         self.destroyed.connect(self.overlay.deleteLater)
@@ -405,6 +440,7 @@ class DictationWindow(QDialog):
             self.speech_shortcut = Shortcut(
                 self.native, lambda: self.activate_shortcut(True), 0x4E54
             )
+            self.copy_shortcut = Shortcut(self.native, self.copy_last, 0x4E56)
             self.cancel_shortcut = Shortcut(self.native, self.cancel, 0x4E55)
         except (OSError, RuntimeError) as error:
             native_error = str(error)
@@ -412,7 +448,7 @@ class DictationWindow(QDialog):
         self.timer.setInterval(40)
         self.timer.timeout.connect(self._tick)
         self.started = 0.0
-        self.setWindowTitle("Audio Transcriber — Live dictation")
+        self.setWindowTitle("Audio Transcriber — Dictation settings")
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         self.scroll_area = QScrollArea()
@@ -424,7 +460,7 @@ class DictationWindow(QDialog):
         layout.setSpacing(8)
         description = QLabel(
             "Focus a text field in another app and use a shortcut. Wait for Recording "
-            "before speaking. Takes can last up to ten minutes and are saved in Recovered text."
+            "before speaking. Takes can last up to ten minutes and are saved in Dictations."
         )
         description.setWordWrap(True)
         layout.addWidget(description)
@@ -435,7 +471,7 @@ class DictationWindow(QDialog):
         self._columns_layout.setVerticalSpacing(8)
         layout.addLayout(self._columns_layout, 1)
 
-        # Primary column: prominent recording controls and recovered text.
+        # Primary column: microphone, sounds and history preferences.
         self._primary_column = QWidget()
         primary_layout = QVBoxLayout(self._primary_column)
         primary_layout.setContentsMargins(0, 0, 0, 0)
@@ -473,15 +509,11 @@ class DictationWindow(QDialog):
         self.level.setAccessibleName("Microphone input level")
         recording_layout.addWidget(self.level)
 
-        action_row = QHBoxLayout()
         self.record = QPushButton("Record a copy")
         self.record.setToolTip("Record here and show the text below, without typing it anywhere.")
         self.record.clicked.connect(self.record_or_stop)
-        action_row.addWidget(self.record)
         self.cancel_button = QPushButton("Cancel")
         self.cancel_button.clicked.connect(self.cancel)
-        action_row.addWidget(self.cancel_button)
-        recording_layout.addLayout(action_row)
         self.indicator, indicator_row = wrapping_check(
             "Show the recording indicator",
             "A small status near the bottom of the screen while you dictate. It never "
@@ -492,7 +524,9 @@ class DictationWindow(QDialog):
         recording_layout.addWidget(indicator_row)
         primary_layout.addWidget(recording_box)
 
-        recovery_box = QGroupBox("Recovered text")
+        self.cues = RecordingCues()
+        primary_layout.addWidget(self.cues)
+        recovery_box = QGroupBox("History")
         recovery_layout = QVBoxLayout(recovery_box)
         recovery_layout.setContentsMargins(10, 8, 10, 8)
         recovery_layout.setSpacing(6)
@@ -521,32 +555,29 @@ class DictationWindow(QDialog):
 
         self.results = QListWidget()
         self.results.setMinimumHeight(72)
-        self.results.setMaximumHeight(110)
         self.results.currentRowChanged.connect(self._show_record)
-        recovery_layout.addWidget(self.results)
 
         self.text = QTextEdit()
         self.text.setReadOnly(True)
         self.text.setMinimumHeight(110)
-        recovery_layout.addWidget(self.text, 1)
 
-        recovery_footer = QHBoxLayout()
         self.raw = QCheckBox("Show unedited transcript")
         self.raw.setToolTip("Show what was heard before AI cleanup.")
         self.raw.toggled.connect(lambda: self._show_record(self.results.currentRow()))
-        recovery_footer.addWidget(self.raw)
-        recovery_footer.addStretch(1)
         self.copy = QPushButton("Copy text")
         self.copy.clicked.connect(self.copy_text)
-        recovery_footer.addWidget(self.copy)
-        recovery_layout.addLayout(recovery_footer)
-        primary_layout.addWidget(recovery_box, 1)
+        self.history_button = QPushButton("Open dictation history")
+        self.history_button.clicked.connect(owner.open_dictations)
+        recovery_layout.addWidget(self.history_button)
+        primary_layout.addWidget(recovery_box)
+        primary_layout.addStretch()
+        self.takes = TakesView(self)
 
         # Secondary column: shortcuts and grouped settings.
         self._settings_column = QWidget()
         settings_layout = QVBoxLayout(self._settings_column)
         settings_layout.setContentsMargins(0, 0, 0, 0)
-        settings_layout.setSpacing(8)
+        settings_layout.setSpacing(5)
 
         shortcuts_box = QGroupBox("Shortcuts")
         shortcuts_layout = QVBoxLayout(shortcuts_box)
@@ -554,7 +585,8 @@ class DictationWindow(QDialog):
         shortcuts_layout.setSpacing(6)
 
         self.enable, enable_row = wrapping_check(
-            "Enable global shortcuts", "Lets both shortcuts work while you are in other apps."
+            "Enable global shortcuts",
+            "Keep shortcuts active with settings closed and restore them on startup.",
         )
         self.enable.toggled.connect(self._enable_shortcut)
         self.enable.setEnabled(self.shortcut is not None)
@@ -566,7 +598,7 @@ class DictationWindow(QDialog):
         self.reset_shortcuts.setAccessibleName("Reset shortcuts to defaults")
         self.reset_shortcuts.setStyleSheet("padding: 1px 8px;")
         self.reset_shortcuts.setToolTip(
-            f"Reset both shortcuts to {DEFAULT_HOTKEY} and {DEFAULT_SPEECH_HOTKEY}."
+            f"Restore {DEFAULT_HOTKEY} and {DEFAULT_SPEECH_HOTKEY} and clear Copy last dictation."
         )
         self.reset_shortcuts.clicked.connect(self.reset_shortcut_defaults)
         enable_line.addWidget(self.reset_shortcuts, 0, Qt.AlignmentFlag.AlignTop)
@@ -591,6 +623,7 @@ class DictationWindow(QDialog):
         # shortcuts pause meanwhile, so pressing the old one never starts a take.
         self.hotkey_text = ShortcutField(DEFAULT_HOTKEY)
         self.speech_key = ShortcutField(DEFAULT_SPEECH_HOTKEY, optional=True)
+        self.copy_key = ShortcutField("", optional=True)
         for label, field, hint in (
             (
                 "Dictation shortcut",
@@ -601,6 +634,11 @@ class DictationWindow(QDialog):
                 "Speech-only shortcut",
                 self.speech_key,
                 "Skips AI cleanup. Custom words and snippets still apply. Backspace turns it off.",
+            ),
+            (
+                "Copy last dictation",
+                self.copy_key,
+                "Copies the newest available text. Backspace turns it off.",
             ),
         ):
             field.setAccessibleName(label)
@@ -679,7 +717,7 @@ class DictationWindow(QDialog):
         self.rules.horizontalHeader().setMinimumSectionSize(70)
         self.rules.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.rules.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.rules.setMinimumHeight(96)
+        self.rules.setMinimumHeight(84)
         self.rules.setMaximumHeight(160)
         self.rules.setToolTip("Double-click a program file name to change it.")
         self.rules.itemChanged.connect(self._rule_renamed)
@@ -721,11 +759,15 @@ class DictationWindow(QDialog):
         self.scroll_area.setWidget(content)
         outer.addWidget(self.scroll_area)
         # The Windows style can squeeze padded form controls below their text height.
-        for widget in (self.refresh_mics, self.hotkey_text, self.speech_key):
+        for widget in (self.refresh_mics, self.hotkey_text, self.speech_key, self.copy_key):
             widget.setMinimumHeight(widget.sizeHint().height())
+        self.unsaved_text = ""
         self.records: list[dict[str, Any]] = []
         self.load_microphones()
         self._load_settings()
+        self.cues.prepare_start()
+        self.cues.changed.connect(self._save_visible_change)
+        self.microphone.activated.connect(self._save_visible_change)
         restore_usable_geometry(self, self._saved_geometry, self.DEFAULT_SIZE)
         self._update_columns(self.width())
         self.preferred_cleanup = choice(self.cleanup)
@@ -744,6 +786,7 @@ class DictationWindow(QDialog):
             self.cleanup_device,
         ):
             selector.currentIndexChanged.connect(owner.preload_models)
+            selector.activated.connect(self._save_visible_change)
 
     def _update_columns(self, available_width: int) -> None:
         two_columns = available_width >= self.TWO_COLUMN_WIDTH
@@ -786,7 +829,12 @@ class DictationWindow(QDialog):
     def busy(self) -> bool:
         return self.state != "idle"
 
+    @property
+    def background_enabled(self) -> bool:
+        return self.enable.isChecked() or self.owner.dictation_tray is not None
+
     def load_microphones(self) -> None:
+        self.mic.release_standby()
         selected = self.microphone.currentData()
         self.microphone.clear()
         default = QMediaDevices.defaultAudioInput().id().data()
@@ -798,6 +846,8 @@ class DictationWindow(QDialog):
         if self._settings_problem and self._settings_problem not in message:
             message = f"{message}\n{self._settings_problem}" if message else self._settings_problem
         self.status.setText(message)
+        self.takes.message.setText(message)
+        self.takes.message.setVisible(bool(message))
 
     def _backup_damaged_settings(self) -> str:
         if self._damaged_backup:
@@ -873,6 +923,16 @@ class DictationWindow(QDialog):
             else:
                 problems.append("invalid speech-only shortcut")
         self.speech_key.setText(speech)
+        copy_key = value.get("copy_hotkey", "")
+        try:
+            if not isinstance(copy_key, str):
+                raise ValueError
+            copy_key = check_hotkey(copy_key, main, optional=True)
+            self.copy_key.setText(check_hotkey(copy_key, speech, optional=True))
+        except ValueError:
+            problems.append("invalid copy shortcut")
+        if not self.cues.restore(value.get("sounds", {})):
+            problems.append("invalid recording sounds")
         if "indicator" in value:
             raw_indicator = value["indicator"]
             if raw_indicator in ("on", "off"):
@@ -935,8 +995,12 @@ class DictationWindow(QDialog):
         }
         value["mode"] = self.mode.currentText()
         value["cleanup"] = self.preferred_cleanup
-        value["hotkey"] = self.hotkey_text.text()
-        value["speech_hotkey"] = self.speech_key.text()
+        value["hotkey"] = self.hotkey_text_value()
+        value["copy_hotkey"] = (
+            self.copy_key.before if self.copy_key.capturing else self.copy_key.text()
+        )
+        value["sounds"] = self.cues.settings()
+        value["speech_hotkey"] = self.speech_key_value()
         value["indicator"] = "on" if self.indicator.isChecked() else "off"
         value["microphone"] = bytes(self.microphone.currentData() or b"").hex()
         value["app_rules"] = [{"program": p, "level": level} for p, level in self.app_rules]
@@ -991,54 +1055,64 @@ class DictationWindow(QDialog):
                     "Global shortcuts are on. Focus another app's text field before recording."
                 )
             except (OSError, ValueError, RuntimeError) as error:
-                self.enable.setChecked(False)
+                with QSignalBlocker(self.enable):
+                    self.enable.setChecked(False)
                 self._notice(str(error))
             else:
                 if self._settings_problem:
                     self.feedback.emit(self.status.text())
-                if self.speech_shortcut is not None and self.speech_key.text().strip():
-                    try:
-                        speech = check_hotkey(self.speech_key.text(), main, optional=True)
-                        if speech:
-                            self.speech_shortcut.enable(speech)
-                    except (OSError, ValueError, RuntimeError) as error:
-                        self._notice(f"Speech-only shortcut unavailable: {error}")
+                self._enable_optional()
         else:
-            self.shortcut.disable()
-            if self.speech_shortcut is not None:
-                self.speech_shortcut.disable()
+            self._unregister()
+            if not self.closing:
+                self._set_status("Global shortcuts are off.")
             if self.state == "recording" and self.holding:
                 self.stop_recording()
+        if not self.owner.exiting and not self.closing and enabled == self.enable.isChecked():
+            self.owner.save_shortcut_preference(enabled)
         self._buttons()
+        self.changed.emit()
 
-    def _register_pair(self, main: str, speech: str) -> str:
-        """Register both shortcuts, or neither; the error, or "" when both work."""
+    def _enable_optional(self) -> None:
+        for name, key, field in (
+            ("Speech-only", self.speech_shortcut, self.speech_key),
+            ("Copy", self.copy_shortcut, self.copy_key),
+        ):
+            if key and field.text():
+                try:
+                    key.enable(field.text())
+                except (OSError, ValueError, RuntimeError) as error:
+                    self._notice(f"{name} shortcut unavailable: {error}")
+
+    def _unregister(self) -> None:
+        for key in (self.shortcut, self.speech_shortcut, self.copy_shortcut):
+            if key:
+                key.disable()
+
+    def _register(self, main: str, speech: str = "", copy: str = "") -> str:
         if self.shortcut is None:
             return "Global shortcuts need Windows."
-        # Unregister both first so swapping or resetting defaults never collides.
-        self.shortcut.disable()
-        if self.speech_shortcut is not None:
-            self.speech_shortcut.disable()
+        self._unregister()
         try:
             self.shortcut.enable(main)
-            if self.speech_shortcut is not None and speech.strip():
+            if speech and self.speech_shortcut:
                 self.speech_shortcut.enable(speech)
+            if copy and self.copy_shortcut:
+                self.copy_shortcut.enable(copy)
         except (OSError, ValueError, RuntimeError) as error:
-            self.shortcut.disable()
-            if self.speech_shortcut is not None:
-                self.speech_shortcut.disable()
+            self._unregister()
             return str(error)
         return ""
 
     def _suspend_shortcuts(self) -> None:
-        """While a new shortcut is pressed, the old ones must not start a take."""
-        self.saved_bindings = (self.hotkey_text_value(), self.speech_key_value())
+        self.saved_bindings = (
+            self.hotkey_text_value(),
+            self.speech_key_value(),
+            self.copy_key.before if self.copy_key.capturing else self.copy_key.text(),
+        )
         self.suspended = self.enable.isChecked() and self.shortcut is not None
         if self.suspended:
-            if self.shortcut is not None:
-                self.shortcut.disable()
-            if self.speech_shortcut is not None:
-                self.speech_shortcut.disable()
+            self._unregister()
         self._set_status(
             "Press the new shortcut. Esc cancels."
             + (" Shortcuts are paused until you finish." if self.suspended else "")
@@ -1054,21 +1128,16 @@ class DictationWindow(QDialog):
         return field.before if field.capturing else field.text()
 
     def _resume_shortcuts(self, message: str = "") -> None:
-        """Put the shortcuts that were on back, and say what is actually registered."""
-        main, speech = self.saved_bindings
         if self.suspended:
             self.suspended = False
-            error = self._register_pair(main, "")
+            error = self._register(self.saved_bindings[0])
             if error:
                 self._shortcuts_lost(error)
                 return
-            if speech.strip() and self.speech_shortcut is not None:
-                try:  # As when shortcuts are turned on: speech-only is best effort.
-                    self.speech_shortcut.enable(speech)
-                except (OSError, ValueError, RuntimeError) as failure:
-                    self._notice(f"Speech-only shortcut unavailable: {failure}")
-                    return
-        self._set_status(message or "Shortcut unchanged.")
+            self._set_status(message or "Shortcut unchanged.")
+            self._enable_optional()
+        else:
+            self._set_status(message or "Shortcut unchanged.")
         self.changed.emit()
 
     def _shortcuts_lost(self, error: str) -> None:
@@ -1084,51 +1153,70 @@ class DictationWindow(QDialog):
     def _apply_shortcut(self, field: ShortcutField, text: str) -> None:
         """Check a newly pressed shortcut and use it at once; on any failure, both
         shortcuts, the fields and the saved settings stay as they were."""
-        main, speech = self.saved_bindings
-        new_main, new_speech = (text, speech) if field is self.hotkey_text else (main, text)
+        main, speech, copy = self.saved_bindings
+        new_main = text if field is self.hotkey_text else main
+        new_speech = text if field is self.speech_key else speech
+        new_copy = text if field is self.copy_key else copy
         try:
             new_main = check_hotkey(new_main, new_speech)
             new_speech = check_hotkey(new_speech, new_main, optional=True)
+            new_copy = check_hotkey(new_copy, new_main, optional=True)
+            check_hotkey(new_copy, new_speech, optional=True)
         except ValueError as error:
-            field.setText(main if field is self.hotkey_text else speech)
+            self._set_bindings(main, speech, copy)
             self._resume_shortcuts()
             self._notice(f"{error} The shortcut was not changed.")
             return
-        self._use_shortcuts(main, speech, new_main, new_speech)
+        self._use_shortcuts(main, speech, new_main, new_speech, copy, new_copy)
 
-    def _use_shortcuts(self, main: str, speech: str, new_main: str, new_speech: str) -> None:
+    def _set_bindings(self, main: str, speech: str, copy: str) -> None:
+        self.hotkey_text.setText(main)
+        self.speech_key.setText(speech)
+        self.copy_key.setText(copy)
+
+    def _use_shortcuts(
+        self,
+        main: str,
+        speech: str,
+        new_main: str,
+        new_speech: str,
+        copy: str = "",
+        new_copy: str = "",
+    ) -> None:
         was_suspended = self.suspended
         self.suspended = False
         if was_suspended or (self.enable.isChecked() and self.shortcut is not None):
-            error = self._register_pair(new_main, new_speech)
+            error = self._register(new_main, new_speech, new_copy)
             if error:
-                self.hotkey_text.setText(main)
-                self.speech_key.setText(speech)
-                restored = self._register_pair(main, speech)
+                self._set_bindings(main, speech, copy)
+                restored = self._register(main, speech, copy)
                 if restored:
                     self._shortcuts_lost(restored)
                 else:
                     self._notice(f"{error} The previous shortcuts are still in use.")
+                    self.changed.emit()
                 return
-        self.hotkey_text.setText(new_main)
-        self.speech_key.setText(new_speech)
+        self._set_bindings(new_main, new_speech, new_copy)
         try:
             self._save_change()
         except OSError as error:
             self._notice(f"The shortcut works now but could not be saved: {error}")
             return
         self._notice(
-            f"Dictation shortcut: {new_main}. Speech-only shortcut: {new_speech or 'off'}."
+            f"Dictation shortcut: {new_main}. Speech-only shortcut: {new_speech or 'off'}. "
+            f"Copy last dictation: {new_copy or 'off'}."
         )
         self.changed.emit()
 
     def reset_shortcut_defaults(self) -> None:
         if self.busy:
             return
-        for field in (self.hotkey_text, self.speech_key):
+        for field in (self.hotkey_text, self.speech_key, self.copy_key):
             field.cancel_capture()
         main, speech = self.hotkey_text.text(), self.speech_key.text()
-        self._use_shortcuts(main, speech, DEFAULT_HOTKEY, DEFAULT_SPEECH_HOTKEY)
+        self._use_shortcuts(
+            main, speech, DEFAULT_HOTKEY, DEFAULT_SPEECH_HOTKEY, self.copy_key.text(), ""
+        )
 
     def _mode_changed(self) -> None:
         if self.isVisible():
@@ -1238,7 +1326,7 @@ class DictationWindow(QDialog):
         self.rules_note.setVisible(not cleanup_ready)
         self.clear_history_button.setEnabled(not self.busy and not self.closing)
         # Shortcuts can change while idle, even when they are on; never during a take.
-        for field in (self.hotkey_text, self.speech_key):
+        for field in (self.hotkey_text, self.speech_key, self.copy_key):
             if self.busy:
                 field.cancel_capture()
             field.setEnabled(not self.busy and not self.closing)
@@ -1249,6 +1337,16 @@ class DictationWindow(QDialog):
         self.record.setEnabled(self.state in ("idle", "recording") and not self.closing)
         self.cancel_button.setEnabled(self.busy and not self.cancelled)
         self.copy.setEnabled(bool(self.text.toPlainText()))
+        self.takes.delete.setEnabled(
+            not self.busy and not self.unsaved_text and self.results.currentRow() >= 0
+        )
+        self.cues.preview.setEnabled(not self.busy)
+        self.cues.theme.setEnabled(not self.busy)
+
+    def _blocked(self, message: str, reason: str) -> None:
+        self._notice(message)
+        self.overlay.show_state(reason, linger_ms=3500)
+        self.cues.play("failure")
 
     def start_recording(self, insert: bool) -> None:
         if self.busy or self.closing or self.owner.exiting:
@@ -1261,33 +1359,38 @@ class DictationWindow(QDialog):
                     if shortcut is not None and shortcut.enabled
                     else ""
                 )
-                self._notice(f"File processing is running. Wait to use this recording mode.{hint}")
+                self._blocked(
+                    f"File processing is running. Wait to use this recording mode.{hint}",
+                    "processing_file" if hint else "wait",
+                )
                 return
         model = str(self.model.currentData() or "")
         if not model:
-            self._notice("Choose an installed speech model first.")
+            self._blocked("Choose an installed speech model first.", "no_model")
             return
         if model in MANIFEST and not self.owner.model_installed(model):
-            self._notice("Download the selected speech model from Manage models first.")
+            self._blocked(
+                "Download the selected speech model from Manage models first.", "no_model"
+            )
             return
         if self.microphone.currentData() is None:
-            self._notice("No microphone is available. Connect one and press Refresh.")
+            self._blocked("No microphone is available. Connect one and press Refresh.", "no_mic")
             return
         if not self.owner._job_active:
             # Pause background versions so any final cleanup can run promptly.
             self.owner.pause_background()
+        self.takes.player.player.stop()
+        self.cues.stop()
         self.cancelled = False
         self.intended = None
         self.output = ""
         try:
-            if not self._settings_corrupt:
-                self._save_settings()
             self.ident = uuid.uuid4().hex
             self.job = safe_child(self.root / "jobs", self.ident)
             self.job.mkdir(parents=True, exist_ok=False)
             self.created_at = datetime.now(UTC).isoformat()
         except (OSError, ValueError) as error:
-            self._notice(f"Could not prepare recording storage: {error}")
+            self._blocked(f"Could not prepare recording storage: {error}", "storage")
             return
         if insert and self.native is not None:
             self._state("preparing")
@@ -1327,7 +1430,9 @@ class DictationWindow(QDialog):
 
     def _target_ready(self, target: FocusTarget) -> None:
         self.intended = target
+        self.outcome = "no_focus"
         if self._hold_ended():
+            self.outcome = "hold"
             self._idle("Hold the shortcut until recording starts, then speak.")
         elif target.elevated:
             self._idle("This app runs as administrator. Use Record a copy and paste manually.")
@@ -1343,7 +1448,9 @@ class DictationWindow(QDialog):
         if self.job is None:
             return
         if self.state == "idle":
-            self.overlay.show_state("starting")
+            self._state("preparing")
+        self._set_status("Starting microphone…")
+        self.mic.discarding = self.cues.begin()
         try:
             self.mic.start(
                 bytes(self.microphone.currentData()),
@@ -1351,14 +1458,37 @@ class DictationWindow(QDialog):
                 self._microphone_stopped,
             )
         except (OSError, ValueError) as error:
+            self.mic.discarding = False
+            self.outcome = "no_mic"
             self._idle(str(error))
             return
+        if self.mic.discarding and self.cues.starting():
+            self.timer.start()
+            return
+        self._ready_to_record()
+
+    def _ready_to_record(self) -> None:
+        if self.job is None:
+            self.mic.stop()
+            self._idle("Recording folder unavailable.")
+            return
+        if self._hold_ended():
+            self.mic.stop()
+            self.outcome = "hold"
+            self._idle("Hold the shortcut until recording starts, then speak.")
+            return
+        if self.mic.discarding:
+            # Flush queued input before publishing Recording, never trim a live take.
+            if self.mic.stream is not None:
+                self.mic.stream.readAll()
+            self.mic.discarding = False
         self.started = time.monotonic()
         self.live_take = LiveTake(
             self._speech_selection(self.job),
             CapturePCM(self.job / "capture.pcm", *self.mic.format_info()),
         )
         self.take_level, self.take_reason = self.take_cleanup()
+        self.outcome = ""
         self._state("recording")
         self._set_status(f"Recording… speak now. Cleanup: {self.cleanup_label()}.")
         self.timer.start()
@@ -1370,11 +1500,20 @@ class DictationWindow(QDialog):
             message = self.mic.failure
             self.mic.stop()
             self._stop_live_speech()
+            self.outcome = "no_mic"
             self._idle(message + " Captured audio remains in dictation/jobs.")
         else:
             self.stop_recording()
 
     def _tick(self) -> None:
+        if self.state == "preparing" and self.mic.discarding:
+            if self.mic.check_error():
+                self.mic.stop()
+                self.outcome = "no_mic"
+                self._idle(self.mic.failure)
+            elif not self.cues.starting():
+                self._ready_to_record()
+            return
         if self.state != "recording":
             return
         if self.mic.check_error():
@@ -1476,9 +1615,11 @@ class DictationWindow(QDialog):
         rate, channels, kind = self.mic.stop()
         if self.mic.failure:
             self._stop_live_speech()
+            self.outcome = "no_mic"
             self._idle(self.mic.failure + " Captured audio remains in dictation/jobs.")
             return
         self.timer.stop()
+        self.cues.play("stop")
         self._state("converting")
         self._set_status("Preparing recorded audio…")
         source, destination = self.job / "capture.pcm", self.job / "recording.wav"
@@ -1699,15 +1840,18 @@ class DictationWindow(QDialog):
         try:
             self.history.save(record)
         except (OSError, ValueError) as caught:
-            self.text.setPlainText(text or raw)
+            self.outcome = "unsaved"
+            self.unsaved_text = text or raw
+            self.text.setPlainText(self.unsaved_text)
             self._idle(
                 f"Could not save recovery history: {caught}. "
                 "Copy the text below; insertion skipped."
             )
             return
+        self.unsaved_text = ""
         self._refresh_history()
         if success and snippet and ("\n" in text or "\r" in text):
-            self.outcome = "skipped" if self.intended is not None else ""
+            self.outcome = "skipped" if self.intended is not None else "saved"
             self._idle("Multiline snippet saved. Use Copy text to paste it.")
         elif success and text.strip() and self.intended is not None and self.native is not None:
             # History is durable before the focus check or any generated keystrokes.
@@ -1727,6 +1871,7 @@ class DictationWindow(QDialog):
                 self._inserted,
             )
         elif success:
+            self.outcome = "saved" if text.strip() else "no_speech"
             self._idle(
                 f"Text saved. Use Copy text to paste it. Cleanup: {self.cleanup_label()}."
                 if text.strip()
@@ -1755,6 +1900,10 @@ class DictationWindow(QDialog):
         if not self.busy:
             return
         self.cancelled = True
+        if self.state == "preparing" and self.mic.discarding:
+            self.mic.stop()
+            self._idle("Recording cancelled.")
+            return
         if self.state == "converting":
             self._stop_live_speech()
         if self.state == "recording":
@@ -1774,12 +1923,25 @@ class DictationWindow(QDialog):
 
     def _idle(self, message: str) -> None:
         outcome, self.outcome = self.outcome, ""
-        if outcome == "inserted":
-            self.overlay.show_state("inserted", linger_ms=1500)
-        elif outcome == "skipped":
-            self.overlay.show_state("skipped", linger_ms=5000)
+        if self.closing or self.owner.exiting:
+            self.overlay.hide_now()
         else:
-            self.overlay.hide_now()  # Cancelled, failed, stopped or nothing to type.
+            outcome = (
+                outcome
+                if outcome == "inserted"
+                else "cancelled"
+                if self.cancelled
+                else outcome or "failed"
+            )
+            if outcome in ("inserted", "skipped"):
+                self._mark_insertion(outcome)
+            if outcome not in ("inserted", "saved", "cancelled"):
+                self.cues.play("failure")
+            elif outcome == "cancelled":
+                self.cues.stop()
+            self.overlay.show_state(
+                outcome, linger_ms=1500 if outcome in ("inserted", "saved", "cancelled") else 5000
+            )
         self.timer.stop()
         self.level.setValue(0)
         self.holding = False
@@ -1792,6 +1954,17 @@ class DictationWindow(QDialog):
         if self.closing:
             QTimer.singleShot(0, self.close)
 
+    def _mark_insertion(self, outcome: str) -> None:
+        for i, record in enumerate(self.records):
+            if record.get("id") == self.ident:
+                record["insertion"] = "Inserted" if outcome == "inserted" else "Not typed"
+                with suppress(OSError, ValueError):
+                    self.history.save(record)
+                self.takes.update_item(self.results.item(i), record)
+                if i == self.results.currentRow():
+                    self.takes.show_record(i)
+                break
+
     def _notice(self, message: str) -> None:
         self._set_status(message)
         self.feedback.emit(self.status.text())
@@ -1800,24 +1973,27 @@ class DictationWindow(QDialog):
         self.records = self.history.records()
         self.results.clear()
         for record in self.records:
-            level = record.get("cleanup")
-            used = (
-                f" — {str(level).capitalize()} ({record.get('cleanup_reason', '')})"
-                if isinstance(level, str) and level
-                else ""
-            )
-            date = record["created_at"][:19].replace("T", " ")
-            timestamp = f"{date} UTC" if date else "Unknown date"
-            self.results.addItem(f"{timestamp} — {record.get('status', 'saved')}{used}")
-        if self.records:
-            self.results.setCurrentRow(0)
+            self.takes.add_record(record)
+        self.takes.filter_rows()
 
     def _show_record(self, row: int) -> None:
-        if not 0 <= row < len(self.records):
+        self.takes.show_record(row)
+
+    def copy_last(self) -> None:
+        if self.busy or self.owner.exiting:
             return
-        record = self.records[row]
-        self.text.setPlainText(str(record.get("raw" if self.raw.isChecked() else "text", "")))
-        self._buttons()
+        text = self.unsaved_text or next(
+            (
+                str(r.get("text") or r.get("raw"))
+                for r in self.records
+                if str(r.get("text") or r.get("raw") or "").strip()
+            ),
+            "",
+        )
+        if text:
+            QApplication.clipboard().setText(text)
+        self.overlay.show_state("copied" if text else "empty", linger_ms=2000)
+        self._set_status("Copied last dictation." if text else "No dictation to copy.")
 
     # -- cleanup by program ----------------------------------------------------------
 
@@ -1960,9 +2136,10 @@ class DictationWindow(QDialog):
         )
         if answer != QMessageBox.StandardButton.Yes or self.busy:
             return
+        self.unsaved_text = ""
+        self.takes.player.load(None)
         removed = remove_takes(self.root, None)
         self._refresh_history()
-        self.text.clear()
         self._set_status(f"Deleted {removed} dictation take(s).")
         self._buttons()
 
@@ -1977,23 +2154,26 @@ class DictationWindow(QDialog):
             self.close()
 
     def hideEvent(self, event: QHideEvent) -> None:
-        for field in (self.hotkey_text, self.speech_key):
+        for field in (self.hotkey_text, self.speech_key, self.copy_key):
             field.cancel_capture()
         super().hideEvent(event)
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        for field in (self.hotkey_text, self.speech_key):
+        for field in (self.hotkey_text, self.speech_key, self.copy_key):
             field.cancel_capture()
-        if self.owner.dictation_tray is not None and not self.owner.exiting:
+        if (
+            self.background_enabled or self.busy and self.takes.isVisible()
+        ) and not self.owner.exiting:
             self._save_geometry()
             event.ignore()
             self.hide()
             self.changed.emit()
             return
         self.closing = True
+        self.cues.stop()
         self.enable.setChecked(False)
         if self.shortcut is not None:
-            self.shortcut.disable()
+            self._unregister()
         if self.busy:
             self.cancel()
             event.ignore()

@@ -107,7 +107,8 @@ def test_dictation_responsive_two_column_layout_and_small_screen_scroll(app, dic
     titles = {box.title() for box in dictation.findChildren(QGroupBox)}
     expected_groups = {
         "Recording",
-        "Recovered text",
+        "History",
+        "Recording sounds",
         "Shortcuts",
         "Cleanup and models",
         "Cleanup by program",
@@ -123,7 +124,12 @@ def test_dictation_responsive_two_column_layout_and_small_screen_scroll(app, dic
     assert dictation.scroll_area.horizontalScrollBar().maximum() == 0
     assert dictation.scroll_area.verticalScrollBar().maximum() > 0
 
-    for control in (dictation.record, dictation.copy, dictation.model, dictation.rules):
+    for control in (
+        dictation.cues.preview,
+        dictation.history_button,
+        dictation.model,
+        dictation.rules,
+    ):
         dictation.scroll_area.ensureWidgetVisible(control)
         app.processEvents()
         viewport = dictation.scroll_area.viewport()

@@ -22,13 +22,27 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QWidget
 
 LABELS = {
+    "cancelled": "Recording cancelled",
+    "copied": "Dictation copied",
+    "empty": "No dictation to copy",
+    "failed": "Dictation failed · check Dictations",
+    "saved": "Saved in Dictations",
+    "no_speech": "No speech recognized",
+    "no_mic": "Check your microphone",
+    "no_model": "Select an installed speech model",
+    "no_focus": "Focus an editable text field",
+    "storage": "Check available storage",
+    "unsaved": "Not saved · copy text in Dictations",
+    "hold": "Hold until Recording appears",
+    "processing_file": "File processing · try speech-only",
+    "wait": "Wait for file processing to finish",
     "starting": "Starting…",
     "recording": "Recording",
     "transcribing": "Transcribing…",
     "cleaning": "Cleaning up…",
     "typing": "Typing…",
     "inserted": "Inserted",
-    "skipped": "Not typed · saved in Recovered text",
+    "skipped": "Not typed · saved in Dictations",
 }
 BOTTOM_GAP = 48  # Logical pixels above the bottom of the screen's usable area.
 LEVEL_INTERVAL = 0.1  # Seconds between microphone-level repaints.
@@ -86,7 +100,7 @@ class DictationOverlay(QWidget):
         if state not in LABELS or not self.allowed:
             self.hide_now()
             return
-        new_take = self.state in ("hidden", "inserted", "skipped") and state == "starting"
+        new_take = state == "starting"
         if new_take or not self.isVisible():
             self.target = self._pointer_screen()
         self.state = state

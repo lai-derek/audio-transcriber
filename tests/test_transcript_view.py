@@ -832,3 +832,29 @@ def test_damaged_view_settings_fall_back_safely(app, tmp_path):
     assert win.popout_window.width() >= 480
     assert win.popout_window.height() >= 340
     win.close()
+
+
+def test_new_dictation_and_library_tabs_preserve_unsaved_lecture(app, window):
+    _create_synthetic_lecture(window.store, "draft", "Draft lecture", with_words=False)
+    window.refresh()
+    window._show_layer("Raw")
+    window.show()
+    app.processEvents()
+    cursor = QTextCursor(window.transcript.document().findBlockByNumber(0))
+    cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock)
+    cursor.insertText(" unsaved lecture edit")
+    window.save_timer.stop()
+    original = window.transcript.toPlainText()
+    assert window.dirty
+
+    d = window._get_dictation()
+    d.history.save({"id": "take", "text": "dictated words", "created_at": "2026-12-30T12:00:00Z"})
+    d._refresh_history()
+    d.ident = "take"
+    d._mark_insertion("skipped")
+    assert d.history.records()[0]["insertion"] == "Not typed"
+    assert window.library_tabs.currentIndex() == 0
+    window.library_tabs.setCurrentIndex(1)
+    assert d.text.toPlainText() == "dictated words"
+    window.library_tabs.setCurrentIndex(0)
+    assert window.dirty and window.transcript.toPlainText() == original
