@@ -883,10 +883,12 @@ def test_dictation_controls_fit_and_scroll_on_a_short_window(app, dictation):
     for control in (dictation.refresh_mics, dictation.hotkey_text, dictation.speech_key):
         assert control.height() >= control.sizeHint().height()
 
-    scroll.ensureWidgetVisible(dictation.copy)
+    scroll.ensureWidgetVisible(dictation.history_button)
     app.processEvents()
     viewport = scroll.viewport()
-    assert viewport.rect().contains(dictation.copy.mapTo(viewport, dictation.copy.rect().center()))
+    assert viewport.rect().contains(
+        dictation.history_button.mapTo(viewport, dictation.history_button.rect().center())
+    )
 
 
 def prepare_dictation(dictation, wav):
@@ -936,6 +938,7 @@ def feed_dictation(dictation, monkeypatch):
         dictation._tick()
 
     monkeypatch.setattr(dictation.mic, "start", start)
+    monkeypatch.setattr(dictation.cues, "begin", lambda: False)
     return feed
 
 
@@ -1503,6 +1506,28 @@ def test_tray_window_can_hide_and_quit_and_only_warms_cleanup_for_a_take(
     assert not registered and window.dictation_tray is None
 
 
+def test_shortcuts_and_indicator_survive_closing_dictation_without_tray(
+    app, window, dictation, feed_dictation, registered_shortcuts, monkeypatch
+):
+    from audio_transcriber.insertion import FocusTarget
+
+    window.show()
+    assert window.dictation_tray is None
+    monkeypatch.setattr(dictation.native, "current", lambda: FocusTarget(1, 2, "Test", True))
+    dictation.enable.setChecked(True)
+    dictation.close()
+    assert not dictation.isVisible() and len(registered_shortcuts) == 2
+    dictation.activate_shortcut()
+    wait_until(app, lambda: dictation.state == "recording")
+    assert dictation.overlay.isVisible() and dictation.overlay.state == "recording"
+    assert not dictation.isVisible()
+    dictation.cancel()
+    wait_finished(app, dictation)
+    assert dictation.overlay.state == "cancelled"
+    window.close()
+    assert not registered_shortcuts
+
+
 def test_escape_closes_idle_dictation_and_cancels_an_active_take(
     dictation, registered_shortcuts, monkeypatch
 ):
@@ -1513,10 +1538,10 @@ def test_escape_closes_idle_dictation_and_cancels_an_active_take(
     dictation.enable.setChecked(True)
     assert len(registered_shortcuts) == 2
     QTest.keyClick(dictation, Qt.Key.Key_Escape)
-    assert not dictation.isVisible() and not registered_shortcuts
+    assert not dictation.isVisible() and len(registered_shortcuts) == 2
 
     dictation.show()
-    dictation.enable.setChecked(True)
+    assert dictation.enable.isChecked()
     dictation._state("recording")
     assert len(registered_shortcuts) == 3
     QTest.keyClick(dictation, Qt.Key.Key_Escape)
@@ -3991,3 +4016,35 @@ def test_delete_waits_for_a_history_pass_on_the_lecture(app, window, three_secon
         app.processEvents()
         time.sleep(0.01)
     assert session_id not in window.sessions, window.status.text()
+
+
+def test_start_cue_is_excluded_before_live_audio(dictation, feed_dictation, monkeypatch):
+    d = dictation
+    monkeypatch.setattr(d.cues, "begin", lambda: True)
+    monkeypatch.setattr(d.cues, "starting", lambda: True)
+    d.start_recording(insert=False)
+    assert d.state == "preparing" and d.mic.discarding
+    feed_dictation(4800)
+    assert d.mic.bytes_written == 0 and d.live_take is None
+    d.mic.stream.data = b"\x01\x00" * 80
+    monkeypatch.setattr(d.cues, "starting", lambda: False)
+    d._tick()
+    assert d.state == "recording" and not d.mic.discarding
+    assert not d.mic.stream.data
+    feed_dictation(640)
+    d.cancel()
+    assert (d.job / "capture.pcm").read_bytes() == b"\x00\x20" * 640
+
+
+def test_cancel_during_start_cue_closes_mic_without_saving_audio(
+    dictation, feed_dictation, monkeypatch
+):
+    d = dictation
+    monkeypatch.setattr(d.cues, "begin", lambda: True)
+    monkeypatch.setattr(d.cues, "starting", lambda: True)
+    d.start_recording(insert=False)
+    feed_dictation(1600)
+    d.cancel()
+    d._tick()
+    assert not d.busy and d.mic.stream is None and not d.mic.discarding
+    assert (d.job / "capture.pcm").stat().st_size == 0

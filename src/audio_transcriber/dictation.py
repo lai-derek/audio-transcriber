@@ -468,7 +468,9 @@ def _remove_tree(path: Path) -> None:
         shutil.rmtree(path, onexc=retry)
 
 
-def remove_takes(root: Path, days: int | None, keep: Collection[str] = ()) -> int:
+def remove_takes(
+    root: Path, days: int | None, keep: Collection[str] = (), *, only: str | None = None
+) -> int:
     """Delete dictation takes (recording, recovered text, and the model process's
     session) older than `days`, or all of them when `days` is None; 0 deletes nothing.
 
@@ -488,6 +490,8 @@ def remove_takes(root: Path, days: int | None, keep: Collection[str] = ()) -> in
     referenced: set[str] = set()
     for record_path in sorted(history.glob("*.json")) if history.is_dir() else []:
         ident, session = record_path.stem, ""
+        if only is not None and ident != only:
+            continue
         try:
             record = json.loads(record_path.read_text(encoding="utf-8"))
             record = record if isinstance(record, dict) else {}
@@ -509,6 +513,8 @@ def remove_takes(root: Path, days: int | None, keep: Collection[str] = ()) -> in
         except OSError, ValueError, RecursionError:
             referenced.add(session)
             continue
+    if only is not None:
+        return removed  # Never sweep unrelated jobs during individual deletion.
     recorded = {path.stem for path in history.glob("*.json")} if history.is_dir() else set()
     # Cancelled or failed takes without a record, by their last change.
     for folder, skip in ((jobs, recorded), (sessions, referenced)):
@@ -546,6 +552,7 @@ class DictationHistory:
                         datetime.fromisoformat(stamp if isinstance(stamp, str) else "")
                     except ValueError:
                         value["created_at"] = ""
+                    value["id"] = path.stem
                     result.append(value)
             except OSError, ValueError, RecursionError:
                 continue

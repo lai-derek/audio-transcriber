@@ -54,7 +54,12 @@ a = Analysis(
     pathex=[str(root / "src")],
     hookspath=[str(root / "packaging" / "hooks")],
     binaries=ov_bins + genai_bins + tokenizer_bins + sherpa_bins,
-    datas=ov_data + genai_data + notice_data + reader_data,
+    datas=ov_data + genai_data + notice_data + reader_data
+    + [
+        (str(root / "src/audio_transcriber/sounds" / f"{theme}-{event}.wav"), "audio_transcriber/sounds")
+        for theme in ("beep", "switch", "chimes")
+        for event in ("start", "stop", "failure")
+    ],
     hiddenimports=ov_hidden + genai_hidden + ["sherpa_onnx"],
     excludes=UNUSED_QT_MODULES,
 )

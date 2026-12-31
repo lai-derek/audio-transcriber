@@ -635,6 +635,7 @@ class LectureWindow(QMainWindow):
         self.hidden_in_tray = False
         self.dictation_tray: DictationTray | None = None
         self.tray_preference = settings.get("tray_dictation", "")
+        self.shortcut_preference = settings.get("global_shortcuts", "")
         # Settings → Storage: delete old versions and edit history after this many days.
         # None (Never) unless the student chose a period.
         self.history_days = parse_days(settings.get("history_days", ""))
@@ -746,7 +747,7 @@ class LectureWindow(QMainWindow):
         )
         self.link_button.clicked.connect(self.import_from_link)
         controls.addWidget(self.link_button)
-        self.dictation_button = QPushButton("Live dictation…")
+        self.dictation_button = QPushButton("Dictation settings…")
         self.dictation_button.setToolTip("Speak and have the text typed into any app.")
         self.dictation_button.clicked.connect(self.open_dictation)
         controls.addWidget(self.dictation_button)
@@ -875,7 +876,19 @@ class LectureWindow(QMainWindow):
         self.library_toggle_button.setAccessibleName("Toggle lecture library")
         self.library_toggle_button.setStyleSheet("padding: 4px 10px;")
         self.library_toggle_button.clicked.connect(self.toggle_library)
+        self.library_tabs = QTabBar()
+        self.library_tabs.setExpanding(False)
+        self.library_tabs.addTab("Lectures")
+        self.library_tabs.addTab("Dictations")
+        self.library_tabs.currentChanged.connect(self._switch_library)
+        library_bar.addWidget(self.library_tabs)
         library_bar.addWidget(self.library_toggle_button)
+        self.shortcut_label = QLabel("Shortcuts off")
+        self.shortcut_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.shortcut_label.setToolTip(
+            "Global dictation shortcuts. The microphone opens only when recording."
+        )
+        library_bar.addWidget(self.shortcut_label)
         library_bar.addStretch(1)
         self.background_label.setWordWrap(True)
         library_bar.addWidget(self.background_label)
@@ -1201,7 +1214,9 @@ class LectureWindow(QMainWindow):
         split.addWidget(self.viewer_host)
         split.setCollapsible(1, False)
         split.setStretchFactor(1, 3)
-        layout.addWidget(split, 1)
+        self.library_pages = QStackedWidget()
+        self.library_pages.addWidget(split)
+        layout.addWidget(self.library_pages, 1)
         self.mode_status = QLabel()
         self.mode_status.setWordWrap(True)
         layout.addWidget(self.mode_status)
@@ -1394,7 +1409,7 @@ class LectureWindow(QMainWindow):
         for keys, slot in (
             ("Ctrl+F", self._focus_search),
             ("F3", self.find_text),
-            ("Ctrl+Space", self.player.toggle),
+            ("Ctrl+Space", self._toggle_active_audio),
             ("Ctrl+=", lambda: self.set_text_size(self.text_size + 1)),
             ("Ctrl+E", self.toggle_reading),
         ):
@@ -1862,7 +1877,7 @@ class LectureWindow(QMainWindow):
     def dictation_speech_selection(self) -> list[dict[str, str]]:
         dictation = self.dictation_window
         if dictation is None or not (
-            dictation.isVisible() or dictation.busy or self.dictation_tray is not None
+            dictation.isVisible() or dictation.busy or dictation.background_enabled
         ):
             return []
         live = dictation.live_take
@@ -1914,7 +1929,7 @@ class LectureWindow(QMainWindow):
             )
         dictation = self.dictation_window
         if dictation is not None and (
-            dictation.isVisible() or dictation.busy or self.dictation_tray is not None
+            dictation.isVisible() or dictation.busy or dictation.background_enabled
         ):
             needs_cleanup = dictation.state in (
                 "recording",
@@ -1972,7 +1987,41 @@ class LectureWindow(QMainWindow):
         if self.dictation_window is None:
             self.dictation_window = DictationWindow(self)
             self.dictation_window.changed.connect(self._dictation_changed)
+            self.library_pages.addWidget(self.dictation_window.takes)
         return self.dictation_window
+
+    def _switch_library(self, index: int) -> None:
+        for widget in (
+            self.library_toggle_button,
+            self.redo_button,
+            self.mode_status,
+            *self.mode_buttons.values(),
+        ):
+            widget.setVisible(index == 0)
+        self.library_action.setEnabled(index == 0)
+        if index == 1:
+            d = self._get_dictation()
+            self.player.player.pause()
+            self.library_pages.setCurrentWidget(d.takes)
+            d.takes.show()
+            d.takes.show_record(d.results.currentRow())
+        else:
+            if self.dictation_window:
+                self.dictation_window.takes.player.load(None)
+            self.library_pages.setCurrentWidget(self.split)
+
+    def open_dictations(self) -> None:
+        if self.dictation_window:
+            self.dictation_window.hide()
+        self.library_tabs.setCurrentIndex(1)
+        self._bring_to_front()
+
+    def save_shortcut_preference(self, enabled: bool) -> None:
+        self.shortcut_preference = "on" if enabled else "off"
+        try:
+            self._save_settings()
+        except OSError as error:
+            self.status.setText(f"Could not save shortcut preference: {error}")
 
     def open_dictation(self) -> None:
         dictation = self._get_dictation()
@@ -1990,9 +2039,19 @@ class LectureWindow(QMainWindow):
         WordSettingsDialog(self.store.data_dir, settings, parent).exec()
 
     def _dictation_changed(self) -> None:
+        d = self.dictation_window
+        if d:
+            active = d.shortcut is not None and d.shortcut.enabled
+            self.shortcut_label.setText(
+                "Shortcuts paused"
+                if d.suspended
+                else f"Dictate · {d.hotkey_text_value()}"
+                if active
+                else "Shortcuts off"
+            )
         self._buttons()
         QTimer.singleShot(0, self._next_import)
-        if self.dictation_tray is not None:
+        if self.dictation_window is not None and self.dictation_window.background_enabled:
             self.preload_models()
         QTimer.singleShot(0, self._run_background_next)  # Resume after dictation.
         if self.closing and not self.busy:
@@ -2001,6 +2060,8 @@ class LectureWindow(QMainWindow):
     def open_desktop(self, start_in_tray: bool = False) -> None:
         if self.tray_preference == "on":
             self.set_tray_dictation(True)
+        if self.shortcut_preference == "on" and self.dictation_tray is None:
+            self._get_dictation().enable.setChecked(True)
         if start_in_tray and self.dictation_tray is not None:
             self._hide_to_tray()
         else:
@@ -2015,11 +2076,10 @@ class LectureWindow(QMainWindow):
         if enabled and self.dictation_tray is None:
             dictation = self._get_dictation()
             self.dictation_tray = DictationTray(self, dictation)
-            dictation.enable.setChecked(True)
+            if self.shortcut_preference != "off":
+                dictation.enable.setChecked(True)
         elif not enabled and self.dictation_tray is not None:
             self._stop_dictation_tray()
-            if self.dictation_window is not None and not self.dictation_window.isVisible():
-                self.dictation_window.enable.setChecked(False)
             if self.hidden_in_tray:
                 self._bring_to_front()
         try:
@@ -2048,6 +2108,7 @@ class LectureWindow(QMainWindow):
         self.player.player.stop()
         if self.dictation_window is not None:
             self.dictation_window.hide()
+            self.dictation_window.takes.player.load(None)
         if self.popout_window is not None:
             self._remember_popout_geometry()
             self.popout_window.hide()
@@ -2396,6 +2457,8 @@ class LectureWindow(QMainWindow):
     def _bring_to_front(self) -> None:
         self.hidden_in_tray = False
         self.showNormal()
+        if self.library_tabs.currentIndex() == 1 and self.dictation_window:
+            self.dictation_window.takes.show_record(self.dictation_window.results.currentRow())
         self.raise_()
         self.activateWindow()
         if self.popped_out and self.popout_window is not None:
@@ -2404,7 +2467,19 @@ class LectureWindow(QMainWindow):
 
     # -- transcript box -------------------------------------------------------------
 
+    def _toggle_active_audio(self) -> None:
+        if self.library_tabs.currentIndex() == 1 and self.dictation_window:
+            player = self.dictation_window.takes.player
+            if player.play_button.isEnabled():
+                player.toggle()
+        else:
+            self.player.toggle()
+
     def _focus_search(self) -> None:
+        if self.library_tabs.currentIndex() == 1 and self.dictation_window:
+            self.dictation_window.takes.search.setFocus()
+            self.dictation_window.takes.search.selectAll()
+            return
         self.search.setFocus()
         self.search.selectAll()
 
@@ -2774,6 +2849,7 @@ class LectureWindow(QMainWindow):
                 **extra_view,
                 "ai_features": "on" if self.ai_enabled else "off",
                 "tray_dictation": self.tray_preference,
+                "global_shortcuts": self.shortcut_preference,
                 "cleanup_model": str(self.cleanup_model.currentData()),
                 "cleanup_mode": str(self.cleanup_mode.currentData()),
                 "cleanup_style": self.preferred_cleanup,
@@ -5506,6 +5582,8 @@ class LectureWindow(QMainWindow):
             event.ignore()
             return
         self.exiting = True
+        if self.dictation_window:
+            self.dictation_window.takes.player.load(None)
         self.player.player.stop()
         if self.link_dialog is not None:
             self.closing = True

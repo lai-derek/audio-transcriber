@@ -305,8 +305,9 @@ def test_a_finished_takes_timer_never_hides_the_next_take(app, dictation):
     while time.monotonic() < deadline:
         app.processEvents()
     assert overlay.isVisible() and overlay.state == "starting"
+    dictation.cancelled = True
     dictation._idle("Recording cancelled.")
-    assert not overlay.isVisible()
+    assert overlay.state == "cancelled"
 
 
 def test_a_skipped_insertion_says_where_the_text_is(app, dictation):
@@ -315,7 +316,7 @@ def test_a_skipped_insertion_says_where_the_text_is(app, dictation):
     dictation._state("inserting")
     dictation._inserted(SimpleNamespace(inserted=False, reason="The target window changed."))
     assert dictation.overlay.state == "skipped"
-    assert "Recovered text" in dictation.overlay.caption()
+    assert "Dictations" in dictation.overlay.caption()
 
 
 def test_the_indicator_can_be_hidden_and_stays_hidden(app, dictation):
@@ -634,3 +635,191 @@ def test_inserted_after_cancel_race_reports_inserted(app, dictation):
     dictation._inserted(SimpleNamespace(inserted=True, reason=""))
     assert dictation.overlay.state == "inserted"
     assert "input sent" in dictation.status.text()
+
+
+def test_saved_shortcuts_without_tray_and_explicit_disable(app, tmp_path, native):
+    root = tmp_path / "restart"
+    first = LectureWindow(root)
+    first.open_dictation()
+    d = first.dictation_window
+    d.enable.setChecked(True)
+    d.copy_key.start_capture()
+    press(d.copy_key, Qt.Key.Key_F8, CTRL | SHIFT)
+    assert native.registered[0x4E56] == parse_hotkey("Ctrl+Shift+F8")
+    d.copy_key.start_capture()
+    press(d.copy_key, Qt.Key.Key_Space, CTRL | ALT)
+    assert d.copy_key.text() == "Ctrl+Shift+F8"
+    first.close()
+    assert not native.registered
+    second = LectureWindow(root)
+    second.open_desktop()
+    d = second.dictation_window
+    assert d.enable.isChecked() and not d.isVisible()
+    assert len(native.registered) == 3
+    assert DEFAULT_HOTKEY in second.shortcut_label.text()
+    d.enable.setChecked(False)
+    assert not native.registered
+    second.close()
+    third = LectureWindow(root)
+    third.open_desktop()
+    assert not native.registered
+    third.close()
+
+
+def test_dictation_library_search_copy_delete_and_return(app, dictation, monkeypatch):
+    import shutil
+
+    from PySide6.QtWidgets import QMessageBox
+
+    from audio_transcriber.desktop_cues import SOUNDS
+
+    d = dictation
+    w = d.owner
+    w.show()
+    d.close()
+    for i, text in enumerate(["First text", "Second text"]):
+        d.history.save(
+            {
+                "id": str(i),
+                "text": text,
+                "raw": f"unprocessed {i}",
+                "created_at": f"2026-12-1{i}T10:00:00+00:00",
+            }
+        )
+        folder = d.root / "jobs" / str(i)
+        folder.mkdir(parents=True)
+        shutil.copyfile(SOUNDS / "beep-start.wav", folder / "recording.wav")
+    d._refresh_history()
+    assert w.library_tabs.currentIndex() == 0
+    w.library_tabs.setCurrentIndex(1)
+    assert d.takes.isVisible() and not d.isVisible()
+    assert d.text.toPlainText() == "Second text"
+    assert d.takes.player.source == d.root / "jobs" / "1" / "recording.wav"
+    d.takes.search.setText("unprocessed 0")
+    assert d.text.toPlainText() == "First text"
+    d.raw.setChecked(True)
+    assert d.text.toPlainText() == "unprocessed 0"
+    copied = []
+
+    class Clipboard:
+        def setText(self, text):
+            copied.append(text)
+
+    monkeypatch.setattr(QApplication, "clipboard", lambda: Clipboard())
+    d.copy.click()
+    d.copy_last()
+    assert copied == ["unprocessed 0", "Second text"]
+    d.takes.search.setText("no results")
+    assert not d.copy.isEnabled() and not d.takes.delete.isEnabled()
+    d.takes.search.clear()
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes)
+    assert d.takes.delete.isEnabled() and d.results.currentRow() == 0
+    d.takes.delete.click()
+    if not d.takes.delete.isEnabled():
+        QTest.qWait(350)
+    assert d.takes.message.text() == "Dictation deleted."
+    assert [r["id"] for r in d.history.records()] == ["0"]
+    assert (d.root / "jobs" / "0" / "recording.wav").is_file()
+    w.library_tabs.setCurrentIndex(0)
+    assert w.split.isVisible() and d.takes.player.source is None
+
+
+def test_sound_choices_and_cues_are_persistent(dictation, monkeypatch):
+    import wave
+
+    from audio_transcriber.desktop_cues import SOUNDS, RecordingCues
+
+    cues = dictation.cues
+    assert cues.settings() == {
+        "theme": "beep",
+        "volume": 70,
+        "recording": True,
+        "stop": True,
+        "failure": True,
+    }
+    for theme in ("beep", "switch", "chimes"):
+        for event in ("start", "stop", "failure"):
+            with wave.open(str(SOUNDS / f"{theme}-{event}.wav")) as w:
+                assert 0 < w.getnframes() < 2 * w.getframerate()
+    cues.theme.setCurrentIndex(2)
+    cues.recording.setChecked(False)
+    cues.volume.setValue(35)
+    restored = RecordingCues()
+    assert restored.restore(saved(dictation)["sounds"])
+    assert restored.settings() == cues.settings()
+    restored.play("start")
+    assert not restored.effects["start"].isPlaying()
+    events = []
+    monkeypatch.setattr(cues, "play", events.append)
+    dictation.model.setCurrentIndex(-1)
+    dictation.start_recording(True)
+    assert dictation.overlay.state == "no_model" and events == ["failure"]
+
+
+def test_old_sound_preferences_and_independent_stop(dictation):
+    cues = dictation.cues
+    assert cues.restore({"recording": False})
+    assert not cues.recording.isChecked() and not cues.ending.isChecked()
+    cues.ending.setChecked(True)
+    assert not cues.begin()
+    assert saved(dictation)["sounds"]["stop"] is True
+    assert saved(dictation)["sounds"]["recording"] is False
+    assert cues.restore({"recording": True, "stop": False})
+    assert cues.recording.isChecked() and not cues.ending.isChecked()
+
+
+def test_only_stopped_matching_microphone_is_reused(dictation, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    from PySide6.QtMultimedia import QtAudio
+
+    class Source:
+        def __init__(self, device, fmt, owner):
+            self.running = False
+            self.released = False
+            self.stream = QBuffer(owner)
+            self.stream.open(QIODevice.OpenModeFlag.ReadOnly)
+
+        def setBufferSize(self, size):
+            pass
+
+        def start(self):
+            assert not self.running
+            self.running = True
+            return self.stream
+
+        def error(self):
+            return QtAudio.Error.NoError
+
+        def state(self):
+            return QtAudio.State.ActiveState if self.running else QtAudio.State.StoppedState
+
+        def stop(self):
+            self.running = False
+
+        def deleteLater(self):
+            self.released = True
+
+    def device(name):
+        return SimpleNamespace(id=lambda: QByteArray(name), isFormatSupported=lambda fmt: True)
+
+    devices = [device(b"one"), device(b"two")]
+    monkeypatch.setattr(
+        desktop_dictation, "QMediaDevices", SimpleNamespace(audioInputs=lambda: devices)
+    )
+    monkeypatch.setattr(desktop_dictation, "QAudioSource", Source)
+    mic = dictation.mic
+    mic.start(b"one", tmp_path / "first", lambda: None)
+    first = mic.source
+    mic.stop()
+    assert mic.stream is None and mic.source is None and not first.running
+    mic.start(b"one", tmp_path / "second", lambda: None)
+    assert mic.source is first and first.running
+    mic.stop()
+    mic.start(b"two", tmp_path / "third", lambda: None)
+    assert first.released and mic.source is not first
+    second = mic.source
+    mic.failure = "device lost"
+    mic.stop()
+    assert second.released and mic.standby is None

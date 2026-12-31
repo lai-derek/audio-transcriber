@@ -32,17 +32,21 @@ permissions; the application does not encrypt them.
 
 The microphone opens only when recording starts through **Record a copy** or an
 enabled shortcut. It closes when the take stops, reaches the ten-minute limit,
-or is cancelled. It stays closed while the app is idle, including in the tray.
+or is cancelled. Between takes the app keeps a stopped audio device ready for reuse. Windows
+capture is inactive. While **Starting…** is displayed, input during the start
+sound is discarded before audio is written to the recording.
 With **Settings → Keep dictation running in the tray** enabled, Audio Transcriber
-continues running with both windows closed and the dictation shortcuts active.
-With that setting off, closing the dictation window turns off its shortcuts.
+continues running with both windows closed. Enabled shortcuts remain active
+until you disable them or exit. The app remembers your choice on restart.
+**Copy last dictation** is optional and writes the latest available text to
+the system clipboard only when pressed. Clearing history does not clear the
+system clipboard.
 
 **Settings → Start with Windows** is off by default. Enabling it adds the
 `AudioTranscriber` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
 with the command Windows runs at sign-in. Turning it off removes the value.
-At sign-in, a saved tray opt-in starts the app in the background with dictation
-shortcuts enabled. If the tray setting is off or unset, the app shows its main
-window with shortcuts off.
+At sign-in, tray mode starts the app in the background. Otherwise the main
+window opens. Both use your saved shortcut preference.
 
 Each dictation take keeps its recording in `dictation/jobs/<take>`, the model
 process's session (a copy of the recording and its transcripts) in

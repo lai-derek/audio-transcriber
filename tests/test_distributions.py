@@ -48,3 +48,24 @@ def test_sanitized_evidence_and_source_are_allowed():
         {"src/audio_transcriber/cli.py", "host-validation/evidence/2026-10-02/results.json"},
         {"src/audio_transcriber/cli.py"},
     )
+
+
+@pytest.mark.parametrize("source", [False, True])
+def test_only_packaged_recording_cues_are_allowed(source):
+    prefix = "src/" if source else ""
+    cues = {prefix + name for name in checker.CUE_PATHS}
+    assert len(cues) == 9
+    checker.check_names(cues, cues, source=source)
+    with pytest.raises(ValueError, match="missing"):
+        checker.check_names(set(), cues, source=source)
+    for name in (
+        "private.wav",
+        "audio_transcriber/sounds/voice.wav",
+        "other/beep-start.wav",
+        "audio_transcriber/sounds/beep-start.WAV",
+    ):
+        with pytest.raises(ValueError, match="private"):
+            checker.check_names(cues | {prefix + name}, cues, source=source)
+    wrong_root = ("" if source else "src/") + "audio_transcriber/sounds/beep-start.wav"
+    with pytest.raises(ValueError, match="private"):
+        checker.check_names(cues | {wrong_root}, cues, source=source)

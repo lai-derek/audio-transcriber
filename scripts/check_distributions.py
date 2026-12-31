@@ -7,6 +7,11 @@ import tarfile
 import zipfile
 from pathlib import Path, PurePosixPath
 
+CUE_PATHS = {
+    f"audio_transcriber/sounds/{theme}-{event}.wav"
+    for theme in ("beep", "switch", "chimes")
+    for event in ("start", "stop", "failure")
+}
 PRIVATE_SUFFIXES = {".wav", ".mp3", ".m4a", ".mp4", ".onnx", ".bin", ".blob", ".pyc"}
 PRIVATE_DIRECTORIES = {
     ".agent",
@@ -25,7 +30,8 @@ PRIVATE_DIRECTORIES = {
 }
 
 
-def check_names(names: set[str], required: set[str]) -> None:
+def check_names(names: set[str], required: set[str], *, source: bool = False) -> None:
+    cues = {f"src/{name}" for name in CUE_PATHS} if source else CUE_PATHS
     missing = required - names
     if missing:
         raise ValueError(f"distribution is missing: {sorted(missing)}")
@@ -35,7 +41,7 @@ def check_names(names: set[str], required: set[str]) -> None:
             raise ValueError(f"unsafe archive member: {name}")
         if (
             path.name.upper() in {"AGENTS.MD", "HANDOFF.MD"}
-            or path.suffix.lower() in PRIVATE_SUFFIXES
+            or (path.suffix.lower() in PRIVATE_SUFFIXES and name not in cues)
             or any(
                 part in PRIVATE_DIRECTORIES
                 or part.startswith((".scratch", ".pytest", ".mypy", ".ruff"))
@@ -60,7 +66,7 @@ def main() -> None:
     }
     with zipfile.ZipFile(wheels[0]) as archive:
         names = set(archive.namelist())
-        check_names(names, modules)
+        check_names(names, modules | CUE_PATHS)
         if not any(name.endswith(".dist-info/entry_points.txt") for name in names):
             raise ValueError("wheel is missing launcher entry points")
     with tarfile.open(sources[0]) as archive:
@@ -98,8 +104,9 @@ def main() -> None:
                 "packaging/licenses/LGPL-2.1.txt",
                 "scripts/check_distributions.py",
                 "scripts/smoke_installed.py",
-                *{f"src/{m}" for m in modules},
+                *{f"src/{m}" for m in modules | CUE_PATHS},
             },
+            source=True,
         )
     print("Wheel/source contents passed: required modules present; no checked runtime artifacts.")
 
